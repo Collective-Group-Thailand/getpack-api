@@ -327,6 +327,7 @@ export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(
   items: readonly T[],
   tab: DealTab,
 ): T[] {
+  // P3 (D-498): the points tab is the reward catalogue, built by the caller; deal cards never appear in it.
   if (tab === 'points') return [];
   if (tab === 'ending_soon') return items.filter((i) => i.endingSoon);
   if (tab === 'for_you') return items.filter((i) => i.forYou);
@@ -335,12 +336,13 @@ export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(
 
 export function tabCounts(
   items: readonly { endingSoon: boolean; forYou: boolean }[],
+  rewardCount = 0,
 ): Record<DealTab, number> {
   return {
     all: items.length,
     for_you: items.filter((i) => i.forYou).length,
     ending_soon: items.filter((i) => i.endingSoon).length,
-    points: 0,
+    points: rewardCount,
   };
 }
 

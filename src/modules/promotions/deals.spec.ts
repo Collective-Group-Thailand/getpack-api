@@ -11,6 +11,7 @@ import {
   probeOutcome,
   tabCounts,
 } from './deals';
+import { DealsService } from './deals.service';
 
 const names = new Map([['corrugated', { th: 'กล่องกระดาษลูกฟูก', en: 'Corrugated box' }]]);
 
@@ -174,5 +175,86 @@ describe('applicable codes', () => {
   it('explains what is missing', () => {
     expect(notYetText('min_quantity', 'th', { quantity: 1000 })).toBe('สั่งเพิ่มอีก 1,000 ชิ้น');
     expect(notYetText('min_order_value', 'en', { amount: '1200.00' })).toBe('Add ฿1,200 more');
+  });
+});
+
+describe('the points tab is the reward catalogue (P3, D-498)', () => {
+  it('counts rewards in counts.points and keeps them out of the other tabs', () => {
+    const items = [
+      { endingSoon: false, forYou: true },
+      { endingSoon: true, forYou: false },
+    ];
+    expect(tabCounts(items, 8)).toEqual({ all: 2, for_you: 1, ending_soon: 1, points: 8 });
+    expect(inTab(items, 'points')).toEqual([]);
+    expect(inTab(items, 'all')).toHaveLength(2);
+  });
+
+  it('builds reward cards linking to the redeem page, costs for visitors, no factory word', async () => {
+    const rewards = {
+      list: jest.fn().mockResolvedValue({
+        balance: null,
+        items: [
+          {
+            id: 'r1',
+            code: 'free_shipping',
+            kind: 'free_shipping',
+            name: 'ส่งฟรี 1 คำสั่งซื้อ',
+            description: null,
+            costPoints: 60,
+            valueText: 'ส่งฟรี',
+            conditions: ['ขั้นต่ำ ฿2,000'],
+            tierRequired: null,
+            validityDays: 90,
+            canRedeem: null,
+            blockedReason: null,
+            missingPoints: 0,
+            nextAvailableAt: null,
+          },
+        ],
+      }),
+    };
+    const prisma = {
+      rewardCatalogItem: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              publicId: 'r1',
+              value: { type: 'free_shipping' },
+              activeFrom: new Date('2026-11-01T00:00:00Z'),
+              activeTo: null,
+            },
+          ]),
+      },
+    };
+    const config = { get: () => 'https://getpack.test' };
+    const service = new DealsService(
+      prisma as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      null as never,
+      config as never,
+      null as never,
+      null as never,
+      null as never,
+      rewards as never,
+    );
+    const cards = await (
+      service as unknown as {
+        rewardCards: (u: bigint | null, l: 'th', a: Date) => Promise<Record<string, unknown>[]>;
+      }
+    ).rewardCards(null, 'th', new Date('2026-11-04T00:00:00Z'));
+    expect(cards[0]).toMatchObject({
+      kind: 'reward',
+      headline: 'ส่งฟรี 1 คำสั่งซื้อ',
+      benefitText: 'ส่งฟรี',
+      href: '/account/points/redeem#free_shipping',
+      shareUrl: 'https://getpack.test/account/points/redeem#free_shipping',
+      reward: { code: 'free_shipping', costPoints: 60, canRedeem: null, blockedReason: null },
+      myStatus: null,
+    });
+    expect(JSON.stringify(cards)).not.toMatch(/factory|โรงงาน|capacity/i);
   });
 });

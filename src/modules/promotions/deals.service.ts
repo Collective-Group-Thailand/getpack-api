@@ -12,6 +12,7 @@ import { type CartActor, CartsService } from '@modules/carts/carts.service';
 import { imageUrl } from '@modules/catalog/store/store-catalog.service';
 import { type CheckoutDraft } from '@modules/checkout/checkout.extensions';
 import { CheckoutService } from '@modules/checkout/checkout.service';
+import { RewardsService } from '@modules/loyalty/rewards.service';
 import { SavedQuotesService } from '@modules/quotes/saved-quotes.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
@@ -110,6 +111,7 @@ export class DealsService {
     @Inject(REDIS) private readonly redis: Redis,
     private readonly bundles: BundlePricingService,
     private readonly quotes: SavedQuotesService,
+    private readonly rewards: RewardsService,
   ) {}
 
   // --- public list and page --------------------------------------------------------------------------------------
@@ -137,7 +139,13 @@ export class DealsService {
     }
     // D-494: `matching_only` deals were left out by `cards` for anonymous and non-matching callers (also in `all`).
     const withRef = cards.map((c) => ({ ...c, shareUrl: this.shareUrl(c.slug, q.ref) }));
-    return { items: inTab(withRef, q.tab ?? 'all'), counts: tabCounts(withRef) };
+    // P3 (D-498): the points tab lists the reward catalogue the caller may see (costs for visitors, status signed in).
+    const rewards = await this.rewardCards(visitor.customerUserId, lang, at);
+    const tab = q.tab ?? 'all';
+    return {
+      items: tab === 'points' ? rewards : inTab(withRef, tab),
+      counts: tabCounts(withRef, rewards.length),
+    };
   }
 
   async detail(visitor: DealVisitor, slug: string, ref: string | undefined, lang: Lang, at = new Date()) {
@@ -566,6 +574,10 @@ export class DealsService {
         forYou: forYou.forYou,
         forYouReason: forYou.reason,
         bundle: bundles.get(r.id) ?? null,
+        kind: 'promotion',
+        benefitText: dealBenefit(r.benefit, lang).summary,
+        reward: null,
+        href: null,
         priority: r.priority,
       };
     });
@@ -576,6 +588,54 @@ export class DealsService {
         (a.endsAt ?? '9999').localeCompare(b.endsAt ?? '9999'),
     );
     return cards.map(({ priority: _priority, ...card }) => card);
+  }
+
+  /** Reward-catalogue items as deal cards (`kind: reward`), linking to the redeem page; never a factory word. */
+  private async rewardCards(customerUserId: bigint | null, lang: Lang, at: Date): Promise<DealDto[]> {
+    const { items } = await this.rewards.list(customerUserId, lang, at);
+    const web = (this.config.get('STOREFRONT_BASE_URL') ?? 'https://www.getpack.invalid').replace(/\/$/, '');
+    const rows = await this.prisma.rewardCatalogItem.findMany({
+      where: { publicId: { in: items.map((i) => i.id) } },
+      select: { publicId: true, value: true, activeFrom: true, activeTo: true },
+    });
+    const byId = new Map(rows.map((r) => [r.publicId, r]));
+    return items.map((i): DealDto => {
+      const row = byId.get(i.id);
+      const href = `/account/points/redeem#${i.code}`;
+      return {
+        kind: 'reward',
+        id: i.id,
+        slug: `reward-${i.code}`,
+        featured: false,
+        headline: i.name,
+        subline: i.description,
+        badge: null,
+        benefit: dealBenefit(row?.value ?? {}, lang),
+        conditions: i.conditions.map((value) => ({ label: lang === 'th' ? 'เงื่อนไข' : 'Condition', value })),
+        productTypeCodes: [],
+        code: null,
+        startsAt: toBangkokIso(row?.activeFrom ?? at),
+        endsAt: row?.activeTo ? toBangkokIso(row.activeTo) : null,
+        endingSoon: false,
+        terms: null,
+        heroImageUrl: null,
+        myStatus: null,
+        notEligibleReason: null,
+        shareUrl: `${web}${href}`,
+        forYou: false,
+        forYouReason: null,
+        bundle: null,
+        benefitText: i.valueText,
+        reward: {
+          code: i.code,
+          costPoints: i.costPoints,
+          tierRequired: i.tierRequired,
+          canRedeem: i.canRedeem,
+          blockedReason: i.blockedReason,
+        },
+        href,
+      };
+    });
   }
 
   private shareUrl(slug: string, ref?: string): string {

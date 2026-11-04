@@ -69,12 +69,14 @@ export class StoreDealsController {
       'as cards: headline, benefit in words, main conditions, end date with a static "ending soon" label under 72 h ' +
       '(no countdown, D-481), the code when the deal has one shared code. `tab` filters (`for_you`: the deals whose ' +
       'audience I match and deals for product types I ordered — signed out: new-customer deals and deals with no ' +
-      'audience, D-494; `points` is empty until P3); `matching_only` deals are left out for anonymous and non-matching ' +
+      'audience, D-494; `points`: the reward catalogue as `kind: reward` cards with a `reward` block linking to ' +
+      '`/account/points/redeem#<code>`, D-498 — other tabs never contain rewards and `counts.points` is their number); ' +
+      '`matching_only` deals are left out for anonymous and non-matching ' +
       'callers; bundle deals carry `bundle` (items priced today, VAT incl.); `productTypeCode` keeps the deals that ' +
       'concern a product type (PDP badge); `ref` ' +
       "records a sales agent's share-link attribution and is echoed in `shareUrl`. Visitors get a response cached up " +
       'to 60 s; a signed-in customer gets `myStatus` per deal. Text in the `Accept-Language` language (Thai fallback).',
-    implements: DECISIONS,
+    implements: [...DECISIONS, 'D-498'],
   })
   @ApiSuccess(200, { description: 'Deals', type: DealListDto, example: DEAL_LIST_EXAMPLE })
   @ApiStandardErrors('validation.failed')
