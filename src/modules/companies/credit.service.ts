@@ -169,6 +169,7 @@ export class CreditService {
       include: {
         createdBy: { select: { publicId: true, displayName: true } },
         approvalRequest: { select: { publicId: true } },
+        baseVersion: { select: { publicId: true } },
       },
       orderBy: { versionNo: 'desc' },
     });

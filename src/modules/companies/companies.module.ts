@@ -6,6 +6,7 @@ import { CompaniesService } from './companies.service';
 import { CompanyCheckout } from './company-checkout.extension';
 import { CompanyScopeResolver } from './company-scope.resolver';
 import { CreditCheckout, CreditService } from './credit.service';
+import { CreditUpliftService } from './credit-uplift.service';
 
 /** B2B companies (D-120…D-125): scope resolver and company-member recipients; services arrive per slice. */
 @Global()
@@ -15,10 +16,11 @@ import { CreditCheckout, CreditService } from './credit.service';
     CompaniesService,
     CompanyCheckout,
     CreditService,
+    CreditUpliftService,
     BrandAssetsService,
     CreditCheckout,
     CompaniesJobs,
   ],
-  exports: [CompaniesService, CreditService, BrandAssetsService],
+  exports: [CompaniesService, CreditService, CreditUpliftService, BrandAssetsService],
 })
 export class CompaniesModule {}
