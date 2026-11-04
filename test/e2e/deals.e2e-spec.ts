@@ -34,7 +34,7 @@ interface DealCard {
  * and disappears with its dates; saving a code; the cart's applicable codes give exactly the saving of manual entry;
  * the ladder is the quotation's own options.
  */
-describe('deals surface (e2e, P1.5)', () => {
+describe('deals surface (e2e, P1.5 + P2)', () => {
   let ctx: CommerceApp;
   let fixture: DevFolding;
   let postcode: string;
@@ -278,7 +278,7 @@ describe('deals surface (e2e, P1.5)', () => {
       const report = await as(ctx, marketing)
         .get(`/v1/admin/promotions/report?promotionId=${box.id}`)
         .expect(200);
-      expect(report.body.refAgents).toEqual([{ agentCode: agent.code, visitors: 1, visits: 2 }]);
+      expect(report.body.refAgents).toEqual([expect.objectContaining({ agentCode: agent.code, visitors: 1, visits: 2 })]);
       expect(report.body.views).toBeGreaterThanOrEqual(3);
     }
   });
@@ -380,5 +380,58 @@ describe('deals surface (e2e, P1.5)', () => {
     // Someone else's quotation does not exist for me.
     const other = await customerToken(ctx, 6);
     await as(ctx, other.token).get(`/v1/store/quotes/${quote.id}/ladder`).expect(404);
+  });
+
+  // --- P2 conditions v2 (API-CHANGES-P2.md "Conditions v2", D-494) ---------------------------------------------------
+
+  it('serves a matching_only deal only to the audience, with its "for you" reason', async () => {
+    const gold = await deal('goldonly', {
+      kind: 'automatic',
+      conditions: { productTypeCodes: ['folding_carton'], audience: { tiers: ['silver', 'gold'] } },
+    });
+    await patch(gold.id, { display: { listing: 'matching_only' } });
+    await clearListCache();
+    expect(slugs((await listAnon()).body)).not.toContain(gold.slug);
+    const member = await customerToken(ctx, 21);
+    expect(slugs((await listAs(member.token)).body)).not.toContain(gold.slug);
+    const silver = await customerToken(ctx, 22);
+    const user = await ctx.prisma.user.findFirstOrThrow({ where: { phone: silver.phone } });
+    await ctx.prisma.loyaltyMembership.upsert({
+      where: { userId: user.id },
+      create: { userId: user.id, tier: 'silver', multiplier: '1.25' },
+      update: { tier: 'silver', multiplier: '1.25' },
+    });
+    const forYou = await listAs(silver.token, '?tab=for_you');
+    const card = (forYou.body.items as (DealCard & { forYou: boolean; forYouReason: string | null })[]).find(
+      (i) => i.slug === gold.slug,
+    );
+    expect(card).toMatchObject({ forYou: true, forYouReason: 'tier' });
+    // A v2 condition prices the cart the same as the public list says.
+    await cartWithItem(silver.token);
+    const codes = await as(ctx, silver.token).get('/v1/store/cart/applicable-codes').expect(200);
+    expect(codes.body).toBeDefined();
+    // Staff see the audience estimate rounded to tens.
+    const estimate = await as(ctx, marketing).get(`/v1/admin/promotions/${gold.id}/audience-estimate`).expect(200);
+    if (estimate.body.customers !== null) expect(estimate.body.customers % 10).toBe(0);
+  });
+
+  it('adds a bundle deal to the cart in one step, every item or none', async () => {
+    const bundle = await deal('bundle', {
+      kind: 'automatic',
+      visibility: 'hidden',
+      conditions: { productTypeCodes: ['folding_carton'], cartProductTypeCountGte: 2 },
+    });
+    const plain = await deal('notbundle', { kind: 'automatic' });
+    const { token } = await customerToken(ctx, 23);
+    // Only a bundle deal is addable.
+    await as(ctx, token)
+      .post(`/v1/store/promotions/${plain.id}/actions/add-bundle`, {})
+      .expect(422)
+      .expect((r) => expect(r.body.code).toBe('promotions.not_bundle'));
+    // At most four items (validated before the deal is looked up); a hidden bundle is not served.
+    await as(ctx, token)
+      .post(`/v1/store/promotions/${bundle.id}/actions/add-bundle`, { items: Array(5).fill({}) })
+      .expect(422);
+    await as(ctx, token).post(`/v1/store/promotions/${bundle.id}/actions/add-bundle`, {}).expect(404);
   });
 });

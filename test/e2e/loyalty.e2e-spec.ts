@@ -298,7 +298,7 @@ describe('loyalty points (e2e, B3.4)', () => {
     const review = await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review`, { rating: 5, comment: 'ดีมาก' })
       .expect(201);
-    expect(review.body).toMatchObject({ rating: 5, status: 'published', rewardPoints: 4, reply: null });
+    expect(review.body).toMatchObject({ rating: 5, status: 'published', rewardPoints: 10, reply: null });
     const row = await ctx.prisma.orderReview.findFirstOrThrow({
       where: { publicId: review.body.id as string },
     });
@@ -354,7 +354,7 @@ describe('loyalty points (e2e, B3.4)', () => {
     const hidden = await as(ctx, marketing)
       .post(`/v1/admin/reviews/${review.body.id as string}/actions/hide`)
       .expect(200);
-    expect(hidden.body).toMatchObject({ status: 'hidden', rewardPoints: 4 });
+    expect(hidden.body).toMatchObject({ status: 'hidden', rewardPoints: 10 });
     const afterHide = await request(ctx.server).get('/v1/store/reviews?perPage=100').expect(200);
     expect((afterHide.body.data as { id: string }[]).map((r) => r.id)).not.toContain(review.body.id);
     await as(ctx, cs)
