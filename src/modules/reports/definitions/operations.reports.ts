@@ -1,6 +1,7 @@
 import { MoneyDecimal } from '@common/money/money';
 import { addCalendarDays, startOfBangkokDay } from '@common/time/bangkok';
 import { type Prisma } from '@generated/prisma/client';
+import { countedBefore, countedBetween } from '@modules/loyalty/points-liability';
 
 import { paged, type ReportDefinition } from '../report-types';
 import { bangkokRange, col, day, iso, money, pct } from './helpers';
@@ -81,15 +82,17 @@ export const CAMPAIGN_USAGE_REPORT: ReportDefinition = {
 /**
  * Points liability roll-forward (D-130…D-132, P10): per month, opening balance, points credited (earnings when
  * they become available — pending points are not a liability yet), redeemed, returned, reversed, expired,
- * adjusted, closing balance; baht at each entry's point value (D-131).
+ * adjusted, closing balance; baht at each entry's point value (D-131). D-488: an earning counts at
+ * `coalesce(available_at, created_at)` (`points-liability.ts`), so rewards credited at once — sign-up, review, the P1
+ * and P2 activity rewards and bonuses — are in `earned` and the closing balance; a held reward Marketing rejected never is.
  */
 export const POINTS_LIABILITY_REPORT: ReportDefinition = {
   key: 'points_liability',
   nameTh: 'รายงานภาระคะแนนสะสม',
   nameEn: 'Points liability roll-forward',
   description:
-    'Per month of the period: opening points, earned (credited), redeemed, returned, reversed, expired, adjusted and closing points, with their baht value at the point value of each entry (D-131).',
-  decisions: ['D-130', 'D-131', 'D-132'],
+    'Per month of the period: opening points, earned (credited, activity rewards included — D-488), redeemed, returned, reversed, expired, adjusted and closing points, with their baht value at the point value of each entry (D-131).',
+  decisions: ['D-130', 'D-131', 'D-132', 'D-488'],
   permission: 'loyalty.read',
   filters: [{ key: 'period', kind: 'range', required: true }],
   columns: [
@@ -106,11 +109,10 @@ export const POINTS_LIABILITY_REPORT: ReportDefinition = {
     col('closingValue', 'ยกไป (บาท)', 'Closing value', 'money'),
   ],
   async *rows({ prisma, filters }) {
-    // An entry counts when it moves the balance: earnings when credited, everything else when written.
+    // An entry counts when it moves the balance: earnings when credited, everything else when written (D-488).
     const movement = (until: Date) => prisma.$queryRaw<{ points: bigint | null; value: string | null }[]>`
       SELECT sum(points) AS points, sum(points * point_value)::text AS value FROM points_ledger
-      WHERE (entry_type::text LIKE 'earn%' AND status <> 'pending' AND available_at < ${until})
-         OR (entry_type::text NOT LIKE 'earn%' AND created_at < ${until})`;
+      WHERE ${countedBefore(until)}`;
     let month = filters.from!.slice(0, 7);
     const last = filters.to!.slice(0, 7);
     while (month <= last) {
@@ -122,8 +124,7 @@ export const POINTS_LIABILITY_REPORT: ReportDefinition = {
       const byType = await prisma.$queryRaw<{ kind: string; points: bigint }[]>`
         SELECT CASE WHEN entry_type::text LIKE 'earn%' THEN 'earned' ELSE entry_type::text END AS kind, sum(points) AS points
         FROM points_ledger
-        WHERE (entry_type::text LIKE 'earn%' AND status <> 'pending' AND available_at >= ${start} AND available_at < ${end})
-           OR (entry_type::text NOT LIKE 'earn%' AND created_at >= ${start} AND created_at < ${end})
+        WHERE ${countedBetween(start, end)}
         GROUP BY 1`;
       const of = (kind: string) => Number(byType.find((t) => t.kind === kind)?.points ?? 0);
       yield {

@@ -287,6 +287,8 @@ export class LoyaltyService {
         pointValueSettingVersionId: value.versionId,
         bahtValue: formatMoney(D(points).mul(value.value)),
         status: 'available',
+        // D-488: credited at once, so it counts in the liability from now (the report reads coalesce(available_at, …)).
+        availableAt: now,
         expiresAt,
         orderId: links.orderId ?? null,
         reviewId: links.reviewId ?? null,
