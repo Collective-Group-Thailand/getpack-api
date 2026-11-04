@@ -46,8 +46,13 @@ The earn checklist, derived from settings and the ledger (no new table). It is s
 - `line_link` is `done` for customers rewarded before P1 (`earn_line_link`) as well as for `earn_identity_link`
   with `meta.provider = line`.
 
-## GET /v1/store/loyalty/packaging-profile — `store.loyalty.packagingProfile.get`
-## PUT /v1/store/loyalty/packaging-profile — `store.loyalty.packagingProfile.put`
+## GET /v1/store/loyalty/packaging-profile — `store.loyalty.getPackagingProfile`
+## PUT /v1/store/loyalty/packaging-profile — `store.loyalty.updatePackagingProfile`
+
+> **Operation ids changed by the API (2026-11-04, P1 build).** The requested ids `store.loyalty.packagingProfile.get`
+> / `.put` have four segments; `@ApiEndpoint` only accepts `<surface>.<tag>.<action>` (`OPERATION_ID_PATTERN`,
+> api-conventions §5) and refuses to boot otherwise. They follow `admin.styleLibrary.getSettings` /
+> `updateSettings`. Paths, methods, bodies and responses are unchanged; only generated client method names differ.
 
 ```json
 {

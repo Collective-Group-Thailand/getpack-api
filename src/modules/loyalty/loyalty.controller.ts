@@ -123,7 +123,7 @@ export class StoreLoyaltyController {
 
   @Get('packaging-profile')
   @ApiEndpoint({
-    id: 'store.loyalty.packagingProfile.get',
+    id: 'store.loyalty.getPackagingProfile',
     summary: 'Get my packaging profile',
     description:
       'Monthly box volume, product categories, ship-to regions and peak months I shared for demand planning ' +
@@ -143,7 +143,7 @@ export class StoreLoyaltyController {
 
   @Put('packaging-profile')
   @ApiEndpoint({
-    id: 'store.loyalty.packagingProfile.put',
+    id: 'store.loyalty.updatePackagingProfile',
     summary: 'Save my packaging profile',
     description:
       'Replaces the whole profile. `purposeAccepted` must be `true` (the PDPA purpose shown on the form). The first ' +

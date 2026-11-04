@@ -256,8 +256,8 @@ const SWAGGER_PROPERTIES = 'swagger/apiModelPropertiesArray';
 describe('P1 loyalty store responses carry no factory data (D-435, GLOBAL-RULES §1)', () => {
   const P1_OPERATIONS = [
     'store.loyalty.tasks',
-    'store.loyalty.packagingProfile.get',
-    'store.loyalty.packagingProfile.put',
+    'store.loyalty.getPackagingProfile',
+    'store.loyalty.updatePackagingProfile',
   ];
 
   it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
