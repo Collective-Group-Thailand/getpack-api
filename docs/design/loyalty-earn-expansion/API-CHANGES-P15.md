@@ -16,7 +16,13 @@
 >    `display.slug` and reads it back in `display.slug`. The hero image is `promotions.hero_image_file_id`
 >    (`display.heroImageKey` is not stored; responses give `heroImageUrl`).
 > 7. **applicable-codes** items also carry `stacking` and `onCart`; `notYet` items carry `promotionId`.
-> 8. **Dates** are Bangkok-offset strings like every API date; `saving` is VAT-exclusive (the checkout discount amount).
+> 8. **Admin**: the publish guard also applies to `unlisted` and when a public/unlisted promotion is activated or its
+>    display edited; system promotions (referral, D-484 recovery) can never leave `hidden`. Hero image:
+>    `POST /v1/admin/promotions/{id}/hero-image` = **`admin.promotions.setHeroImage`**, body `{ fileId | null }` (file
+>    uploaded through the existing presign/complete, purpose `image`). `PromotionDto` gains `visibility`, `display`
+>    (incl. `slug`), `displaySchemaVersion`, `heroImageFileId`, `heroImageUrl`, `systemKey`; `usage` gains `views`,
+>    `saves`; `admin.promotions.report` gains `uses`, `views`, `saves`, `refAgents[{agentCode, visitors, visits}]`.
+> 9. **Dates** are Bangkok-offset strings like every API date; `saving` is VAT-exclusive (the checkout discount amount).
 
 Source: PLAN §3.5, §7 Phase 1.5, §8 Phase 1.5; D-481 (DEC-9), D-484, D-486. Money as decimal strings; dates +07:00;
 no factory data anywhere (GLOBAL-RULES §1). The API agent may adjust paths or ids where the codebase demands it

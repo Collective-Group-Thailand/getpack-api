@@ -122,3 +122,71 @@ export function storedDisplay(raw: Record<string, unknown>): Record<string, unkn
     featured: d.featured,
   };
 }
+
+/**
+ * Words a customer-visible promotion may not carry (D-481 / DEC-9, GLOBAL-RULES §1–2): anything about who produces
+ * orders, internal margins, and countdown / flash-sale / spin-the-wheel mechanics. Matched case-insensitively in every
+ * display text (th and en). A static "เหลือ n วัน" end label is the store's own, never Marketing copy.
+ */
+export const BLOCKED_WORDS: readonly string[] = [
+  'โรงงาน',
+  'factory',
+  'factories',
+  'partner',
+  'พาร์ตเนอร์',
+  'พาร์ทเนอร์',
+  'กำไร',
+  'margin',
+  'มาร์จิ้น',
+  'ทันที',
+  'นับถอยหลัง',
+  'countdown',
+  'flash sale',
+  'แฟลชเซล',
+  'วงล้อ',
+  'spin',
+];
+
+export interface PublishInput {
+  visibility: 'public' | 'unlisted' | 'hidden';
+  status: string;
+  kind: string;
+  systemKey: string | null;
+  slug: string | null;
+  display: PromotionDisplay;
+}
+
+/**
+ * The publish guard (API-CHANGES-P15.md "Admin"): a promotion may be made `public` or `unlisted` only when it is an
+ * active coupon or automatic promotion not owned by the system, has a slug, a Thai headline and Thai terms, and no
+ * display text carries a blocked word. Returns every failed rule (empty = publishable). `hidden` always passes.
+ */
+export function publishErrors(p: PublishInput): DisplayFieldError[] {
+  if (p.visibility === 'hidden') return [];
+  const errors: DisplayFieldError[] = [];
+  if (p.systemKey !== null || p.kind === 'referral')
+    errors.push({ path: 'visibility', code: 'system_managed', message: 'system promotions stay hidden' });
+  if (p.status !== 'active')
+    errors.push({ path: 'status', code: 'not_active', message: 'activate it first' });
+  if (!p.slug) errors.push({ path: 'display.slug', code: 'required', message: 'a deal page needs a slug' });
+  if (!p.display.headline?.th)
+    errors.push({ path: 'display.headline.th', code: 'required', message: 'a Thai headline is required' });
+  if (!p.display.terms?.th)
+    errors.push({ path: 'display.terms.th', code: 'required', message: 'Thai terms are required' });
+  for (const key of ['headline', 'subline', 'badge', 'terms'] as const) {
+    const t = p.display[key];
+    for (const lang of ['th', 'en'] as const) {
+      const value = t?.[lang];
+      if (!value) continue;
+      const lower = value.toLowerCase();
+      const hit = BLOCKED_WORDS.find((w) => lower.includes(w.toLowerCase()));
+      if (hit)
+        errors.push({
+          path: `display.${key}.${lang}`,
+          code: 'blocked_word',
+          message: `must not contain “${hit}”`,
+        });
+    }
+  }
+  return errors;
+}

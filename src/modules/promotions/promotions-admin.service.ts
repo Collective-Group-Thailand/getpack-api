@@ -4,7 +4,7 @@ import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { assertIfMatch, etagOf } from '@common/etag/etag';
 import { formatMoney, MoneyDecimal } from '@common/money/money';
-import { toBangkokIso } from '@common/time/bangkok';
+import { bangkokDate, toBangkokIso } from '@common/time/bangkok';
 import { AppConfig } from '@config/app-config';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import {
@@ -24,12 +24,22 @@ import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { EntitiesService } from '@platform/entities/entities.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
+import {
+  DISPLAY_SCHEMA_VERSION,
+  displayErrors,
+  publishErrors,
+  readDisplay,
+  storedDisplay,
+} from './promotion-display';
 import { assertPromotionShape } from './promotion-schemas';
 
 export const campaignEtag = (c: Campaign) => etagOf(c.publicId, c.rowVersion);
 export const promotionEtag = (p: Promotion) => etagOf(p.publicId, p.rowVersion);
 
-export const PROMOTION_INCLUDE = { campaign: true } as const satisfies Prisma.PromotionInclude;
+export const PROMOTION_INCLUDE = {
+  campaign: true,
+  heroImage: { select: { publicId: true } },
+} as const satisfies Prisma.PromotionInclude;
 export type PromotionRow = Prisma.PromotionGetPayload<{ include: typeof PROMOTION_INCLUDE }>;
 
 export interface CampaignInput {
@@ -56,6 +66,13 @@ export interface PromotionInput {
   usageLimitTotal?: number | null;
   usageLimitPerCustomer?: number | null;
   budgetAmount?: string | null;
+}
+
+/** P1.5 deals surface fields of `admin.promotions.update` (API-CHANGES-P15.md "Admin"). */
+export interface PromotionDisplayInput {
+  visibility?: 'public' | 'unlisted' | 'hidden';
+  /** `{ headline, subline, badge, terms: {th, en}, featured, slug }`; keys given replace the stored ones. */
+  display?: Record<string, unknown>;
 }
 
 export interface CouponInput {
@@ -321,11 +338,12 @@ export class PromotionsAdminService {
     actor: UserActor,
     publicId: string,
     ifMatch: string | undefined,
-    input: Partial<Omit<PromotionInput, 'kind' | 'campaignId'>>,
+    input: Partial<Omit<PromotionInput, 'kind' | 'campaignId'>> & PromotionDisplayInput,
   ): Promise<PromotionRow> {
     return this.prisma.withTx(async (tx) => {
       const current = await this.promotion(publicId, tx);
       assertIfMatch(ifMatch, promotionEtag(current));
+      const surface = await this.surfaceChange(tx, current, input);
       if (current.kind === 'referral') throw new DomainException('promotions.system_managed');
       if (current.status === 'ended') throw new DomainException('promotions.ended');
       const conditions = input.conditions ?? (current.conditions as Record<string, unknown>);
@@ -351,6 +369,12 @@ export class PromotionsAdminService {
           endsAt: endsAt ? new Date(endsAt) : null,
           conditions: conditions as Prisma.InputJsonValue,
           benefit: benefit as Prisma.InputJsonValue,
+          ...(surface && {
+            visibility: surface.visibility,
+            display: surface.display as Prisma.InputJsonValue,
+            displaySchemaVersion: DISPLAY_SCHEMA_VERSION,
+            slug: surface.slug,
+          }),
           updatedById: actor.userId,
           rowVersion: { increment: 1 },
         },
@@ -363,6 +387,8 @@ export class PromotionsAdminService {
         { fields: Object.keys(input) },
         actor,
       );
+      if (surface && surface.visibility !== current.visibility)
+        await this.visibilityChanged(tx, actor, current, surface.visibility);
       return this.promotion(current.publicId, tx);
     });
   }
@@ -390,6 +416,18 @@ export class PromotionsAdminService {
         (await tx.couponCode.count({ where: { promotionId: current.id } })) === 0
       )
         throw new DomainException('promotions.no_codes');
+      // A public / unlisted promotion becomes visible when activated: it must pass the publish guard (P1.5).
+      if (action === 'activate' && current.visibility !== 'hidden') {
+        const errors = publishErrors({
+          visibility: current.visibility,
+          status: 'active',
+          kind: current.kind,
+          systemKey: current.systemKey,
+          slug: current.slug,
+          display: readDisplay(current.display),
+        });
+        if (errors.length) throw new DomainException('promotions.not_publishable', { errors });
+      }
       await tx.promotion.update({
         where: { id: current.id },
         data: { status: rule.to, updatedById: actor.userId, rowVersion: { increment: 1 } },
@@ -606,21 +644,29 @@ export class PromotionsAdminService {
 
   /** Usage per promotion: reserved and applied redemptions, discounts given and capped (D-053). */
   async usage(promotionIds: bigint[]) {
-    const rows = await this.prisma.promotionRedemption.groupBy({
-      by: ['promotionId'],
-      where: { promotionId: { in: promotionIds }, status: { in: ['reserved', 'applied'] } },
-      _count: { _all: true },
-      _sum: { amount: true, cappedAmount: true },
-    });
+    const [rows, engagement] = await Promise.all([
+      this.prisma.promotionRedemption.groupBy({
+        by: ['promotionId'],
+        where: { promotionId: { in: promotionIds }, status: { in: ['reserved', 'applied'] } },
+        _count: { _all: true },
+        _sum: { amount: true, cappedAmount: true },
+      }),
+      this.engagement(promotionIds),
+    ]);
     return new Map(
-      rows.map((r) => [
-        r.promotionId,
-        {
-          redemptions: r._count._all,
-          discountAmount: formatMoney(new MoneyDecimal((r._sum.amount ?? 0).toString())),
-          cappedAmount: formatMoney(new MoneyDecimal((r._sum.cappedAmount ?? 0).toString())),
-        },
-      ]),
+      promotionIds.map((id) => {
+        const r = rows.find((x) => x.promotionId === id);
+        return [
+          id,
+          {
+            redemptions: r?._count._all ?? 0,
+            discountAmount: formatMoney(new MoneyDecimal((r?._sum.amount ?? 0).toString())),
+            cappedAmount: formatMoney(new MoneyDecimal((r?._sum.cappedAmount ?? 0).toString())),
+            views: engagement.get(id)?.views ?? 0,
+            saves: engagement.get(id)?.saves ?? 0,
+          },
+        ];
+      }),
     );
   }
 
@@ -675,9 +721,203 @@ export class PromotionsAdminService {
     }));
   }
 
+  // --- deals surface (P1.5) ----------------------------------------------------------------------------------
+
+  /**
+   * The visibility / display / slug a PATCH asks for, validated: display shape and lengths, a slug free among the
+   * promotions that are not hidden, and the publish guard whenever the result is customer-visible. Undefined when the
+   * PATCH touches none of them.
+   */
+  private async surfaceChange(
+    tx: Tx,
+    current: PromotionRow,
+    input: PromotionDisplayInput,
+  ): Promise<
+    | { visibility: PromotionRow['visibility']; display: Record<string, unknown>; slug: string | null }
+    | undefined
+  > {
+    if (input.visibility === undefined && input.display === undefined) return undefined;
+    if (input.display !== undefined) {
+      const errors = displayErrors(input.display);
+      if (errors.length) throw new DomainException('validation.failed', { errors });
+    }
+    const patch = input.display ?? {};
+    const base = { ...((current.display ?? {}) as Record<string, unknown>) };
+    for (const key of ['headline', 'subline', 'badge', 'terms', 'featured'])
+      if (key in patch) base[key] = patch[key];
+    const display = storedDisplay(base);
+    const slug = 'slug' in patch ? ((patch['slug'] as string | null | undefined) ?? null) : current.slug;
+    const visibility = input.visibility ?? current.visibility;
+    const errors = publishErrors({
+      visibility,
+      status: current.status,
+      kind: current.kind,
+      systemKey: current.systemKey,
+      slug,
+      display: readDisplay(display),
+    });
+    if (errors.length) throw new DomainException('promotions.not_publishable', { errors });
+    if (slug && visibility !== 'hidden') {
+      const clash = await tx.promotion.findFirst({
+        where: { slug, visibility: { not: 'hidden' }, id: { not: current.id } },
+        select: { id: true },
+      });
+      if (clash) throw new DomainException('promotions.slug_taken', { params: { slug } });
+    }
+    return { visibility, display, slug };
+  }
+
+  /** Every visibility change: audit row (config) + `promotion.visibility_changed` event and activity. */
+  private async visibilityChanged(
+    tx: Tx,
+    actor: UserActor,
+    current: PromotionRow,
+    to: PromotionRow['visibility'],
+  ) {
+    await this.audit.record(tx, {
+      category: 'config',
+      action: 'promotion.visibility_changed',
+      resourceType: 'promotion',
+      resourcePublicId: current.publicId,
+      data: { from: current.visibility, to, status: current.status },
+      actor,
+    });
+    await this.record(
+      tx,
+      'promotion',
+      current.publicId,
+      'promotion.visibility_changed',
+      { from: current.visibility, to },
+      actor,
+    );
+  }
+
+  /**
+   * The deal's hero image (P1.5): a file uploaded through the files pipeline (`store.files` presign / complete,
+   * purpose `image`), served publicly by `/v1/store/catalog/images/{id}` only while the deal is shown and its scan is
+   * clean. Null removes it.
+   */
+  async setHeroImage(
+    actor: UserActor,
+    publicId: string,
+    ifMatch: string | undefined,
+    filePublicId: string | null,
+  ): Promise<PromotionRow> {
+    return this.prisma.withTx(async (tx) => {
+      const current = await this.promotion(publicId, tx);
+      assertIfMatch(ifMatch, promotionEtag(current), { required: false });
+      if (current.kind === 'referral' || current.systemKey)
+        throw new DomainException('promotions.system_managed');
+      if (current.status === 'ended') throw new DomainException('promotions.ended');
+      let fileId: bigint | null = null;
+      if (filePublicId !== null) {
+        const file = await tx.fileObject.findFirst({
+          where: { publicId: filePublicId },
+          select: { id: true, uploadStatus: true, scanStatus: true, mimeType: true, purpose: true },
+        });
+        if (
+          !file ||
+          file.uploadStatus !== 'uploaded' ||
+          file.scanStatus === 'infected' ||
+          !file.mimeType.startsWith('image/') ||
+          (file.purpose !== null && file.purpose !== 'image')
+        )
+          throw new DomainException('validation.failed', {
+            errors: [
+              { path: 'fileId', code: 'fileReady', message: 'an uploaded image (purpose image) is required' },
+            ],
+          });
+        fileId = file.id;
+      }
+      await tx.promotion.update({
+        where: { id: current.id },
+        data: { heroImageFileId: fileId, updatedById: actor.userId, rowVersion: { increment: 1 } },
+      });
+      await this.record(
+        tx,
+        'promotion',
+        current.publicId,
+        'promotion.updated',
+        { fields: ['heroImage'], fileId: filePublicId },
+        actor,
+      );
+      return this.promotion(current.publicId, tx);
+    });
+  }
+
+  /** Deal views and wallet saves per promotion (report columns). */
+  async engagement(promotionIds: bigint[], period: { from?: Date; to?: Date } = {}) {
+    if (promotionIds.length === 0) return new Map<bigint, { views: number; saves: number }>();
+    const from = period.from ? bangkokDate(period.from) : null;
+    const to = period.to ? bangkokDate(period.to) : null;
+    const [views, saves] = await Promise.all([
+      this.prisma.promotionDailyStat.groupBy({
+        by: ['promotionId'],
+        where: {
+          promotionId: { in: promotionIds },
+          ...((from || to) && {
+            day: {
+              ...(from && { gte: new Date(`${from}T00:00:00Z`) }),
+              ...(to && { lte: new Date(`${to}T00:00:00Z`) }),
+            },
+          }),
+        },
+        _sum: { views: true },
+      }),
+      this.prisma.customerSavedCoupon.findMany({
+        where: {
+          couponCode: { promotionId: { in: promotionIds } },
+          ...((period.from || period.to) && {
+            savedAt: { ...(period.from && { gte: period.from }), ...(period.to && { lt: period.to }) },
+          }),
+        },
+        select: { couponCode: { select: { promotionId: true } } },
+      }),
+    ]);
+    const out = new Map<bigint, { views: number; saves: number }>(
+      promotionIds.map((id) => [id, { views: 0, saves: 0 }]),
+    );
+    for (const v of views) out.get(v.promotionId)!.views = v._sum.views ?? 0;
+    for (const s of saves) out.get(s.couponCode.promotionId)!.saves += 1;
+    return out;
+  }
+
+  /** `?ref=` attributions per agent code on the promotions in scope (report column `refAgents`). */
+  async refAgents(promotionWhere: Prisma.PromotionWhereInput, period: { from?: Date; to?: Date } = {}) {
+    const rows = await this.prisma.promotionRefAttribution.groupBy({
+      by: ['agentCode'],
+      where: {
+        promotion: promotionWhere,
+        ...((period.from || period.to) && {
+          firstSeenAt: { ...(period.from && { gte: period.from }), ...(period.to && { lt: period.to }) },
+        }),
+      },
+      _count: { _all: true },
+      _sum: { hits: true },
+      orderBy: { agentCode: 'asc' },
+    });
+    return rows.map((r) => ({ agentCode: r.agentCode, visitors: r._count._all, visits: r._sum.hits ?? 0 }));
+  }
+
   // --- report (D-053 "reports") ------------------------------------------------------------------------
 
-  async report(where: Prisma.PromotionRedemptionWhereInput) {
+  async report(
+    where: Prisma.PromotionRedemptionWhereInput,
+    scope: { promotionWhere: Prisma.PromotionWhereInput; from?: Date; to?: Date } = { promotionWhere: {} },
+  ) {
+    const period = { from: scope.from, to: scope.to };
+    const promotionIds = (
+      await this.prisma.promotion.findMany({ where: scope.promotionWhere, select: { id: true } })
+    ).map((p) => p.id);
+    const [engagement, refAgents] = await Promise.all([
+      this.engagement(promotionIds, period),
+      this.refAgents(scope.promotionWhere, period),
+    ]);
+    const deals = {
+      views: [...engagement.values()].reduce((a, e) => a + e.views, 0),
+      saves: [...engagement.values()].reduce((a, e) => a + e.saves, 0),
+      refAgents,
+    };
     const redemptions = await this.prisma.promotionRedemption.findMany({
       where: { ...where, status: { in: ['reserved', 'applied'] } },
       include: { orderGroup: true },
@@ -696,6 +936,8 @@ export class PromotionsAdminService {
         [...groups.values()].reduce((a, g) => a.add(g.grossAmount.toString()), new MoneyDecimal(0)),
       ),
       customers: new Set(redemptions.map((r) => r.customerUserId.toString())).size,
+      uses: redemptions.length,
+      ...deals,
     };
   }
 
