@@ -1,6 +1,7 @@
 import { type Type } from '@nestjs/common';
 
 import {
+  AdminLoyaltyAnalyticsController,
   AdminLoyaltyCampaignsController,
   AdminLoyaltyController,
   AdminReviewsController,
@@ -20,4 +21,5 @@ export const LOYALTY_ADMIN_CONTROLLERS: Type<unknown>[] = [
   AdminReviewsController,
   AdminShowcaseConsentsController,
   AdminLoyaltyCampaignsController,
+  AdminLoyaltyAnalyticsController,
 ];

@@ -3,6 +3,7 @@ import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { resolveLanguage } from '@common/i18n/language';
+import { toBangkokIso } from '@common/time/bangkok';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
 import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
 import { ApiPaginated } from '@common/pagination/api-paginated.decorator';
@@ -87,6 +88,8 @@ import {
   tasksDto,
 } from './loyalty-views';
 import { LoyaltyLifecycleService } from './lifecycle.service';
+import { LOYALTY_ANALYTICS_EXAMPLE, LoyaltyAnalyticsDto, LoyaltyAnalyticsQuery } from './loyalty-analytics.dto';
+import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
 import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
@@ -707,5 +710,32 @@ export class AdminLoyaltyCampaignsController {
       customerUserId: q.customerId ? await this.customers.customerIdOf(q.customerId) : undefined,
     });
     return { data: rows.map(adminCampaignDto), meta: { page: q.page, perPage: q.perPage, total } };
+  }
+}
+
+@ApiSurface('admin', 'loyaltyAnalytics')
+@Controller('loyalty/analytics')
+export class AdminLoyaltyAnalyticsController {
+  constructor(private readonly analytics: LoyaltyAnalyticsService) {}
+
+  @Get()
+  @Can('loyalty.read')
+  @ApiEndpoint({
+    id: 'admin.loyaltyAnalytics.get',
+    summary: 'Loyalty analytics',
+    description:
+      'For the months `from`..`to` (≤ 24): the points liability at the expected redemption rate (D-480, ' +
+      '`pending_cpa` until confirmed) reconciled to account 2330, the monthly movement with earnings by source (D-488: ' +
+      'earnings count when credited, activity rewards included), breakage actual vs assumed (reliable from 12 months ' +
+      'of data), earn vs redeem by source and tier, the repeat-order rate of redeemers vs non-redeemers and the ' +
+      'conversion of the reorder reminder, win-back, quote recovery and surveys. Rates below 10 customers are null. ' +
+      'Cached 5 minutes.',
+    implements: ['D-495', 'D-480', 'D-488'],
+  })
+  @ApiSuccess(200, { description: 'Analytics', type: LoyaltyAnalyticsDto, example: LOYALTY_ANALYTICS_EXAMPLE })
+  @ApiStandardErrors('validation.failed')
+  async get(@Query() q: LoyaltyAnalyticsQuery): Promise<LoyaltyAnalyticsDto> {
+    const r = await this.analytics.get(q.from, q.to);
+    return { ...r, asOf: toBangkokIso(new Date(r.asOf)) };
   }
 }

@@ -445,6 +445,35 @@ export class PlTotalsDto {
   netProfit!: string;
 }
 
+export class PointsLiabilityMemoDto {
+  @ApiProperty({ format: 'date', example: '2026-10-31', description: 'End of the month `to`' })
+  asOf!: string;
+
+  @ApiProperty({ type: 'integer', example: 182400 })
+  outstandingPoints!: number;
+
+  @ApiProperty({ example: '456000.00', description: 'At each lot’s point value (100 %)' })
+  faceValue!: string;
+
+  @ApiProperty({ example: '60', description: 'The version in force at `asOf` (D-480)' })
+  expectedRedemptionRatePct!: string;
+
+  @ApiProperty({ example: 'pending_cpa' })
+  rateConfirmation!: string;
+
+  @ApiProperty({ example: '273600.00' })
+  estimatedLiability!: string;
+
+  @ApiProperty({ example: '270150.00', description: 'GL balance of 2330 at `asOf`, credit positive' })
+  ledgerBalance2330!: string;
+
+  @ApiProperty({ example: '4860.00', description: 'Account 6120 (points expense) in the period' })
+  pointsExpenseInPeriod!: string;
+
+  @ApiProperty({ example: 'loyalty.expected_redemption_rate_pct' })
+  source!: string;
+}
+
 export class ProfitAndLossDto {
   @ApiProperty({ example: '2026-10' })
   from!: string;
@@ -460,6 +489,14 @@ export class ProfitAndLossDto {
 
   @ApiProperty({ type: PlTotalsDto })
   totals!: PlTotalsDto;
+
+  @ApiProperty({
+    type: PointsLiabilityMemoDto,
+    description:
+      'Memo (D-495, D-480): the points liability at the expected redemption rate vs ledger 2330; never part of ' +
+      '`lines` or `totals`',
+  })
+  pointsLiability!: PointsLiabilityMemoDto;
 }
 
 export const PL_EXAMPLE: ProfitAndLossDto = {
@@ -484,6 +521,17 @@ export const PL_EXAMPLE: ProfitAndLossDto = {
     grossMargin: '2000.00',
     expenses: '100.00',
     netProfit: '1900.00',
+  },
+  pointsLiability: {
+    asOf: '2026-10-31',
+    outstandingPoints: 182400,
+    faceValue: '456000.00',
+    expectedRedemptionRatePct: '60',
+    rateConfirmation: 'pending_cpa',
+    estimatedLiability: '273600.00',
+    ledgerBalance2330: '270150.00',
+    pointsExpenseInPeriod: '4860.00',
+    source: 'loyalty.expected_redemption_rate_pct',
   },
 };
 
