@@ -453,10 +453,10 @@ export const SETTINGS: readonly SettingSeed[] = [
   {
     key: 'loyalty.expected_redemption_rate_pct',
     valueType: 'percent',
-    value: '100',
+    value: '60',
     description:
-      'D-131 / P10 expected redemption rate for the points liability (accounting-design.md §5, ⚖ points liability method)',
-    decisions: ['D-131', 'D-033'],
+      'D-131 / P10 expected redemption rate for the points liability (accounting-design.md §5, ⚖ points liability method); 60 % provisional until the PLAN §6 breakage report has 12 months of data (D-480)',
+    decisions: ['D-131', 'D-033', 'D-480'],
     confirmation: 'pending_cpa',
   },
   {
