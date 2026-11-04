@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common';
 import { ActivityRewardsService } from './activity-rewards.service';
 import { LoyaltyJobs } from './loyalty.jobs';
 import { LoyaltyService } from './loyalty.service';
+import { PackagingProfileService } from './packaging-profile.service';
 import { PointsCheckout } from './points-checkout.extension';
 import { PointsPreviewCheckout } from './points-preview.extension';
 import { ReviewsService } from './reviews.service';
@@ -13,6 +14,7 @@ import { ReviewsService } from './reviews.service';
   providers: [
     LoyaltyService,
     ActivityRewardsService,
+    PackagingProfileService,
     ReviewsService,
     PointsCheckout,
     PointsPreviewCheckout,
