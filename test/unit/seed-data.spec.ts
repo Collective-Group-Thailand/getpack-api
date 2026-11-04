@@ -205,6 +205,54 @@ describe('seed data (B1.2 step 3)', () => {
     expect(byKey('logistics.handover_link_ttl_days').unset).toBeUndefined();
   });
 
+  it('D-475 / D-476: seeds every P1 activity reward and the 12-month activity cap, and amends a database once', () => {
+    const byKey = (key: string) => SETTINGS.find((s) => s.key === key)!;
+    const rewards = byKey('loyalty.activity_rewards');
+    expect(rewards.value).toEqual({
+      signupBaht: '50.00',
+      identityLinkBaht: '20.00',
+      lineLinkingBaht: '20.00',
+      phoneVerifiedBaht: '20.00',
+      profileCompletedBaht: '50.00',
+      taxProfileBaht: '100.00',
+      addressBaht: '20.00',
+      brandKitBaht: '50.00',
+      firstDesignBaht: '20.00',
+      teamInviteBaht: '50.00',
+      packagingProfileBaht: '100.00',
+      lineOaFriendBaht: '20.00',
+      reviewBaht: '10.00',
+    });
+    expect(rewards.decisions).toEqual(expect.arrayContaining(['D-135', 'D-475']));
+    expect(byKey('loyalty.activity_cap')).toMatchObject({ value: { bahtPer12m: '1500.00' } });
+    expect(byKey('loyalty.activity_cap').decisions).toContain('D-476');
+    // Shape: a baht value must be a 2-decimal string; unknown keys are refused.
+    expect(() =>
+      assertSettingValue({ ...rewards, value: { ...(rewards.value as object), taxProfileBaht: 100 } }),
+    ).toThrow();
+    expect(() =>
+      assertSettingValue({ ...rewards, value: { ...(rewards.value as object), surveyBaht: '20.00' } }),
+    ).toThrow();
+    expect(() =>
+      assertSettingValue({ ...byKey('loyalty.activity_cap'), value: { bahtPer12m: '1500' } }),
+    ).toThrow();
+
+    // A database seeded before P1: the missing keys are added once, the values someone set are kept.
+    const amend = rewards.amendInForce!.amend;
+    const before = { signupBaht: '60.00', lineLinkingBaht: '25.00', reviewBaht: '10.00' };
+    const amended = amend(before) as Record<string, string>;
+    expect(amended).toMatchObject({
+      signupBaht: '60.00',
+      lineLinkingBaht: '25.00',
+      identityLinkBaht: '25.00',
+    });
+    expect(amended['taxProfileBaht']).toBe('100.00');
+    expect(() => assertSettingValue({ ...rewards, value: amended })).not.toThrow();
+    expect(amend(amended)).toBeUndefined();
+    expect(amend(rewards.value)).toBeUndefined();
+    expect(amend(null)).toBeUndefined();
+  });
+
   it('does not seed values a decision leaves open', () => {
     const keys = SETTINGS.map((s) => s.key);
     expect(keys.filter((k) => /expir(y|ed)_at|code_format/.test(k))).toEqual([]);

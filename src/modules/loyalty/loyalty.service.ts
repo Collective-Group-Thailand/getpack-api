@@ -328,7 +328,7 @@ export class LoyaltyService {
       tx,
       user.id,
       'earn_line_link',
-      rewards.value.lineLinkingBaht,
+      rewards.value.identityLinkBaht ?? rewards.value.lineLinkingBaht ?? '0',
       {},
       systemActor('loyalty.line_link'),
     );

@@ -154,6 +154,54 @@ const TRANSIT_WINDOW_SCHEMA = {
   },
 } as const;
 
+/**
+ * D-475 (PLAN §2.1, P1): activity rewards in baht. `lineLinkingBaht` stays as the read alias of `identityLinkBaht`
+ * for databases seeded before P1; `reviewBaht` is unchanged in P1.
+ */
+export const LOYALTY_ACTIVITY_REWARDS_P1 = {
+  signupBaht: '50.00',
+  identityLinkBaht: '20.00',
+  lineLinkingBaht: '20.00',
+  phoneVerifiedBaht: '20.00',
+  profileCompletedBaht: '50.00',
+  taxProfileBaht: '100.00',
+  addressBaht: '20.00',
+  brandKitBaht: '50.00',
+  firstDesignBaht: '20.00',
+  teamInviteBaht: '50.00',
+  packagingProfileBaht: '100.00',
+  lineOaFriendBaht: '20.00',
+  reviewBaht: '10.00',
+} as const;
+
+const BAHT = { type: 'string', pattern: '^\\d+\\.\\d{2}$' } as const;
+
+/** Shape of `loyalty.activity_rewards` (checked by the seed and by every setting change). */
+export const LOYALTY_ACTIVITY_REWARDS_SCHEMA = {
+  type: 'object',
+  required: ['signupBaht', 'reviewBaht'],
+  properties: Object.fromEntries(Object.keys(LOYALTY_ACTIVITY_REWARDS_P1).map((k) => [k, BAHT])),
+  additionalProperties: false,
+};
+
+/**
+ * Brings a database seeded before P1 to the D-475 keys: adds the missing ones, never changes a value someone set
+ * (the identity-link reward follows the LINE-linking value in force). `undefined` once every key is present.
+ */
+export function amendActivityRewardsP1(current: unknown): unknown {
+  const value = current as Record<string, unknown> | null;
+  if (!value || typeof value !== 'object') return undefined;
+  const missing = Object.keys(LOYALTY_ACTIVITY_REWARDS_P1).filter((k) => value[k] === undefined);
+  if (missing.length === 0) return undefined;
+  const next: Record<string, unknown> = { ...value };
+  for (const key of missing)
+    next[key] =
+      key === 'identityLinkBaht' && typeof value['lineLinkingBaht'] === 'string'
+        ? value['lineLinkingBaht']
+        : LOYALTY_ACTIVITY_REWARDS_P1[key as keyof typeof LOYALTY_ACTIVITY_REWARDS_P1];
+  return next;
+}
+
 export const SETTINGS: readonly SettingSeed[] = [
   // --- Pricing & selling
   {
@@ -439,9 +487,31 @@ export const SETTINGS: readonly SettingSeed[] = [
   {
     key: 'loyalty.activity_rewards',
     valueType: 'json',
-    value: { signupBaht: '50.00', lineLinkingBaht: '20.00', reviewBaht: '10.00' },
-    description: 'D-135 activity rewards in baht, converted to points at the point value (rounded down)',
-    decisions: ['D-135', 'D-131'],
+    value: LOYALTY_ACTIVITY_REWARDS_P1,
+    valueSchema: LOYALTY_ACTIVITY_REWARDS_SCHEMA,
+    description:
+      'D-135 / D-475 activity rewards in baht, converted to points at the point value (rounded down, D-131); one per ' +
+      'account (identity links once per provider); `lineLinkingBaht` is kept for rows written before P1',
+    decisions: ['D-135', 'D-475', 'D-131'],
+    amendInForce: {
+      reason: 'Seed amendment from D-475: the P1 onboarding rewards (PLAN §2.1, owner delegated 2026-11-04)',
+      amend: amendActivityRewardsP1,
+    },
+  },
+  {
+    key: 'loyalty.activity_cap',
+    valueType: 'json',
+    value: { bahtPer12m: '1500.00' },
+    valueSchema: {
+      type: 'object',
+      required: ['bahtPer12m'],
+      additionalProperties: false,
+      properties: { bahtPer12m: { type: 'string', pattern: '^\\d+\\.\\d{2}$' } },
+    },
+    description:
+      'D-476 cap on non-transactional points: activity and bonus rewards per account in a rolling 365 days, in ' +
+      'baht at the point value (THB 1,500 = 600 points); order and referral earnings are not capped',
+    decisions: ['D-476', 'D-131'],
   },
   {
     key: 'referral.rules',
