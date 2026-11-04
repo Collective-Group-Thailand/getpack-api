@@ -15,9 +15,10 @@ describe('loyalty analytics (e2e)', () => {
     await ctx?.app.close();
   });
 
-  it('returns the analytics to finance and refuses customers', async () => {
-    const finance = await staffToken(ctx, 'finance');
-    const r = await as(ctx, finance).get('/v1/admin/loyalty/analytics?from=2026-01&to=2026-11').expect(200);
+  it('returns the analytics to staff with loyalty.read and refuses customers', async () => {
+    // loyalty.read: C-level, Admin, CS, CS Lead (the finance roles do not hold it — API-P2-NOTES open issue).
+    const admin = await staffToken(ctx, 'admin');
+    const r = await as(ctx, admin).get('/v1/admin/loyalty/analytics?from=2026-01&to=2026-11').expect(200);
     expect(r.body).toMatchObject({
       from: '2026-01',
       to: '2026-11',
@@ -28,13 +29,13 @@ describe('loyalty analytics (e2e)', () => {
       movement: expect.any(Array),
       breakage: expect.any(Object),
     });
-    await as(ctx, finance).get('/v1/admin/loyalty/analytics?from=2024-01&to=2026-11').expect(422);
+    await as(ctx, admin).get('/v1/admin/loyalty/analytics?from=2024-01&to=2026-11').expect(422);
     const { token } = await customerToken(ctx, 601);
     await as(ctx, token).get('/v1/admin/loyalty/analytics?from=2026-01&to=2026-11').expect(403);
   });
 
   it('adds the points-liability memo to the P&L without touching its totals', async () => {
-    const finance = await staffToken(ctx, 'finance');
+    const finance = await staffToken(ctx, 'finance_manager');
     const r = await as(ctx, finance)
       .get('/v1/admin/financial-reports/profit-and-loss?from=2026-11&to=2026-11')
       .expect(200);

@@ -14,7 +14,7 @@ import { cartWith, checkout, complete, DAY, grantMarketing, payAll, userOf } fro
 
 /**
  * Win-back (API-CHANGES-P2.md "Lifecycle", D-493): a customer silent for 90 days with marketing consent gets a
- * +200-point lot that expires after 30 days, once per 180 days; no consent, no lot.
+ * +40-point lot (THB 100) that expires after 30 days, once per 180 days; no consent, no lot.
  */
 describe('win-back (e2e)', () => {
   let ctx: CommerceApp;
@@ -59,7 +59,7 @@ describe('win-back (e2e)', () => {
       where: { userId: user.id, entryType: 'earn_bonus' },
     });
     expect(lots).toEqual([
-      expect.objectContaining({ points: 200, status: 'available', expiresAt: expect.any(Date) }),
+      expect.objectContaining({ points: 40, status: 'available', expiresAt: expect.any(Date) }),
     ]);
     expect((lots[0]!.meta as { reason: string }).reason).toBe('winback');
     const days = (lots[0]!.expiresAt!.getTime() - Date.now()) / DAY;

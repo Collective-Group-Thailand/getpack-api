@@ -84,14 +84,14 @@ describe('loyalty P2 earn (e2e)', () => {
     const review = await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review`, { rating: 5, comment: 'ดีมาก', photoFileIds: [photo] })
       .expect(201);
-    expect(review.body).toMatchObject({ rewardPoints: 10, photoRewardPoints: 10 });
+    expect(review.body).toMatchObject({ rewardPoints: 20, photoRewardPoints: 10 });
     expect(review.body.photos).toHaveLength(1);
     // More photos later: no second photo reward; a fifth photo is refused.
     const more = await Promise.all([1, 2, 3].map(() => scrubbedImage(ctx, user.id)));
     const added = await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review/photos`, { photoFileIds: more })
       .expect(201);
-    expect(added.body).toMatchObject({ rewardPoints: 10, photoRewardPoints: 10 });
+    expect(added.body).toMatchObject({ rewardPoints: 20, photoRewardPoints: 10 });
     expect(added.body.photos).toHaveLength(4);
     await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review/photos`, {

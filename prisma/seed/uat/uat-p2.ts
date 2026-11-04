@@ -3,7 +3,7 @@ import { type Prisma, type PrismaClient } from '../../../src/generated/prisma/cl
 /**
  * P2 rehearsal layer (API-CHANGES-P2.md, D-490…D-495), all obviously fake and idempotent:
  * - two published survey templates (post-delivery and quarterly), unless a template of that trigger is published;
- * - two **hidden** v2 deals: a bundle (folding carton + label) and a Silver/Gold `matching_only` deal;
+ * - two **hidden** v2 deals: a bundle (corrugated box + label) and a Silver/Gold `matching_only` deal;
  * - a customer with an active ×1.5 reorder campaign, one with a win-back lot (expires in 30 days) and one with a
  *   showcase consent waiting in Marketing's `showcase_consent_review` queue.
  * Thai copy carries no factory word (D-481); amounts follow the settings in force.
@@ -108,7 +108,18 @@ export const UAT_SURVEYS = [
         max: 10,
       },
       {
-        key: 'improve',
+        key: 'order_frequency',
+        kind: 'single',
+        label: label('คุณสั่งบรรจุภัณฑ์บ่อยแค่ไหน', 'How often do you order packaging?'),
+        required: true,
+        options: [
+          { key: 'monthly', label: label('ทุกเดือน', 'Monthly') },
+          { key: 'quarterly', label: label('ทุก 3 เดือน', 'Every 3 months') },
+          { key: 'rarely', label: label('นาน ๆ ครั้ง', 'Rarely') },
+        ],
+      },
+      {
+        key: 'comment',
         kind: 'text',
         label: label('มีอะไรที่อยากให้เราปรับปรุง', 'What should we improve?'),
         required: false,
@@ -144,25 +155,25 @@ async function seedSurveys(tx: Tx): Promise<number> {
 export const UAT_P2_DEALS = [
   {
     slug: 'bundle-box-label',
-    name: 'UAT · ชุดกล่อง + ฉลาก ลด 7%',
+    name: 'UAT · ชุดกล่องลูกฟูก + ฉลาก ลด 7%',
     stacking: 'stackable' as const,
     stackGroup: 'bundle',
-    conditions: { productTypeCodes: ['folding_carton', 'label_sticker'], cartProductTypeCountGte: 2 },
+    conditions: { productTypeCodes: ['corrugated', 'label_sticker'], cartProductTypeCountGte: 2 },
     benefit: { type: 'percent', pct: '7', maxAmount: '1000.00' },
     display: {
-      headline: label('สั่งกล่องพร้อมฉลาก ลด 7%', '7% off a box + label set'),
+      headline: label('สั่งกล่องลูกฟูกพร้อมฉลาก ลด 7%', '7% off a corrugated box + label set'),
       subline: label('เพิ่มทั้งชุดลงตะกร้าได้ในคลิกเดียว', 'Add the whole set in one click'),
       badge: label('ชุดคุ้ม', 'Bundle'),
       terms: label(
-        'มีกล่องกระดาษแข็งและสติ๊กเกอร์ในตะกร้าเดียวกัน ลดสูงสุด ฿1,000 ราคาสินค้ารวม VAT แล้ว',
-        'Folding cartons and labels in one cart; up to ฿1,000; prices include VAT',
+        'มีกล่องลูกฟูกและสติ๊กเกอร์ในตะกร้าเดียวกัน ลดสูงสุด ฿1,000 ราคาสินค้ารวม VAT แล้ว',
+        'Corrugated boxes and labels in one cart; up to ฿1,000; prices include VAT',
       ),
       featured: false,
       listing: 'everyone',
       // Marketing completes each preset's configuration in the editor before publishing (publish guard `bundle_items`).
       bundle: {
         items: [
-          { productTypeCode: 'folding_carton', configuration: {}, quantity: 1000 },
+          { productTypeCode: 'corrugated', configuration: {}, quantity: 500 },
           { productTypeCode: 'label_sticker', configuration: {}, quantity: 1000 },
         ],
       },

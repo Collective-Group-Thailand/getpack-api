@@ -99,7 +99,7 @@ describe('surveys (e2e)', () => {
     const submitted = await as(ctx, token)
       .post(`/v1/store/surveys/${id}/responses`, { answers: { overall: 5, comment: 'ดี' } })
       .expect(201);
-    expect(submitted.body).toMatchObject({ status: 'submitted', rewardPoints: 8 });
+    expect(submitted.body).toMatchObject({ status: 'completed', rewardPoints: 8 });
     await as(ctx, token)
       .post(`/v1/store/surveys/${id}/responses`, { answers: { overall: 4 } })
       .expect(409);
