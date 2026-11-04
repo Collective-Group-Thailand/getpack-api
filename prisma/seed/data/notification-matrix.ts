@@ -392,6 +392,35 @@ const ROWS: Row[] = [
     },
     'Customer: points expiring (D-130)',
   ),
+  // P1.5 saved-quotation recovery (D-484, PLAN §3.5.4): marketing — consent, opt-out and quiet hours apply (D-144).
+  {
+    ...C(
+      'quotation.recovery_1',
+      ['email', 'line'],
+      { th: 'ราคาในใบเสนอราคาของคุณยังล็อกไว้ให้', en: 'Your quoted price is still locked' },
+      {
+        th: 'ใบเสนอราคา {{payload.quoteLabel}} ราคานี้ล็อกให้ถึงวันที่ {{payload.validUntil}} สั่งซื้อต่อได้ที่ getpack',
+        en: 'Quotation {{payload.quoteLabelEn}}: this price is locked until {{payload.validUntilEn}}; order it on getpack',
+      },
+      'Customer: saved quotation not ordered, first reminder (day 1 of promotions.quote_recovery) — marketing (D-484, D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'ดูใบเสนอราคา', en: 'View quotation' },
+  },
+  {
+    ...C(
+      'quotation.recovery_2',
+      ['email', 'line'],
+      { th: 'ส่งฟรีสำหรับใบเสนอราคาที่คุณบันทึกไว้', en: 'Free shipping on the quotation you saved' },
+      {
+        th: 'ใบเสนอราคา {{payload.quoteLabel}} ราคานี้ล็อกให้ถึงวันที่ {{payload.validUntil}} ใช้โค้ด {{payload.couponCode}} รับส่งฟรี 1 ครั้ง ใช้ได้ถึงวันที่ {{payload.couponExpiresAt}}',
+        en: 'Quotation {{payload.quoteLabelEn}}: this price is locked until {{payload.validUntilEn}}. Use code {{payload.couponCode}} for free shipping once, until {{payload.couponExpiresAtEn}}',
+      },
+      'Customer: saved quotation not ordered, second and last reminder with a single-use free-shipping code (D-484) — marketing (D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'ดูใบเสนอราคา', en: 'View quotation' },
+  },
 
   // --- staff teams -----------------------------------------------------------------------------------------
   T(

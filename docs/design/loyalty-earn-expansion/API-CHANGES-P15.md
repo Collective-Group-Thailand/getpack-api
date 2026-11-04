@@ -22,7 +22,13 @@
 >    uploaded through the existing presign/complete, purpose `image`). `PromotionDto` gains `visibility`, `display`
 >    (incl. `slug`), `displaySchemaVersion`, `heroImageFileId`, `heroImageUrl`, `systemKey`; `usage` gains `views`,
 >    `saves`; `admin.promotions.report` gains `uses`, `views`, `saves`, `refAgents[{agentCode, visitors, visits}]`.
-> 9. **Dates** are Bangkok-offset strings like every API date; `saving` is VAT-exclusive (the checkout discount amount).
+> 9. **Quote recovery**: the worker job is `promotions.quote_recovery` (daily 10:00 Bangkok). The notification events
+>    `quotation.recovery_1` / `quotation.recovery_2` (aggregate `quote`, category marketing, e-mail + LINE) are the
+>    "recovery sent" facts — no separate `quotation.recovery_sent` event. Opt-out = marketing switched off or not
+>    consented on both e-mail and LINE. One message per customer per run; never two for one quotation on the same day.
+>    The coupon is a per-customer code (`usage_limit` 1, `coupon_codes.expires_at` = +7 days) of the hidden system
+>    promotion `quote_recovery.free_shipping` (reference seed); a customer holding an unused one keeps it.
+> 10. **Dates** are Bangkok-offset strings like every API date; `saving` is VAT-exclusive (the checkout discount amount).
 
 Source: PLAN §3.5, §7 Phase 1.5, §8 Phase 1.5; D-481 (DEC-9), D-484, D-486. Money as decimal strings; dates +07:00;
 no factory data anywhere (GLOBAL-RULES §1). The API agent may adjust paths or ids where the codebase demands it

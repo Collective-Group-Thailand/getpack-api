@@ -22,6 +22,8 @@ const DOMAINS: Record<string, { th: string; en: string }> = {
   shipment: { th: 'การจัดส่ง', en: 'Delivery' },
   claim: { th: 'เคลม', en: 'Claim' },
   rfq: { th: 'ขอใบเสนอราคา', en: 'Quote request' },
+  // P1.5 saved-quotation recovery (D-484).
+  quotation: { th: 'ใบเสนอราคา', en: 'Quotation' },
   call_off: { th: 'สัญญาเรียกส่ง', en: 'Call-off' },
   reorder: { th: 'สั่งซ้ำ', en: 'Reorder' },
   conversation: { th: 'ข้อความ', en: 'Message' },
