@@ -1,4 +1,4 @@
-import { type Actor } from '@common/context/actor';
+import { type Actor, systemActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { assertIfMatch, etagOf } from '@common/etag/etag';
 import { PrismaService, type Tx } from '@database/prisma.service';
@@ -13,7 +13,9 @@ import {
 import { toE164 } from '@modules/auth/login/phone';
 import { Injectable } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
+import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
+import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
 import { DocumentNumberingService } from '@platform/numbering/document-numbering.service';
 
 import {
@@ -73,6 +75,19 @@ export const customerEtag = (row: CustomerRow) =>
   etagOf(row.publicId, row.rowVersion, row.customerProfile?.rowVersion ?? 0);
 
 const LIVE = { deletedAt: null } as const;
+
+/** D-475 profile completeness (see `CustomersService.completeProfileIfReady`). */
+export function profileReady(row: {
+  displayName: string | null;
+  phoneVerifiedAt: Date | null;
+  customerProfile: { profileCompletedAt: Date | null } | null;
+}): boolean {
+  return (
+    (row.displayName ?? '').trim() !== '' &&
+    row.phoneVerifiedAt !== null &&
+    (row.customerProfile?.profileCompletedAt ?? null) !== null
+  );
+}
 
 function invalid(path: string, message: string): never {
   throw new DomainException('validation.failed', { errors: [{ path, code: 'invalid', message }] });
@@ -193,8 +208,38 @@ export class CustomersService {
         { fields: Object.keys(body) },
         actor,
       );
+      await this.completeProfileIfReady(tx, userId, actor);
       return this.customer(userId, tx);
     });
+  }
+
+  /**
+   * D-475 `customer.profile_completed`, once: the profile has a display name, the customer confirmed their customer
+   * type by saving the profile themselves (`profile_completed_at`, U-B0.1) and their phone is verified. PLAN §2.1 also
+   * names a product category; the customer profile has none, so the packaging profile (its own reward) carries it.
+   */
+  async completeProfileIfReady(tx: Tx, userId: bigint, actor: Actor): Promise<boolean> {
+    const row = await tx.user.findFirst({
+      where: { id: userId, kind: 'customer', anonymisedAt: null },
+      include: { customerProfile: true },
+    });
+    const profile = row?.customerProfile;
+    if (!row || !profile || profile.profileDetailsCompletedAt) return false;
+    if (!profileReady(row)) return false;
+    const { count } = await tx.customerProfile.updateMany({
+      where: { userId, profileDetailsCompletedAt: null },
+      data: { profileDetailsCompletedAt: new Date() },
+    });
+    if (count === 0) return false;
+    await this.record(tx, row.publicId, 'customer.profile_completed', {}, actor);
+    return true;
+  }
+
+  /** The phone may be the last piece of a complete profile (D-475). */
+  @OnDomainEvent('customer.phone_verified', { consumer: 'customers.profile_completed' })
+  async onPhoneVerified(event: DomainEventEnvelope, tx: Tx): Promise<void> {
+    const user = await tx.user.findUnique({ where: { publicId: event.aggregateId }, select: { id: true } });
+    if (user) await this.completeProfileIfReady(tx, user.id, systemActor('customers.profile_completed'));
   }
 
   // --- addresses ------------------------------------------------------------------------------------

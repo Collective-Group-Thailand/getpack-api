@@ -101,7 +101,12 @@ export class CustomerLoginService {
     const existing = await tx.user.findFirst({ where: { kind: 'customer', phone, anonymisedAt: null } });
     if (existing) {
       if (!existing.phoneVerifiedAt) {
-        return tx.user.update({ where: { id: existing.id }, data: { phoneVerifiedAt: new Date() } });
+        const verified = await tx.user.update({
+          where: { id: existing.id },
+          data: { phoneVerifiedAt: new Date() },
+        });
+        await this.phoneVerified(tx, verified, 'otp');
+        return verified;
       }
       return existing;
     }
@@ -141,7 +146,25 @@ export class CustomerLoginService {
       },
       { type: 'user', userId: user.id, publicId: user.publicId, audience: 'customer', scopes: [] },
     );
+    if (user.phoneVerifiedAt) await this.phoneVerified(tx, user, 'signup');
     return user;
+  }
+
+  /**
+   * `customer.phone_verified` once, when the phone is first verified by OTP (D-475 `earn_phone_verified`; the profile
+   * completeness check of D-475 also listens). No phone number in the payload (PDPA).
+   */
+  private async phoneVerified(tx: Tx, user: User, via: 'otp' | 'signup'): Promise<void> {
+    await this.events.record(
+      tx,
+      {
+        type: 'customer.phone_verified',
+        aggregateType: 'customer',
+        aggregateId: user.publicId,
+        payload: { customerId: user.publicId, via },
+      },
+      { type: 'user', userId: user.id, publicId: user.publicId, audience: 'customer', scopes: [] },
+    );
   }
 
   private async ensureIdentity(
@@ -188,7 +211,7 @@ export class CustomerLoginService {
       resourcePublicId: user.publicId,
       data: { provider: identity.provider },
     });
-    // LINE linking reward (D-135) subscribes to this event.
+    // Identity-link rewards (D-135, D-475: LINE, Google, Apple once each) subscribe to this event.
     await this.events.record(
       tx,
       {

@@ -5,6 +5,7 @@ import { AppConfig } from '@config/app-config';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type LineAccount, type MessageKind } from '@generated/prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
+import { DomainEvents } from '@platform/domain-events/domain-events.service';
 
 import { ConversationsService } from './conversations.service';
 import { RichMenusService } from './rich-menus.service';
@@ -49,6 +50,7 @@ export class LineWebhookService {
     private readonly config: AppConfig,
     private readonly conversations: ConversationsService,
     private readonly richMenus: RichMenusService,
+    private readonly events: DomainEvents,
   ) {}
 
   async receive(signature: string | undefined, raw: Buffer | undefined, body: unknown): Promise<void> {
@@ -91,8 +93,15 @@ export class LineWebhookService {
     const account = await this.account(tx, channelId, lineUserId);
     const at = event.timestamp ? new Date(event.timestamp) : new Date();
     switch (event.type) {
-      case 'follow':
-        return tx.lineAccount.update({ where: { id: account.id }, data: { friendStatus: 'followed' } });
+      case 'follow': {
+        const followed = await tx.lineAccount.update({
+          where: { id: account.id },
+          data: { friendStatus: 'followed' },
+        });
+        // D-483: a follow by a LINE user who is a customer earns `earn_line_oa_friend` (loyalty subscribes).
+        if (followed.userId !== null) await this.followed(tx, followed.userId, at);
+        return followed;
+      }
       case 'unfollow':
         return tx.lineAccount.update({ where: { id: account.id }, data: { friendStatus: 'blocked' } });
       case 'message': {
@@ -111,6 +120,22 @@ export class LineWebhookService {
         this.logger.debug({ type: event.type }, 'LINE event ignored');
         return account;
     }
+  }
+
+  /** `customer.line_oa_followed` for the customer behind the OA user (no LINE user id in the payload — PDPA). */
+  private async followed(tx: Tx, userId: bigint, at: Date): Promise<void> {
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { publicId: true, kind: true } });
+    if (!user || user.kind !== 'customer') return;
+    await this.events.record(
+      tx,
+      {
+        type: 'customer.line_oa_followed',
+        aggregateType: 'customer',
+        aggregateId: user.publicId,
+        payload: { customerId: user.publicId, followedAt: at.toISOString() },
+      },
+      { type: 'webhook', provider: 'line_messaging' },
+    );
   }
 
   /** The OA user, linked to the customer who signed in with the same LINE user id (LINE Login / LIFF). */
