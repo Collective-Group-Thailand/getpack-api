@@ -2,11 +2,13 @@ import { Global, Module } from '@nestjs/common';
 
 import { ActivityRewardsService } from './activity-rewards.service';
 import { DataRefreshService } from './data-refresh.service';
+import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyJobs } from './loyalty.jobs';
 import { LoyaltyService } from './loyalty.service';
 import { PackagingProfileService } from './packaging-profile.service';
 import { PointsCheckout } from './points-checkout.extension';
 import { PointsPreviewCheckout } from './points-preview.extension';
+import { ReorderRemindersService } from './reorder-reminders.service';
 import { ReviewsService } from './reviews.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
 
@@ -20,6 +22,8 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     ReviewsService,
     DataRefreshService,
     ShowcaseConsentService,
+    LoyaltyLifecycleService,
+    ReorderRemindersService,
     PointsCheckout,
     PointsPreviewCheckout,
     LoyaltyJobs,
@@ -31,6 +35,8 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     ReviewsService,
     DataRefreshService,
     ShowcaseConsentService,
+    LoyaltyLifecycleService,
+    ReorderRemindersService,
   ],
 })
 export class LoyaltyModule {}

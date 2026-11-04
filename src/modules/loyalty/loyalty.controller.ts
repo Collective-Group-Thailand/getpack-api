@@ -2,6 +2,7 @@ import { CurrentActor, Public } from '@common/auth/auth.decorators';
 import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
+import { resolveLanguage } from '@common/i18n/language';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
 import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
 import { ApiPaginated } from '@common/pagination/api-paginated.decorator';
@@ -13,6 +14,7 @@ import {
   Controller,
   Get,
   Header,
+  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -30,6 +32,13 @@ import {
   TASKS_EXAMPLE,
 } from './activity-rewards.dto';
 import { ActivityRewardsService } from './activity-rewards.service';
+import {
+  ADMIN_CAMPAIGN_EXAMPLE,
+  AdminLoyaltyCampaignDto,
+  CAMPAIGN_EXAMPLE,
+  LoyaltyCampaignListDto,
+  LoyaltyCampaignQuery,
+} from './campaigns.dto';
 import { DataRefreshService } from './data-refresh.service';
 import {
   ADMIN_SHOWCASE_EXAMPLE,
@@ -65,8 +74,10 @@ import {
 } from './loyalty.dto';
 import { LoyaltyService } from './loyalty.service';
 import {
+  adminCampaignDto,
   adminReviewDto,
   adminShowcaseDto,
+  campaignDto,
   dataRefreshDto,
   entryDto,
   publicReviewDto,
@@ -75,6 +86,7 @@ import {
   summaryDto,
   tasksDto,
 } from './loyalty-views';
+import { LoyaltyLifecycleService } from './lifecycle.service';
 import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
@@ -95,7 +107,27 @@ export class StoreLoyaltyController {
     private readonly packagingProfiles: PackagingProfileService,
     private readonly dataRefresh: DataRefreshService,
     private readonly showcase: ShowcaseConsentService,
+    private readonly lifecycle: LoyaltyLifecycleService,
   ) {}
+
+  @Get('campaigns')
+  @ApiEndpoint({
+    id: 'store.loyalty.campaigns',
+    summary: 'List my active points campaigns',
+    description:
+      'Campaigns running now for me (and for companies where I may order): the reorder bonus the reorder reminder ' +
+      'opened (D-492: ×1.5 points on a reorder of that product placed before `endsAt`; static date, no countdown).',
+    implements: ['D-492', 'D-495'],
+  })
+  @ApiSuccess(200, { description: 'Campaigns', type: LoyaltyCampaignListDto, example: { items: [CAMPAIGN_EXAMPLE] } })
+  @ApiStandardErrors('validation.failed')
+  async campaigns(
+    @CurrentActor() actor: Actor,
+    @Headers('accept-language') acceptLanguage: string | undefined,
+  ): Promise<LoyaltyCampaignListDto> {
+    const lang = resolveLanguage(acceptLanguage);
+    return { items: (await this.lifecycle.mine(customer(actor).userId)).map((c) => campaignDto(c, lang)) };
+  }
 
   @Get()
   @ApiEndpoint({
@@ -643,5 +675,37 @@ export class AdminShowcaseConsentsController {
   async list(@Query() q: ShowcaseListQuery) {
     const [rows, total] = await this.showcase.list(q.page, q.perPage, q.status);
     return { data: rows.map(adminShowcaseDto), meta: { page: q.page, perPage: q.perPage, total } };
+  }
+}
+
+@ApiSurface('admin', 'loyaltyCampaigns')
+@Controller('loyalty/campaigns')
+export class AdminLoyaltyCampaignsController {
+  constructor(
+    private readonly lifecycle: LoyaltyLifecycleService,
+    private readonly customers: CustomersService,
+  ) {}
+
+  @Get()
+  @Can('loyalty.read')
+  @ApiEndpoint({
+    id: 'admin.loyaltyCampaigns.list',
+    summary: 'List points campaigns',
+    description:
+      'The ×1.5 reorder campaigns the reorder reminder opened (D-492), with their customer, window and the reorder ' +
+      'that converted them. Read-only in P2 (campaign editing is P3).',
+    implements: ['D-492', 'D-495'],
+  })
+  @ApiPaginated(AdminLoyaltyCampaignDto, { example: ADMIN_CAMPAIGN_EXAMPLE })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  async list(@Query() q: LoyaltyCampaignQuery) {
+    const [rows, total] = await this.lifecycle.list({
+      page: q.page,
+      perPage: q.perPage,
+      status: q.status,
+      kind: q.kind,
+      customerUserId: q.customerId ? await this.customers.customerIdOf(q.customerId) : undefined,
+    });
+    return { data: rows.map(adminCampaignDto), meta: { page: q.page, perPage: q.perPage, total } };
   }
 }

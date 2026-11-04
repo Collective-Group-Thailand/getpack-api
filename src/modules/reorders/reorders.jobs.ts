@@ -14,8 +14,11 @@ export class ReordersJobs {
     return this.suggestions.recompute();
   }
 
-  /** Mornings: the reminders whose date has come (marketing — consent and quiet hours in the router, D-144). */
-  @ScheduledJob({ name: 'reorder.reminders', cron: '30 9 * * *' })
+  /**
+   * Mornings: the reminders whose date has come (marketing — consent and quiet hours in the router, D-144). 09:50,
+   * after the P2 reorder reminder (09:40), whose cycles it skips (D-492: one reorder message per SKU cycle).
+   */
+  @ScheduledJob({ name: 'reorder.reminders', cron: '50 9 * * *' })
   remind(): Promise<number> {
     return this.suggestions.remind();
   }

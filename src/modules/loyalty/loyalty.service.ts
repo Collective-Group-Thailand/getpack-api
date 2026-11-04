@@ -762,7 +762,13 @@ export class LoyaltyService {
     const expiry = await this.settings.at('loyalty.points_expiry', { at: now });
     const until = new Date(now.getTime() + expiry.value.reminderDaysBefore * DAY_MS);
     const lots = await this.prisma.pointsLot.findMany({
-      where: { remaining: { gt: 0 }, remindedAt: null, expiresAt: { gt: now, lte: until } },
+      where: {
+        remaining: { gt: 0 },
+        remindedAt: null,
+        expiresAt: { gt: now, lte: until },
+        // D-493: a win-back lot is announced with its own expiry date (`loyalty.winback_bonus`); no second reminder.
+        NOT: { earnEntry: { entryType: 'earn_bonus', meta: { path: ['reason'], equals: 'winback' } } },
+      },
       orderBy: { expiresAt: 'asc' },
     });
     const byUser = new Map<bigint, typeof lots>();

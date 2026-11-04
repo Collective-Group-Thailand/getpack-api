@@ -7,9 +7,11 @@ import {
   type PublicReviewDto,
   type ReviewDto,
 } from './loyalty.dto';
+import { type AdminLoyaltyCampaignDto, type LoyaltyCampaignDto } from './campaigns.dto';
 import { type DataRefreshView } from './data-refresh.service';
 import { type AdminShowcaseConsentDto, type DataRefreshDto, type ShowcaseConsentDto } from './engagement.dto';
 import { type LedgerRow, type LoyaltyService } from './loyalty.service';
+import { type CampaignRow } from './lifecycle.service';
 import { type ReviewRow } from './reviews.service';
 import { type ShowcaseConsentRow, type ShowcaseConsentView } from './showcase-consent.service';
 
@@ -164,5 +166,35 @@ export function adminShowcaseDto(r: ShowcaseConsentRow): AdminShowcaseConsentDto
     consentTextVersion: r.consentTextVersion,
     decidedAt: isoOrNull(r.decidedAt),
     withdrawnAt: isoOrNull(r.withdrawnAt),
+  };
+}
+
+export function campaignDto(c: CampaignRow, lang: 'th' | 'en'): LoyaltyCampaignDto {
+  const type = c.reorderReminder?.productType ?? null;
+  return {
+    id: c.publicId,
+    kind: c.kind,
+    multiplier: c.multiplier.toFixed(2),
+    startsAt: toBangkokIso(c.startsAt),
+    endsAt: toBangkokIso(c.endsAt),
+    productTypeCode: type?.code ?? null,
+    productTypeName: type ? (lang === 'en' ? type.nameEn : type.nameTh) : null,
+    reorderOfOrderId: c.reorderReminder?.lastOrder.publicId ?? null,
+    reorderOfOrderCode: c.reorderReminder?.lastOrder.orderCode ?? null,
+  };
+}
+
+export function adminCampaignDto(c: CampaignRow): AdminLoyaltyCampaignDto {
+  return {
+    id: c.publicId,
+    kind: c.kind,
+    status: c.status,
+    multiplier: c.multiplier.toFixed(2),
+    customer: c.user ? { id: c.user.publicId, displayName: c.user.displayName } : null,
+    productTypeCode: c.reorderReminder?.productType.code ?? null,
+    startsAt: toBangkokIso(c.startsAt),
+    endsAt: toBangkokIso(c.endsAt),
+    convertedOrderCode: c.reorderReminder?.convertedOrder?.orderCode ?? null,
+    reason: c.reason,
   };
 }

@@ -11,7 +11,11 @@ import { SettingsService } from '@platform/settings/settings.service';
 
 import { type SkuOrder, type SuggestionResult, suggestReorder } from './reorder-suggestion';
 import { skuKeyOf } from './sku-key';
-import { type AdminReorderSuggestionDto, type ReorderSuggestionDto } from './reorder-suggestions.dto';
+import {
+  type AdminReorderSuggestionDto,
+  type ReorderSuggestionDto,
+  type StoreReorderSuggestionDto,
+} from './reorder-suggestions.dto';
 
 const ACTOR = systemActor('reorder.suggestions');
 const date = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -210,6 +214,15 @@ export class ReorderSuggestionsService {
           data: { remindedAt: at },
         });
         if (claimed.count === 0) return;
+        // D-492: one reorder message per SKU cycle — the P2 reorder reminder of this cycle already went out.
+        const p2 = await tx.reorderReminder.count({
+          where: {
+            skuKey: Buffer.from(s.skuSha256).toString('hex'),
+            lastOrderId: s.lastOrderId,
+            status: { in: ['sent', 'converted'] },
+          },
+        });
+        if (p2 > 0) return;
         await this.events.record(
           tx,
           {
@@ -237,7 +250,7 @@ export class ReorderSuggestionsService {
   // --- reads and actions --------------------------------------------------------------------------------------------
 
   /** Mine: my own SKUs and those of companies where I may place orders; dismissed ones left out. */
-  async mine(actor: UserActor): Promise<ReorderSuggestionDto[]> {
+  async mine(actor: UserActor): Promise<StoreReorderSuggestionDto[]> {
     const companies = await this.orderingCompanies(actor.userId);
     const rows = await this.prisma.reorderSuggestion.findMany({
       where: {
@@ -247,7 +260,38 @@ export class ReorderSuggestionsService {
       include: INCLUDE,
       orderBy: [{ suggestedOn: 'asc' }, { id: 'asc' }],
     });
-    return rows.map((r) => dto(r));
+    const p2 = await this.p2Of(rows);
+    return rows.map((r) => ({ ...dto(r), ...(p2.get(r.id) ?? { predictedStockOutOn: null, bonus: null }) }));
+  }
+
+  /**
+   * D-492: the P2 prediction of each suggestion's current cycle (`reorder_reminders`) and its active ×bonus campaign.
+   */
+  private async p2Of(rows: SuggestionRow[], now = new Date()) {
+    const out = new Map<
+      bigint,
+      { predictedStockOutOn: string | null; bonus: { multiplier: string; endsAt: string } | null }
+    >();
+    if (rows.length === 0) return out;
+    const reminders = await this.prisma.reorderReminder.findMany({
+      where: {
+        OR: rows.map((r) => ({ skuKey: Buffer.from(r.skuSha256).toString('hex'), lastOrderId: r.lastOrderId })),
+      },
+      include: { campaign: true },
+    });
+    for (const r of rows) {
+      const key = Buffer.from(r.skuSha256).toString('hex');
+      const m = reminders.find((x) => x.skuKey === key && x.lastOrderId === r.lastOrderId);
+      const c = m?.campaign;
+      out.set(r.id, {
+        predictedStockOutOn: m ? day(m.predictedStockOutOn) : null,
+        bonus:
+          c && c.status === 'active' && c.startsAt <= now && c.endsAt > now
+            ? { multiplier: c.multiplier.toFixed(2), endsAt: toBangkokIso(c.endsAt) }
+            : null,
+      });
+    }
+    return out;
   }
 
   async dismissMine(actor: UserActor, publicId: string): Promise<ReorderSuggestionDto> {

@@ -84,6 +84,35 @@ export class ReorderSuggestionDto {
   computedAt!: string;
 }
 
+export class ReorderBonusDto {
+  @ApiProperty({ example: '1.50' })
+  multiplier!: string;
+
+  @ApiProperty({ format: 'date-time', example: '2026-11-12T09:40:00+07:00' })
+  endsAt!: string;
+}
+
+/** The customer's view (P2, D-492): with the predicted stock-out and the active ×bonus of the cycle. */
+export class StoreReorderSuggestionDto extends ReorderSuggestionDto {
+  @ApiProperty({
+    type: String,
+    format: 'date',
+    nullable: true,
+    example: '2026-11-18',
+    description:
+      'Predicted stock-out (D-492: last order + max(30, ⌊last quantity ÷ average daily usage⌋)); null with fewer ' +
+      'than 2 orders or before the first prediction',
+  })
+  predictedStockOutOn!: string | null;
+
+  @ApiProperty({
+    type: ReorderBonusDto,
+    nullable: true,
+    description: 'The ×1.5 points of a reorder of this SKU placed before `endsAt` (static date, no countdown)',
+  })
+  bonus!: ReorderBonusDto | null;
+}
+
 export class AdminReorderSuggestionDto extends ReorderSuggestionDto {
   @ApiProperty({
     type: UserRefDto,
@@ -130,6 +159,12 @@ export const SUGGESTION_EXAMPLE: ReorderSuggestionDto = {
   suggestedOn: '2026-10-15',
   suggestedQuantity: 1500,
   computedAt: '2026-10-03T02:30:00+07:00',
+};
+
+export const STORE_SUGGESTION_EXAMPLE: StoreReorderSuggestionDto = {
+  ...SUGGESTION_EXAMPLE,
+  predictedStockOutOn: '2026-11-18',
+  bonus: { multiplier: '1.50', endsAt: '2026-11-12T09:40:00+07:00' },
 };
 
 export const ADMIN_SUGGESTION_EXAMPLE: AdminReorderSuggestionDto = {
