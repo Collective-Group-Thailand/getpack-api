@@ -32,6 +32,7 @@ import {
   myStatusOf,
   NOT_YET_REASONS,
   notYetText,
+  probeOutcome,
   tabCounts,
 } from './deals';
 import {
@@ -507,33 +508,6 @@ export class DealsService {
       },
     ];
   }
-}
-
-/** What the checkout preview did with one probed code: the discount it gave, or why it did not apply. */
-export function probeOutcome(
-  draft: Pick<CheckoutDraft, 'notices' | 'orders'>,
-  promotionPublicId: string,
-  code: string,
-): { applied: true; amount: MoneyValue } | { applied: false; reason: string } {
-  const mine = (n: { params?: Record<string, unknown> }) =>
-    n.params?.['promotionId'] === promotionPublicId &&
-    typeof n.params?.['code'] === 'string' &&
-    n.params['code'].toLowerCase() === code.toLowerCase();
-  const applied = draft.notices.find((n) => n.code === 'promotion.applied' && mine(n));
-  if (applied) {
-    const amount = draft.orders
-      .flatMap((o) => o.discounts)
-      .filter((d) => d.meta?.['promotionId'] === promotionPublicId)
-      .reduce((a, d) => a.add(d.amount), new MoneyDecimal(0));
-    return { applied: true, amount };
-  }
-  const rejected = draft.notices.find((n) => n.code === 'promotion.rejected' && mine(n));
-  if (rejected) {
-    const reason = rejected.params?.['reason'];
-    return { applied: false, reason: typeof reason === 'string' ? reason : 'not_applicable' };
-  }
-  const capped = draft.notices.find((n) => n.code === 'promotion.capped' && mine(n));
-  return { applied: false, reason: capped ? 'capped' : 'not_applicable' };
 }
 
 /** How far the cart is from a quantity or value condition (for the reason text). */

@@ -9,6 +9,29 @@ import {
   PutPackagingProfileDto,
   TASKS_EXAMPLE,
 } from '@modules/loyalty/activity-rewards.dto';
+import { dealBenefit, dealConditions, NOT_YET_REASONS, notYetText } from '@modules/promotions/deals';
+import {
+  APPLICABLE_CODES_EXAMPLE,
+  ApplicableCodeDto,
+  ApplicableCodesDto,
+  DEAL_DETAIL_EXAMPLE,
+  DEAL_LIST_EXAMPLE,
+  DealBenefitDto,
+  DealConditionDto,
+  DealCountsDto,
+  DealDetailDto,
+  DealDto,
+  DealFaqDto,
+  DealListDto,
+  DealSavedDto,
+  NotYetCodeDto,
+} from '@modules/promotions/deals.dto';
+import {
+  LADDER_EXAMPLE,
+  LadderPromoHintDto,
+  LadderRowDto,
+  QuoteLadderDto,
+} from '@modules/quotes/quote-ladder.service';
 
 /**
  * Factory confidentiality on the storefront (D-435, GLOBAL-RULES §1, D-050): no `/v1/store/*` response — public,
@@ -279,5 +302,81 @@ describe('P1 loyalty store responses carry no factory data (D-435, GLOBAL-RULES 
     expect(
       exampleKeysOf({ example: [TASKS_EXAMPLE, PACKAGING_PROFILE_EXAMPLE] }).filter((k) => FORBIDDEN.test(k)),
     ).toEqual([]);
+  });
+});
+
+/** P1.5 deals surface (API-CHANGES-P15.md, D-481): deal cards, the deal page, held codes and the ladder are public. */
+describe('P1.5 deals store responses carry no factory data (D-435, D-481, GLOBAL-RULES §1)', () => {
+  const P15_OPERATIONS = [
+    'store.promotions.listPublic',
+    'store.promotions.getPublic',
+    'store.promotions.save',
+    'store.cart.applicableCodes',
+    'store.quotes.ladder',
+  ];
+  const DTOS = [
+    DealListDto,
+    DealDto,
+    DealDetailDto,
+    DealBenefitDto,
+    DealConditionDto,
+    DealFaqDto,
+    DealCountsDto,
+    DealSavedDto,
+    ApplicableCodesDto,
+    ApplicableCodeDto,
+    NotYetCodeDto,
+    QuoteLadderDto,
+    LadderRowDto,
+    LadderPromoHintDto,
+  ];
+  const EXAMPLES = [DEAL_LIST_EXAMPLE, DEAL_DETAIL_EXAMPLE, APPLICABLE_CODES_EXAMPLE, LADDER_EXAMPLE];
+
+  it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
+    const ids = new Set(storeOperations.map(({ operation }) => operation.operationId));
+    expect(P15_OPERATIONS.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it('declare no factory field and show no factory word in their DTOs and examples', () => {
+    const fields = DTOS.flatMap((dto) =>
+      ((Reflect.getMetadata(SWAGGER_PROPERTIES, dto.prototype) as string[] | undefined) ?? []).map(
+        (name) => `${dto.name}.${name.replace(/^:/, '')}`,
+      ),
+    );
+    expect(fields.length).toBeGreaterThan(40);
+    expect(fields.filter((f) => FORBIDDEN.test(f.split('.').pop()!))).toEqual([]);
+    const texts = exampleStringsOf({ example: EXAMPLES });
+    expect(texts.length).toBeGreaterThan(20);
+    expect(texts.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+    expect(exampleKeysOf({ example: EXAMPLES }).filter((k) => FORBIDDEN.test(k))).toEqual([]);
+  });
+
+  it('build deal words (benefit, conditions, reasons, FAQ-facing labels) without a factory word', () => {
+    const words = [
+      ...['th', 'en'].flatMap((lang) =>
+        [
+          { type: 'percent', pct: '10', maxAmount: '1500.00' },
+          { type: 'fixed', amount: '300.00' },
+          { type: 'free_shipping' },
+          { type: 'points_multiplier', multiplier: '2' },
+          { type: 'tiered', basis: 'quantity', tiers: [{ min: '2000', pct: '5' }] },
+          { type: 'free_design' },
+        ].map((b) => dealBenefit(b, lang as 'th' | 'en').summary),
+      ),
+      ...dealConditions(
+        {
+          productTypeCodes: ['x'],
+          minQuantity: 1,
+          minOrderValue: '1.00',
+          firstOrderOnly: true,
+          zoneCodes: ['z'],
+        },
+        'exclusive',
+        'th',
+        new Map(),
+      ).flatMap((c) => [c.label, c.value]),
+      ...Object.values(NOT_YET_REASONS).flatMap((r) => [notYetText(r, 'th'), notYetText(r, 'en')]),
+    ];
+    expect(words.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
   });
 });
