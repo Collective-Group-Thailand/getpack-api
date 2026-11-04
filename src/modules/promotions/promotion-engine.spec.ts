@@ -243,3 +243,111 @@ describe('promotion engine (D-053)', () => {
     );
   });
 });
+
+describe('benefit v2 in the engine (D-497)', () => {
+  it('caps free shipping at maxAmount', () => {
+    const lines = [line(0, 0, '10000.00'), line(0, 1, '450.00', { lineType: 'shipping' })];
+    const r = evaluatePromotions(
+      [promo('s', { benefit: { type: 'free_shipping', maxAmount: '300.00' } })],
+      lines,
+      orders,
+      ctx,
+    );
+    expect(sum(r)).toBe('300.00');
+    expect(r.discounts[0]).toMatchObject({ line: 1, amount: '300.00' });
+  });
+
+  it('gives a free sample on sample orders only, up to maxAmount', () => {
+    const sample = [line(0, 0, '800.00', { sampleOrder: true })];
+    const r = evaluatePromotions(
+      [promo('fs', { benefit: { type: 'free_sample', maxAmount: '500.00' } })],
+      sample,
+      [{ order: 0, buyCostNet: '0.00' }],
+      ctx,
+    );
+    expect(sum(r)).toBe('500.00');
+    const bulk = evaluatePromotions(
+      [promo('fs', { benefit: { type: 'free_sample', maxAmount: '500.00' } })],
+      [line(0, 0, '800.00')],
+      orders,
+      ctx,
+    );
+    expect(bulk.applied).toEqual([]);
+    expect(bulk.rejected).toEqual([{ promotionId: 'fs', reason: 'no_sample_line' }]);
+  });
+
+  it('prices a free addon as its delta, capped, and only on lines that select it', () => {
+    const lines = [
+      line(0, 0, '10000.00', { addons: { spot_uv: '1800.00' } }),
+      line(1, 0, '4000.00', { addons: { foil: '900.00' } }),
+    ];
+    const two: CartOrder[] = [
+      { order: 0, buyCostNet: '5000.00' },
+      { order: 1, buyCostNet: '1000.00' },
+    ];
+    const r = evaluatePromotions(
+      [promo('a', { benefit: { type: 'free_addon', addonCode: 'spot_uv', maxAmount: '1500.00' } })],
+      lines,
+      two,
+      ctx,
+    );
+    expect(r.discounts).toEqual([expect.objectContaining({ order: 0, line: 0, amount: '1500.00' })]);
+    const none = evaluatePromotions(
+      [promo('a', { benefit: { type: 'free_addon', addonCode: 'emboss' } })],
+      lines,
+      two,
+      ctx,
+    );
+    expect(none.rejected).toEqual([{ promotionId: 'a', reason: 'addon_not_selected' }]);
+  });
+
+  it('keeps the margin guard on every money kind', () => {
+    const lines = [line(0, 0, '1000.00', { sampleOrder: true })];
+    const r = evaluatePromotions(
+      [promo('fs', { benefit: { type: 'free_sample' } })],
+      lines,
+      [{ order: 0, buyCostNet: '800.00' }],
+      ctx,
+    );
+    // allowed = 1000 − 800 / 0.9 = 111.11
+    expect(sum(r)).toBe('111.11');
+    expect(r.discounts[0]!.capReason).toBe('margin_floor');
+  });
+
+  it('gives a free rush perk only when the calendar allows the days, else rush_unavailable', () => {
+    const lines = [line(0, 0, '10000.00')];
+    const rush = promo('r', { benefit: { type: 'free_rush', daysSaved: 2 } });
+    const ok = evaluatePromotions([rush], lines, orders, { ...ctx, rushDaysAvailable: { 0: 3 } });
+    expect(ok.applied).toEqual(['r']);
+    expect(ok.perks).toEqual([{ promotionId: 'r', type: 'free_rush', value: 2, order: 0 }]);
+    expect(ok.discounts).toEqual([]);
+    const no = evaluatePromotions([rush], lines, orders, { ...ctx, rushDaysAvailable: { 0: 1 } });
+    expect(no.rejected).toEqual([{ promotionId: 'r', reason: 'rush_unavailable' }]);
+  });
+
+  it('gives revision rounds only to an order with a design service', () => {
+    const rr = promo('rr', { benefit: { type: 'revision_round', rounds: 1 } });
+    const withDesign = [line(0, 0, '10000.00'), line(0, 1, '1500.00', { lineType: 'design_fee' })];
+    expect(evaluatePromotions([rr], withDesign, orders, ctx).perks).toEqual([
+      { promotionId: 'rr', type: 'revision_round', value: 1, order: 0 },
+    ]);
+    expect(evaluatePromotions([rr], [line(0, 0, '10000.00')], orders, ctx).rejected).toEqual([
+      { promotionId: 'rr', reason: 'no_design_service' },
+    ]);
+  });
+
+  it('applies only the best reward coupon of one kind (stack group reward:<kind>)', () => {
+    const lines = [line(0, 0, '10000.00')];
+    const r = evaluatePromotions(
+      [
+        promo('c50', { stackGroup: 'reward:cash_off', benefit: { type: 'fixed', amount: '50.00' } }),
+        promo('c100', { stackGroup: 'reward:cash_off', benefit: { type: 'fixed', amount: '100.00' } }),
+      ],
+      lines,
+      orders,
+      ctx,
+    );
+    expect(r.applied).toEqual(['c100']);
+    expect(r.rejected).toEqual([{ promotionId: 'c50', reason: 'not_combinable' }]);
+  });
+});

@@ -10,6 +10,7 @@ import { seedUatDeals } from './uat-deals';
 import { seedUatErp, seedUatErpE2, seedUatErpE3, seedUatErpE4, seedUatErpE5 } from './uat-erp';
 import { seedUatLoyaltyP1 } from './uat-loyalty';
 import { seedUatP2 } from './uat-p2';
+import { seedUatP3 } from './uat-p3';
 
 /**
  * Obviously fake issuing entity for a UAT rehearsal that has no `SEED_ENTITY_*` (UAT.md §0 uses the real legal
@@ -68,6 +69,8 @@ export async function seedUat(
   const deals = await seedUatDeals(prisma);
   // P2 (API-CHANGES-P2.md): surveys, hidden v2 deals, a campaign, a win-back lot and a showcase consent to review.
   const p2 = await seedUatP2(prisma);
+  // P3 (API-CHANGES-P3.md): the reward catalogue, a Platinum customer, the credit uplift on UAT, a campaign, a capacity deal.
+  const p3 = await seedUatP3(prisma);
   // The factory ERP's tables go through its own client (ADR-0013).
   const erp = await seedUatErp(erpPrisma);
   const erpE2 = await seedUatErpE2(erpPrisma);
@@ -84,6 +87,7 @@ export async function seedUat(
     ...(loyaltyP1 && { uat_loyalty_p1_customers: loyaltyP1 }),
     ...deals,
     ...p2,
+    ...p3,
     ...(erp && { uat_erp_items: erp }),
     ...(erpE2 && { uat_erp_supplier_links: erpE2 }),
     ...(erpE3 && { uat_erp_maintenance_plans: erpE3 }),

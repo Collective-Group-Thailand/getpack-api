@@ -14,6 +14,7 @@ import {
   PAYMENT_SCHEDULE_TEMPLATES,
   QUOTE_RECOVERY_PROMOTION,
   REFERRAL_PROMOTION,
+  TIER_FREE_SHIPPING_PROMOTION,
 } from './data/commerce';
 import { ALL_DIMENSIONS, CHART_OF_ACCOUNTS, VENDOR_WHT_RATES } from './data/finance-accounts';
 import {
@@ -24,7 +25,7 @@ import {
 import { GUARANTEE_POLICY_V1 } from './data/guarantee';
 import { NOTIFICATION_ROUTES, NOTIFICATION_TEMPLATES } from './data/notifications';
 import { AGREEMENT_TEMPLATES } from './data/partners';
-import { CUSTOMER_POSTING_RULES } from './data/posting-rules-customer';
+import { CUSTOMER_POSTING_RULES, POSTING_RULE_AMENDMENTS } from './data/posting-rules-customer';
 import { VENDOR_POSTING_RULES } from './data/posting-rules-vendor';
 import { PRICING_FEATURE_FLAGS, QUOTE_LOSS_REASONS, UNMET_DEMAND_REASONS } from './data/quotes';
 import { CREDIT_NOTE_REASONS, FINANCE_FEATURE_FLAGS } from './data/receivables';
@@ -104,6 +105,7 @@ export async function seedReference(prisma: PrismaClient, entity: EntitySeedInpu
       await ensureMilestoneRoutes(tx, count);
       await ensureReferralPromotion(tx, count);
       await ensureQuoteRecoveryPromotion(tx, count);
+      await ensureTierFreeShippingPromotion(tx, count);
       await ensureLedger(tx, entityId, count);
 
       if (Object.keys(report).length > 0) {
@@ -929,6 +931,7 @@ async function ensureQuoteRecoveryPromotion(tx: Tx, count: (what: string) => voi
     data: {
       entityId: entity.id,
       systemKey: QUOTE_RECOVERY_PROMOTION.systemKey,
+      origin: 'system',
       name: QUOTE_RECOVERY_PROMOTION.name,
       description: QUOTE_RECOVERY_PROMOTION.description,
       kind: 'coupon',
@@ -938,6 +941,33 @@ async function ensureQuoteRecoveryPromotion(tx: Tx, count: (what: string) => voi
       startsAt: SEED_EFFECTIVE_FROM,
       conditions: QUOTE_RECOVERY_PROMOTION.conditions,
       benefit: QUOTE_RECOVERY_PROMOTION.benefit,
+      visibility: 'hidden',
+      status: 'active',
+    },
+  });
+  count('promotions');
+}
+
+/** D-500: the hidden automatic promotion behind Gold / Platinum free shipping on every order. */
+async function ensureTierFreeShippingPromotion(tx: Tx, count: (what: string) => void): Promise<void> {
+  const p = TIER_FREE_SHIPPING_PROMOTION;
+  if (await tx.promotion.findUnique({ where: { systemKey: p.systemKey } })) return;
+  const entity = await tx.entity.findFirstOrThrow({ where: { isDefault: true } });
+  await tx.promotion.create({
+    data: {
+      entityId: entity.id,
+      systemKey: p.systemKey,
+      origin: 'system',
+      name: p.name,
+      description: p.description,
+      kind: 'automatic',
+      priority: p.priority,
+      stacking: p.stacking,
+      stackGroup: p.stackGroup,
+      startsAt: SEED_EFFECTIVE_FROM,
+      conditions: p.conditions,
+      conditionsSchemaVersion: 2,
+      benefit: p.benefit,
       visibility: 'hidden',
       status: 'active',
     },
@@ -979,7 +1009,11 @@ async function ensureLedger(tx: Tx, entityId: bigint, count: (what: string) => v
     count('accounts');
   }
   for (const rule of [...CUSTOMER_POSTING_RULES, ...VENDOR_POSTING_RULES]) {
-    if (await tx.postingRule.findUnique({ where: { key: rule.key } })) continue;
+    const existing = await tx.postingRule.findUnique({ where: { key: rule.key } });
+    if (existing) {
+      await amendPostingRule(tx, existing.id, rule, count);
+      continue;
+    }
     await tx.postingRule.create({
       data: {
         key: rule.key,
@@ -1007,4 +1041,42 @@ async function ensureLedger(tx: Tx, entityId: bigint, count: (what: string) => v
     await tx.creditNoteReason.create({ data: { ...reason } });
     count('credit_note_reasons');
   }
+}
+
+/** D-498: one new approved version of an amended default rule (see `POSTING_RULE_AMENDMENTS`); idempotent. */
+async function amendPostingRule(
+  tx: Tx,
+  postingRuleId: bigint,
+  rule: { key: string; conditions: unknown; template: unknown },
+  count: (what: string) => void,
+): Promise<void> {
+  const amendment = POSTING_RULE_AMENDMENTS.find((a) => a.key === rule.key);
+  if (!amendment) return;
+  const now = new Date();
+  const [last, inForce, pending] = await Promise.all([
+    tx.postingRuleVersion.findFirst({ where: { postingRuleId }, orderBy: { versionNo: 'desc' } }),
+    tx.postingRuleVersion.findFirst({
+      where: { postingRuleId, status: 'approved', effectiveFrom: { lte: now } },
+      orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }],
+    }),
+    tx.postingRuleVersion.count({
+      where: { postingRuleId, status: { in: ['draft', 'proposed', 'pending_acceptance'] } },
+    }),
+  ]);
+  if (pending > 0 || !inForce || JSON.stringify(inForce.template).includes(amendment.marker)) return;
+  // Only while the version in force is still a seed version (no person changed the rule).
+  if (inForce.createdById !== null) return;
+  await tx.postingRuleVersion.create({
+    data: {
+      postingRuleId,
+      versionNo: (last?.versionNo ?? 0) + 1,
+      effectiveFrom: now,
+      status: 'approved',
+      conditions: rule.conditions ?? undefined,
+      template: rule.template as Prisma.InputJsonValue,
+      reason: amendment.reason,
+      decidedAt: now,
+    },
+  });
+  count('posting_rules_amended');
 }

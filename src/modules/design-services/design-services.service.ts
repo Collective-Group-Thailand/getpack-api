@@ -116,7 +116,9 @@ export class DesignServicesService implements OnModuleInit {
             attachmentFileIds: [],
           },
         }),
-        freeRounds: free.value,
+        // D-497: a `revision_round` coupon on this order adds its free rounds (the extra-revision fee is not charged).
+        freeRounds:
+          Number(free.value) + (await promotionRevisionRounds(tx, order.orderGroupId, order.publicId)),
         designFeeNet: formatMoney(fee),
         policyRefs: {
           settingVersionIds: {
@@ -732,4 +734,23 @@ export class DesignServicesService implements OnModuleInit {
       customerUserId === null ? null : await this.artwork.customerPublicId(tx, customerUserId);
     await this.artwork.record(tx, orderPublicId, type, data, actor, customerId, visibility);
   }
+}
+
+/** D-497: free revision rounds the group's applied promotions give this order (`revision_round` perks). */
+export async function promotionRevisionRounds(
+  tx: Tx,
+  orderGroupId: bigint,
+  orderPublicId: string,
+): Promise<number> {
+  const rows = await tx.promotionRedemption.findMany({
+    where: { orderGroupId, status: { in: ['reserved', 'applied'] } },
+    select: { snapshot: true },
+  });
+  return rows
+    .flatMap(
+      (r) =>
+        (r.snapshot as { perks?: { type: string; value: unknown; orderId?: string }[] } | null)?.perks ?? [],
+    )
+    .filter((p) => p.type === 'revision_round' && p.orderId === orderPublicId && typeof p.value === 'number')
+    .reduce((a, p) => a + (p.value as number), 0);
 }

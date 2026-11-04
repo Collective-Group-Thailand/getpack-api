@@ -811,6 +811,10 @@
     "bundle_unavailable": {
       "title": "Part of this bundle cannot be ordered now",
       "detail": "Some items of the bundle cannot be priced right now; try again later or choose the products yourself."
+    },
+    "margin_floor": {
+      "title": "This discount cannot be combined",
+      "detail": "Together the discounts on this order go beyond what can be given; remove the last one and try again"
     }
   },
   "referrals": {
@@ -835,6 +839,10 @@
     "insufficient_points": {
       "title": "Not enough points",
       "detail": "Not enough points to redeem; preview the checkout again"
+    },
+    "campaign_started": {
+      "title": "The campaign has started",
+      "detail": "A started campaign cannot be edited; cancel it and create a new one"
     }
   },
   "reviews": {
@@ -907,6 +915,10 @@
     "asset_exists": {
       "title": "Asset exists",
       "detail": "This file is in the company’s brand library already"
+    },
+    "uplift_not_eligible": {
+      "title": "No approved base limit",
+      "detail": "The company needs an approved permanent credit limit first"
     }
   },
   "discounts": {
@@ -2177,6 +2189,52 @@
     "text_outdated": {
       "title": "The consent text has changed",
       "detail": "Reload the page to read the latest consent text and confirm again."
+    }
+  },
+  "rewards": {
+    "insufficient_points": {
+      "title": "Not enough points",
+      "detail": "You do not have enough points for this reward yet"
+    },
+    "tier_required": {
+      "title": "For a higher member tier",
+      "detail": "This reward is for a higher member tier"
+    },
+    "frequency_limit": {
+      "title": "Available again later",
+      "detail": "This reward can be redeemed again from the date shown"
+    },
+    "open_limit": {
+      "title": "You already hold enough coupons of this reward",
+      "detail": "Use the coupons you hold before redeeming more"
+    },
+    "account_held": {
+      "title": "Redemption is not available right now",
+      "detail": "Your account is being reviewed; contact customer service"
+    },
+    "cost_changed": {
+      "title": "The points cost changed",
+      "detail": "Check the new cost and confirm again"
+    },
+    "cancel_window_closed": {
+      "title": "The cancel window has closed",
+      "detail": "A coupon can be cancelled for its points within 7 days of redemption"
+    },
+    "coupon_used": {
+      "title": "This coupon was used",
+      "detail": "A coupon used on an order cannot be cancelled"
+    },
+    "not_cancellable": {
+      "title": "This coupon cannot be cancelled",
+      "detail": "Tier perk coupons cost no points and cannot be cancelled"
+    },
+    "code_taken": {
+      "title": "This reward code is taken",
+      "detail": "Choose another code for this reward"
+    },
+    "item_active": {
+      "title": "An active reward keeps its code and kind",
+      "detail": "Pause the reward first, or create a new one"
     }
   }
 }

@@ -45,6 +45,7 @@ export async function conversationView(
   c: ConversationRow,
   replyChannel: string,
   now = new Date(),
+  prioritySupport = false,
 ): Promise<ConversationDto> {
   return {
     id: c.publicId,
@@ -78,6 +79,7 @@ export async function conversationView(
     mergedIntoId: c.mergedIntoId
       ? ((await db.conversation.findUnique({ where: { id: c.mergedIntoId } }))?.publicId ?? null)
       : null,
+    prioritySupport,
   };
 }
 

@@ -22,6 +22,7 @@ const EN_DATE = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 
 
 export const CAMPAIGN_INCLUDE = {
   user: { select: { publicId: true, displayName: true } },
+  createdBy: { select: { publicId: true, displayName: true } },
   reorderReminder: {
     select: {
       companyId: true,

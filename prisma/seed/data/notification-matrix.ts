@@ -464,6 +464,60 @@ const ROWS: Row[] = [
     },
     'Customer: Marketing decided a showcase consent (D-490) — transactional',
   ),
+  // P3 reward catalogue and tier perks (plans/P3-PLAN.md §5, D-498, D-500): transactional; customer copy says "แต้ม",
+  // never a factory word and never a date promise for production.
+  {
+    ...C(
+      'reward.redeemed',
+      ['email', 'in_app'],
+      { th: 'แลกแต้มสำเร็จ: {{payload.itemName.th}}', en: 'Points redeemed: {{payload.itemName.en}}' },
+      {
+        th: 'ใช้ {{payload.points}} แต้ม รับโค้ด {{payload.couponCode}} ใช้ได้ถึง {{payload.expiresAt}} ยกเลิกได้ภายใน 7 วันถ้ายังไม่ใช้',
+        en: 'You used {{payload.points}} points for code {{payload.couponCode}}, valid until {{payload.expiresAt}}; cancel within 7 days if unused',
+      },
+      'Customer: a reward bought with points — the coupon code and its end date (D-498)',
+    ),
+    linkLabel: { th: 'ดูคูปองของฉัน', en: 'My coupons' },
+  },
+  {
+    ...C(
+      'reward.coupon_expiring',
+      ['email', 'line', 'in_app'],
+      { th: 'คูปองแลกแต้มใกล้หมดอายุ', en: 'Your reward coupon ends soon' },
+      {
+        th: 'โค้ด {{payload.couponCode}} ({{payload.itemName.th}}) ใช้ได้ถึง {{payload.expiresAt}}',
+        en: 'Code {{payload.couponCode}} ({{payload.itemName.en}}) is valid until {{payload.expiresAt}}',
+      },
+      'Customer: an unused reward coupon ends in 7 days (loyalty.rewards.expiryReminderDaysBefore, D-498)',
+    ),
+    linkLabel: { th: 'ใช้คูปอง', en: 'Use the coupon' },
+  },
+  {
+    ...C(
+      'loyalty.perk_granted',
+      ['email', 'line', 'in_app'],
+      { th: 'สิทธิพิเศษสมาชิกไตรมาสนี้มาแล้ว', en: 'Your member perk for this quarter' },
+      {
+        th: 'สิทธิพิเศษของระดับสมาชิกของคุณพร้อมใช้แล้ว ใช้ได้ถึง {{payload.expiresAt}}',
+        en: 'Your tier perk is ready to use until {{payload.expiresAt}}',
+      },
+      'Customer: a quarterly tier-perk coupon was granted (D-500)',
+    ),
+    linkLabel: { th: 'ดูสิทธิพิเศษ', en: 'My perks' },
+  },
+  {
+    ...C(
+      'loyalty.tier_changed',
+      ['email', 'in_app'],
+      { th: 'ระดับสมาชิกของคุณเปลี่ยนเป็น {{payload.to}}', en: 'Your member tier is now {{payload.to}}' },
+      {
+        th: 'ระดับสมาชิกใหม่ของคุณคือ {{payload.to}} (Member, Silver, Gold หรือ Platinum) รับแต้ม ×{{payload.multiplier}} ต่อคำสั่งซื้อ',
+        en: 'Your new tier is {{payload.to}} (Member, Silver, Gold or Platinum): ×{{payload.multiplier}} points per order',
+      },
+      'Customer: the nightly tier recalculation changed the tier, Platinum included (D-134, D-478)',
+    ),
+    linkLabel: { th: 'ดูแต้มของฉัน', en: 'My points' },
+  },
   // P1.5 saved-quotation recovery (D-484, PLAN §3.5.4): marketing — consent, opt-out and quiet hours apply (D-144).
   {
     ...C(
@@ -495,6 +549,34 @@ const ROWS: Row[] = [
   },
 
   // --- staff teams -----------------------------------------------------------------------------------------
+  T(
+    'credit_limit.tier_uplift',
+    'finance',
+    ['in_app', 'email'],
+    {
+      th: 'ปรับวงเงินเครดิตตามระดับสมาชิก: {{payload.companyName}}',
+      en: 'Credit limit raised by tier: {{payload.companyName}}',
+    },
+    {
+      th: 'ระดับ {{payload.companyTier}} วงเงินฐาน {{payload.baseLimit}} บาท → {{payload.newLimit}} บาท{{#if payload.aboveCapTarget}} (เป้าหมายเต็ม {{payload.aboveCapTarget}} บาท เกินเพดานอัตโนมัติ ขออนุมัติวงเงินเต็มได้){{/if}}',
+      en: 'Tier {{payload.companyTier}}: base THB {{payload.baseLimit}} → THB {{payload.newLimit}}{{#if payload.aboveCapTarget}} (full target THB {{payload.aboveCapTarget}} is above the automatic cap; request it for approval){{/if}}',
+    },
+    'Finance: the nightly credit tier uplift wrote a new limit version (D-485, D-501)',
+  ),
+  T(
+    'capacity_deal.drafted',
+    'marketing',
+    ['in_app', 'email'],
+    {
+      th: 'ดีลคิวว่างรอตรวจ: {{payload.productTypeName}} สัปดาห์ {{payload.weekStart}}',
+      en: 'Capacity deal to review: {{payload.productTypeName}}, week of {{payload.weekStart}}',
+    },
+    {
+      th: 'ระบบร่างดีลลด {{payload.discountPct}}% (ซ่อนอยู่) ตรวจแล้วกดขออนุมัติเผยแพร่ได้',
+      en: 'A hidden {{payload.discountPct}}% deal was drafted; review it and request publication',
+    },
+    'Marketing: a capacity-driven deal was drafted, hidden until approved (D-502)',
+  ),
   T(
     'showcase_consent.submitted',
     'marketing',

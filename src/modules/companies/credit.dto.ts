@@ -1,14 +1,18 @@
+import { PageQuery } from '@common/pagination/pagination.dto';
+import { B2bCompanyDto } from '@modules/b2b/b2b.dto';
 import { AgingBucketsDto } from '@modules/receivables/receivables.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRefDto } from '@platform/approvals/approvals.dto';
 import { CONFIG_VERSION_STATUSES } from '@platform/settings/settings.dto';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   MaxLength,
   MinLength,
@@ -213,7 +217,209 @@ export class CreditLimitVersionDto {
 
   @ApiProperty({ type: String, format: 'date-time', nullable: true, example: '2026-10-06T10:00:00+07:00' })
   decidedAt!: string | null;
+
+  @ApiProperty({
+    enum: ['request', 'tier_uplift', 'tier_uplift_override'],
+    enumName: 'CreditLimitOrigin',
+    example: 'request',
+    description:
+      'D-501: approved through `credit_limit`, written by the tier uplift, or the uplift switched off',
+  })
+  origin!: string;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    example: null,
+    description: 'The base of an uplift',
+  })
+  baseVersionId!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: null,
+    description: 'e.g. `1.50` (Gold), `2.00` (Platinum)',
+  })
+  upliftFactor!: string | null;
+
+  @ApiProperty({
+    enum: ['member', 'silver', 'gold', 'platinum'],
+    enumName: 'LoyaltyTier',
+    nullable: true,
+    example: null,
+    description: "The company's tier the uplift used",
+  })
+  companyTier!: string | null;
 }
+
+export class CreditUpliftStateDto {
+  @ApiProperty({ enum: ['auto', 'frozen', 'off'], enumName: 'CreditUpliftMode', example: 'auto' })
+  mode!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: null })
+  modeReason!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '200000.00',
+    description: 'The approved permanent request limit',
+  })
+  baseLimit!: string | null;
+
+  @ApiProperty({
+    enum: ['member', 'silver', 'gold', 'platinum'],
+    enumName: 'LoyaltyTier',
+    nullable: true,
+    example: 'gold',
+  })
+  companyTier!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '254300.00',
+    description: "The company's own 12-month spend",
+  })
+  companySpend12m!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: '300000.00', description: 'base × the tier factor' })
+  target!: string | null;
+
+  @ApiProperty({ example: false, description: 'The target is above `capAmount` (THB 1,000,000)' })
+  capped!: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: null,
+    description: 'Finance may request it via `credit_limit`',
+  })
+  aboveCapTarget!: string | null;
+}
+
+export class SetUpliftModeDto {
+  @ApiProperty({ enum: ['auto', 'frozen', 'off'], enumName: 'CreditUpliftMode', example: 'frozen' })
+  @IsIn(['auto', 'frozen', 'off'])
+  mode!: 'auto' | 'frozen' | 'off';
+
+  @ApiProperty({ example: 'รอตรวจงบการเงินปี 2569 ก่อนปรับวงเงิน', minLength: 10 })
+  @IsString()
+  @MinLength(10)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class CreditUpliftQuery extends PageQuery {
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  from?: string;
+
+  @ApiPropertyOptional({ format: 'date-time' })
+  @IsOptional()
+  @IsDateString()
+  to?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  companyId?: string;
+
+  @ApiPropertyOptional({ type: Boolean })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  aboveCap?: boolean;
+}
+
+export class CreditUpliftPendingDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000a9002' })
+  approvalId!: string;
+
+  @ApiProperty({ example: '1200000.00' })
+  limitAmount!: string;
+}
+
+export class CreditUpliftDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000b1001' })
+  versionId!: string;
+
+  @ApiProperty({ type: B2bCompanyDto })
+  company!: B2bCompanyDto;
+
+  @ApiProperty({
+    enum: ['member', 'silver', 'gold', 'platinum'],
+    enumName: 'LoyaltyTier',
+    nullable: true,
+    example: 'platinum',
+  })
+  companyTier!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: '612400.00' })
+  companySpend12m!: string | null;
+
+  @ApiProperty({ example: '600000.00' })
+  baseLimit!: string;
+
+  @ApiProperty({ example: '2.00' })
+  factor!: string;
+
+  @ApiProperty({ example: '1200000.00' })
+  target!: string;
+
+  @ApiProperty({ example: '1000000.00' })
+  newLimit!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: '900000.00' })
+  previousLimit!: string | null;
+
+  @ApiProperty({ example: true })
+  capped!: boolean;
+
+  @ApiProperty({ type: String, nullable: true, example: '1200000.00' })
+  aboveCapTarget!: string | null;
+
+  @ApiProperty({ format: 'date-time', example: '2026-11-05T03:10:00+07:00' })
+  effectiveFrom!: string;
+
+  @ApiProperty({ enum: ['auto', 'frozen', 'off'], enumName: 'CreditUpliftMode', example: 'auto' })
+  mode!: string;
+
+  @ApiProperty({
+    enum: ['tier_uplift', 'tier_uplift_override'],
+    enumName: 'CreditUpliftOrigin',
+    example: 'tier_uplift',
+  })
+  origin!: string;
+
+  @ApiProperty({
+    type: CreditUpliftPendingDto,
+    nullable: true,
+    description: 'A full-amount request waiting in `credit_limit`',
+  })
+  pendingRequest!: CreditUpliftPendingDto | null;
+}
+
+export const CREDIT_UPLIFT_EXAMPLE: CreditUpliftDto = {
+  versionId: '0192f3a0-7c1e-7d2a-9b1f-0000000b1001',
+  company: { id: '0192f3a0-7c1e-7d2a-9b1f-0000000c0001', legalName: 'บริษัท ตัวอย่าง จำกัด' },
+  companyTier: 'platinum',
+  companySpend12m: '612400.00',
+  baseLimit: '600000.00',
+  factor: '2.00',
+  target: '1200000.00',
+  newLimit: '1000000.00',
+  previousLimit: '900000.00',
+  capped: true,
+  aboveCapTarget: '1200000.00',
+  effectiveFrom: '2026-11-05T03:10:00+07:00',
+  mode: 'auto',
+  origin: 'tier_uplift',
+  pendingRequest: null,
+};
 
 export class AdminCompanyCreditDto extends CompanyCreditDto {
   @ApiProperty({
@@ -225,6 +431,9 @@ export class AdminCompanyCreditDto extends CompanyCreditDto {
 
   @ApiProperty({ type: [CreditLimitVersionDto], description: 'Every limit version, newest first' })
   versions!: CreditLimitVersionDto[];
+
+  @ApiProperty({ type: () => CreditUpliftStateDto, description: 'The tier uplift (D-485, D-501)' })
+  uplift!: CreditUpliftStateDto;
 }
 
 export const ADMIN_CREDIT_EXAMPLE: AdminCompanyCreditDto = {
@@ -246,8 +455,22 @@ export const ADMIN_CREDIT_EXAMPLE: AdminCompanyCreditDto = {
       requestedAt: '2026-10-05T10:00:00+07:00',
       approvalId: '0192f3a0-7c1e-7d2a-9b1f-0000000c1030',
       decidedAt: '2026-10-06T10:00:00+07:00',
+      origin: 'request',
+      baseVersionId: null,
+      upliftFactor: null,
+      companyTier: null,
     },
   ],
+  uplift: {
+    mode: 'auto',
+    modeReason: null,
+    baseLimit: '100000.00',
+    companyTier: 'silver',
+    companySpend12m: '62500.00',
+    target: '100000.00',
+    capped: false,
+    aboveCapTarget: null,
+  },
 };
 
 /** The Company Admin applies for credit (D-121); Finance / C-Level decide through `credit_limit`. */

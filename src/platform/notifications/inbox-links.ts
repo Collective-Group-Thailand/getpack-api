@@ -27,9 +27,15 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     user: (_id, p) =>
       p['dueOn'] !== undefined
         ? '/account/confirm-data'
-        : p['expiresOn'] !== undefined
-          ? '/account/points'
-          : null,
+        : p['perkCode'] !== undefined || p['to'] !== undefined
+          ? // P3 (D-500): a tier perk or a tier change opens my points page.
+            '/account/points'
+          : p['redemptionId'] !== undefined
+            ? // P3 (D-498): a reward coupon opens my coupons on the redeem page.
+              '/account/points/redeem#my-coupons'
+            : p['expiresOn'] !== undefined
+              ? '/account/points'
+              : null,
     conversation: (id) => `/account/messages/${id}`,
     claim: (id, p) =>
       typeof p['orderId'] === 'string' ? `/account/orders/${p['orderId']}/claims/${id}` : null,
@@ -46,6 +52,8 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     claim: (id) => `/claims/${id}`,
     shipment: (id) => `/shipments/${id}`,
     company: (id) => `/companies/${id}`,
+    // P3 (D-502): a capacity-deal draft opens the promotion (the approvals inbox decides it).
+    promotion: (id) => `/marketing/promotions/${id}`,
     approval_request: (id) => `/approvals/${id}`,
     showcase_consent: () => '/approvals?policy=showcase_consent_review',
     price_proposal: (id) => `/partners/proposals/${id}`,

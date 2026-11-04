@@ -28,3 +28,19 @@ describe('benefitSummary (U-B0.2)', () => {
     expect(benefitSummary(null)).toEqual({ th: '—', en: '—' });
   });
 });
+
+describe('benefit v2 summaries (D-497)', () => {
+  it('says the v2 kinds in the customer words of the contract', () => {
+    expect(benefitSummary({ type: 'free_sample' }).th).toBe('ตัวอย่างฟรี');
+    expect(benefitSummary({ type: 'free_rush', daysSaved: 2 }).th).toBe('ผลิตด่วนฟรี (ตามคิว)');
+    expect(benefitSummary({ type: 'free_addon', addonCode: 'spot_uv' }).th).toBe(
+      'อัปเกรดงานพิมพ์ฟรี: Spot UV',
+    );
+    expect(benefitSummary({ type: 'revision_round', rounds: 1 }).th).toBe('แก้แบบเพิ่มฟรี 1 รอบ');
+    expect(benefitSummary({ type: 'free_shipping', maxAmount: '300.00' }).th).toBe(
+      'ส่งฟรี สูงสุด 300.00 บาท',
+    );
+    for (const b of [{ type: 'free_rush' }, { type: 'free_addon', addonCode: 'foil' }])
+      expect(JSON.stringify(benefitSummary(b))).not.toMatch(/factory|โรงงาน|capacity|กำลังผลิต/i);
+  });
+});

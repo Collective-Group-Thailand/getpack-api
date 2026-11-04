@@ -3,8 +3,13 @@ import fc from 'fast-check';
 
 import {
   activityCapCheck,
+  anniversaryMonthOf,
+  anniversaryMultiplier,
+  bestCampaign,
   bestPromotionMultiplier,
+  type CampaignRule,
   combineMultipliers,
+  earlyPayMultiplier,
   earnOrderPoints,
   earnPoints,
   paymentMultiplier,
@@ -131,6 +136,9 @@ describe('order multipliers (D-490, D-492, D-495)', () => {
       paymentMethod: '1.20',
       reorderCampaign: '1.50',
       promotion: '1.00',
+      campaign: '1.00',
+      anniversary: '1.00',
+      earlyPay: '1.00',
       combined: '2.25',
       capped: false,
     });
@@ -201,5 +209,120 @@ describe('order multipliers (D-490, D-492, D-495)', () => {
       ]),
     ).toBe('2');
     expect(bestPromotionMultiplier([])).toBe('1');
+  });
+});
+
+describe('P3 multipliers: campaigns, anniversary, early pay, the ×3.00 cap (D-499)', () => {
+  const at = new Date('2026-11-15T05:00:00Z');
+  const camp = (id: string, multiplier: string, extra: Partial<CampaignRule> = {}): CampaignRule => ({
+    id,
+    multiplier,
+    startsAt: new Date('2026-11-01T00:00:00+07:00'),
+    endsAt: new Date('2026-12-01T00:00:00+07:00'),
+    productTypeCodes: null,
+    audienceMatches: true,
+    ...extra,
+  });
+
+  it('takes the best single admin campaign the order matches (window, product type, audience)', () => {
+    const order = { createdAt: at, productTypeCode: 'corrugated_rsc' };
+    expect(
+      bestCampaign(
+        [
+          camp('a', '1.30'),
+          camp('b', '1.50', { productTypeCodes: ['corrugated_rsc'] }),
+          camp('c', '2.00', { productTypeCodes: ['folding_carton'] }),
+          camp('d', '2.50', { audienceMatches: false }),
+          camp('e', '3.00', { startsAt: new Date('2026-11-20T00:00:00+07:00') }),
+        ],
+        order,
+      )?.id,
+    ).toBe('b');
+    expect(bestCampaign([camp('c', '2.00', { productTypeCodes: ['folding_carton'] })], order)).toBeNull();
+  });
+
+  it('gives ×2 in the anniversary month from the first anniversary on', () => {
+    const setting = { multiplier: '2.00' };
+    const created = new Date('2025-11-03T03:00:00Z');
+    expect(anniversaryMultiplier(created, at, setting)).toBe('2.00');
+    expect(anniversaryMultiplier(created, new Date('2026-10-31T16:59:00Z'), setting)).toBe('1');
+    expect(anniversaryMultiplier(new Date('2026-11-01T03:00:00Z'), at, setting)).toBe('1'); // first year
+    expect(anniversaryMultiplier(created, at, undefined)).toBe('1'); // versions before P3
+    // Bangkok month: 2025-10-31 18:00 UTC is 1 November in Bangkok.
+    expect(anniversaryMonthOf(new Date('2025-10-31T18:00:00Z'))).toBe(11);
+  });
+
+  it('gives ×1.2 early pay only to a credit-term group paid in full by one receipt early enough', () => {
+    const setting = { multiplier: '1.20', minDaysBeforeDue: 1 };
+    const due = new Date('2026-12-10T10:00:00Z');
+    const one = (paidAt: Date, extra = {}) => [
+      { dueTrigger: 'days_after_delivery', dueAt: due, status: 'paid', payments: [{ paidAt }], ...extra },
+    ];
+    expect(earlyPayMultiplier(one(new Date('2026-12-08T10:00:00Z')), setting)).toBe('1.20');
+    expect(earlyPayMultiplier(one(new Date('2026-12-09T10:00:00Z')), setting)).toBe('1.20');
+    expect(earlyPayMultiplier(one(new Date('2026-12-09T10:00:01Z')), setting)).toBe('1');
+    expect(
+      earlyPayMultiplier(one(new Date('2026-12-01T00:00:00Z'), { dueTrigger: 'at_checkout' }), setting),
+    ).toBe('1');
+    expect(
+      earlyPayMultiplier(
+        [
+          {
+            dueTrigger: 'days_after_delivery',
+            dueAt: due,
+            status: 'paid',
+            payments: [{ paidAt: due }, { paidAt: due }],
+          },
+        ],
+        setting,
+      ),
+    ).toBe('1');
+    expect(earlyPayMultiplier(one(new Date('2026-12-01T00:00:00Z')), undefined)).toBe('1');
+  });
+
+  it('holds the ×3.00 combined cap over every factor', () => {
+    const all = {
+      tier: '2',
+      paymentMethod: '1.20',
+      reorderCampaign: '1.50',
+      promotion: '1',
+      campaign: '1.50',
+      anniversary: '2.00',
+      earlyPay: '1.20',
+    };
+    const r = earnOrderPoints('10000.00', '500', all, '3.00');
+    expect(r.multipliers).toMatchObject({
+      combined: '3.00',
+      capped: true,
+      campaign: '1.50',
+      anniversary: '2.00',
+      earlyPay: '1.20',
+    });
+    expect(r.points).toBe(60); // ⌊10000 ÷ 500⌋ = 20 × 3
+    const small = earnOrderPoints(
+      '10000.00',
+      '500',
+      {
+        tier: '1',
+        paymentMethod: '1',
+        reorderCampaign: '1',
+        promotion: '1',
+        campaign: '1.50',
+        anniversary: '1',
+        earlyPay: '1.20',
+      },
+      '3.00',
+    );
+    expect(small).toMatchObject({ points: 36, multipliers: { combined: '1.80', capped: false } });
+    // Absent P3 factors are 1 (entries written before P3).
+    expect(
+      combineMultipliers({ tier: '1.25', paymentMethod: '1', reorderCampaign: '1', promotion: '1' }, '3.00')
+        .multipliers,
+    ).toMatchObject({
+      campaign: '1.00',
+      anniversary: '1.00',
+      earlyPay: '1.00',
+      combined: '1.25',
+    });
   });
 });

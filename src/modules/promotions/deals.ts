@@ -1,6 +1,8 @@
 import { MoneyDecimal, type MoneyValue } from '@common/money/money';
 import { type CheckoutDraft } from '@modules/checkout/checkout.extensions';
 
+import { addonName } from './benefit-summary';
+
 /**
  * The deals surface (P1.5, PLAN §3.5.2, API-CHANGES-P15.md): what a public deal card says, in words the customer
  * reads — benefit, main conditions, a static "ending soon" label (no countdown, D-481) — and the tab and product-type
@@ -98,9 +100,45 @@ export function dealBenefit(benefit: unknown, lang: Lang): DealBenefit {
       return {
         kind: 'free_shipping',
         value: null,
-        maxDiscount: null,
-        summary: lang === 'th' ? 'ส่งฟรี' : 'Free shipping',
+        maxDiscount,
+        summary: (lang === 'th' ? 'ส่งฟรี' : 'Free shipping') + capText,
       };
+    // --- benefit v2 (D-497): money kinds show their cap, perks their value; never a factory or capacity word.
+    case 'free_sample':
+      return {
+        kind: 'perk',
+        value: null,
+        maxDiscount,
+        summary: (lang === 'th' ? 'ตัวอย่างฟรี' : 'Free sample') + capText,
+      };
+    case 'free_rush': {
+      const n = String(b['daysSaved']);
+      return {
+        kind: 'perk',
+        value: n,
+        maxDiscount: null,
+        summary: lang === 'th' ? 'ผลิตด่วนฟรี (ตามคิว)' : 'Free rush production (subject to schedule)',
+      };
+    }
+    case 'free_addon': {
+      const name = addonName(String(b['addonCode']));
+      return {
+        kind: 'perk',
+        value: String(b['addonCode']),
+        maxDiscount,
+        summary:
+          (lang === 'th' ? `อัปเกรดงานพิมพ์ฟรี: ${name.th}` : `Free print upgrade: ${name.en}`) + capText,
+      };
+    }
+    case 'revision_round': {
+      const n = String(b['rounds']);
+      return {
+        kind: 'perk',
+        value: n,
+        maxDiscount: null,
+        summary: lang === 'th' ? `แก้แบบเพิ่มฟรี ${n} รอบ` : `${n} extra free revision round(s)`,
+      };
+    }
     case 'points_multiplier': {
       const m = String(b['multiplier']);
       return {
@@ -289,6 +327,7 @@ export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(
   items: readonly T[],
   tab: DealTab,
 ): T[] {
+  // P3 (D-498): the points tab is the reward catalogue, built by the caller; deal cards never appear in it.
   if (tab === 'points') return [];
   if (tab === 'ending_soon') return items.filter((i) => i.endingSoon);
   if (tab === 'for_you') return items.filter((i) => i.forYou);
@@ -297,12 +336,13 @@ export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(
 
 export function tabCounts(
   items: readonly { endingSoon: boolean; forYou: boolean }[],
+  rewardCount = 0,
 ): Record<DealTab, number> {
   return {
     all: items.length,
     for_you: items.filter((i) => i.forYou).length,
     ending_soon: items.filter((i) => i.endingSoon).length,
-    points: 0,
+    points: rewardCount,
   };
 }
 
@@ -359,6 +399,12 @@ export const NOT_YET_REASONS: Record<string, string> = {
   cart_empty: 'cart_empty',
   cart_unavailable: 'cart_unavailable',
   capped: 'capped',
+  // P3 (D-497; `rush_unavailable` is the contract's `capacity`, renamed — D-440 forbids the word on the store).
+  no_sample_line: 'no_sample_line',
+  addon_not_selected: 'addon_not_selected',
+  rush_unavailable: 'rush_unavailable',
+  no_design_service: 'no_design_service',
+  points_cap: 'points_cap',
 };
 
 /** The customer's words for why a held code does not apply yet (and what would make it apply). */
@@ -377,6 +423,19 @@ export function notYetText(
     }
     case 'audience':
       return th ? 'โค้ดนี้สำหรับลูกค้าบางกลุ่ม' : 'This code is for selected customers';
+    // P3 (D-497): reward and perk coupons; the words never promise a date or name where an order is made.
+    case 'no_sample_line':
+      return th ? 'ใช้กับคำสั่งซื้อตัวอย่างเท่านั้น' : 'For sample orders only';
+    case 'addon_not_selected':
+      return th ? 'เลือกงานเคลือบหรือตกแต่งที่ร่วมรายการก่อน' : 'Select the finish this code covers first';
+    case 'rush_unavailable':
+      return th ? 'ยังใช้ไม่ได้ในขณะนี้ ลองใหม่ภายหลัง' : 'Not available right now; try again later';
+    case 'no_design_service':
+      return th ? 'ใช้กับคำสั่งซื้อที่จ้างออกแบบ' : 'For orders with a design service';
+    case 'points_cap':
+      return th
+        ? 'ส่วนลดจากแต้มรวมกันเกิน 20% ของยอดสั่งซื้อ'
+        : 'Points discounts together exceed 20% of the order';
     case 'min_quantity':
       return gap.quantity
         ? th

@@ -112,11 +112,17 @@ export interface PointsPreview {
     paymentMethod: string;
     reorderCampaign: string;
     promotion: string;
+    /** D-499 (P3): the best admin campaign, the anniversary month; early pay is `1.00` here (see `earlyPayBonus`). */
+    campaign: string;
+    anniversary: string;
+    earlyPay: string;
     combined: string;
     capped: boolean;
   };
   /** D-490 the QR / transfer bonus on offer; null when the setting's multiplier is 1. */
   paymentBonus: { multiplier: string; methods: string[] } | null;
+  /** D-499 the early-pay bonus a credit-term checkout may earn when paid early; null otherwise. */
+  earlyPayBonus: { multiplier: string } | null;
   /** What the order earns when paid with one of `paymentBonus.methods` (= `toEarn` without a bonus). */
   toEarnWithPaymentBonus: number;
 }

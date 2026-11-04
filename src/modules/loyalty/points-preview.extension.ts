@@ -9,8 +9,13 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { LoyaltyService } from './loyalty.service';
-import { reorderCampaignFor, type StoredPerk } from './order-multipliers';
-import { bestPromotionMultiplier, earnOrderPoints, type OrderMultipliers } from './points-math';
+import { campaignMultiplierFor, reorderCampaignFor, type StoredPerk } from './order-multipliers';
+import {
+  anniversaryMultiplier,
+  bestPromotionMultiplier,
+  earnOrderPoints,
+  type OrderMultipliers,
+} from './points-math';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 
@@ -60,6 +65,10 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
       .reduce((a, l) => a.add(l.grossAmount), D(0))
       .add(pointValue.mul(redeemedPoints));
     const byPct = gross.mul(limits.value.maxPctOfOrder).div(100).div(pointValue).floor().toNumber();
+    const user = await db.user.findUnique({
+      where: { id: draft.customerUserId },
+      select: { createdAt: true },
+    });
     let toEarn = 0;
     let withBonus = 0;
     let shown: OrderMultipliers | null = null;
@@ -72,12 +81,23 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
         reorderOfOrderId: o.reorderOfOrderId,
         createdAt: draft.at,
       });
+      const admin = await campaignMultiplierFor(db, {
+        customerUserId: draft.customerUserId,
+        productTypeId: o.productTypeId,
+        createdAt: draft.at,
+      });
       const factors = {
         tier: multiplier,
         // No payment method is declared at checkout: `toEarn` carries no payment bonus (contract).
         paymentMethod: '1',
         reorderCampaign: campaign?.multiplier ?? '1',
         promotion,
+        // D-499: the best admin campaign and the anniversary month; early pay is known only once paid.
+        campaign: admin?.multiplier ?? '1',
+        anniversary: user
+          ? anniversaryMultiplier(user.createdAt, draft.at, orderMultipliers.value.anniversary)
+          : '1',
+        earlyPay: '1',
       };
       const now = earnOrderPoints(base, rate.value.bahtPerPoint, factors, maxCombined);
       const paid = earnOrderPoints(
@@ -103,11 +123,26 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
         paymentMethod: '1.00',
         reorderCampaign: '1.00',
         promotion: D(promotion).toFixed(2),
+        campaign: '1.00',
+        anniversary: '1.00',
+        earlyPay: '1.00',
         combined: D(multiplier).mul(promotion).toDecimalPlaces(2).toFixed(2),
         capped: false,
       },
       paymentBonus: D(bonus).gt(1) ? { multiplier: D(bonus).toFixed(2), methods: [...methods] } : null,
       toEarnWithPaymentBonus: withBonus,
+      // D-499: offered on a credit-term checkout (the company `credit_term` schedule) when the setting has early pay.
+      earlyPayBonus:
+        orderMultipliers.value.earlyPay &&
+        D(orderMultipliers.value.earlyPay.multiplier).gt(1) &&
+        creditTerm(draft)
+          ? { multiplier: D(orderMultipliers.value.earlyPay.multiplier).toFixed(2) }
+          : null,
     };
   }
+}
+
+/** Whether the checkout is a credit-term order (the company credit extension, order 850, approved it; D-121). */
+function creditTerm(draft: CheckoutDraft): boolean {
+  return draft.state['creditApproved'] === true;
 }

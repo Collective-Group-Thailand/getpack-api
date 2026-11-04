@@ -236,6 +236,10 @@ export interface PublishInput {
   status: string;
   kind: string;
   systemKey: string | null;
+  /** D-502: who made it; a `system` promotion stays hidden. */
+  origin?: 'manual' | 'system' | 'capacity_deal';
+  /** D-502: a capacity deal without an approved `capacity_deal_publish` request. */
+  approvalMissing?: boolean;
   slug: string | null;
   display: PromotionDisplay;
   /** v2 (D-494): the conditions, for the bundle and audience rules. */
@@ -252,8 +256,14 @@ export interface PublishInput {
 export function publishErrors(p: PublishInput): DisplayFieldError[] {
   if (p.visibility === 'hidden') return [];
   const errors: DisplayFieldError[] = [];
-  if (p.systemKey !== null || p.kind === 'referral')
+  if (p.systemKey !== null || p.kind === 'referral' || p.origin === 'system')
     errors.push({ path: 'visibility', code: 'system_managed', message: 'system promotions stay hidden' });
+  if (p.approvalMissing)
+    errors.push({
+      path: 'visibility',
+      code: 'approval_required',
+      message: 'a capacity deal is published only after capacity_deal_publish is approved (D-502)',
+    });
   if (p.status !== 'active')
     errors.push({ path: 'status', code: 'not_active', message: 'activate it first' });
   if (!p.slug) errors.push({ path: 'display.slug', code: 'required', message: 'a deal page needs a slug' });

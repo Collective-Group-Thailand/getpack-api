@@ -80,6 +80,12 @@ const actionParam = ApiParam({
   enum: ['activate', 'pause', 'end'],
   enumName: 'PromotionAction',
 });
+/** D-502: `request_publish` sends a capacity deal to the `capacity_deal_publish` approval. */
+const promotionActionParam = ApiParam({
+  name: 'action',
+  enum: ['activate', 'pause', 'end', 'request_publish'],
+  enumName: 'PromotionLifecycleAction',
+});
 const couponActionParam = ApiParam({ name: 'action', enum: ['disable', 'enable'], enumName: 'CouponAction' });
 
 function staff(actor: Actor): UserActor {
@@ -254,8 +260,10 @@ export class AdminPromotionsController {
   @ApiEndpoint({
     id: 'admin.promotions.list',
     summary: 'List promotions',
-    description: 'Filter by status, kind or campaign; ordered by status then priority (D-053).',
-    implements: ['D-053'],
+    description:
+      'Filter by status, kind, campaign or origin (D-502: `capacity_deal` drafts); ordered by status then priority ' +
+      '(D-053).',
+    implements: ['D-053', 'D-502'],
   })
   @ApiPaginated(PromotionDto, { example: PROMOTION_EXAMPLE })
   @ApiStandardErrors('validation.failed')
@@ -264,6 +272,7 @@ export class AdminPromotionsController {
       ...(q.status && { status: q.status }),
       ...(q.kind && { kind: q.kind }),
       ...(q.campaignId && { campaign: { publicId: q.campaignId } }),
+      ...(q.origin && { origin: q.origin }),
     };
     const [rows, total] = await this.promotions.listPromotions(where, q.page, q.perPage);
     const usage = await this.promotions.usage(rows.map((r) => r.id));
@@ -494,12 +503,16 @@ export class AdminPromotionsController {
   @HttpCode(200)
   @Can('promotions.manage')
   @promotionParam
-  @actionParam
+  @promotionActionParam
   @ApiEndpoint({
     id: 'admin.promotions.action',
     summary: 'Activate, pause or end a promotion',
-    description: 'A coupon promotion needs at least one code before it is activated; `end` is final (D-053).',
-    implements: ['D-053'],
+    description:
+      'A coupon promotion needs at least one code before it is activated; `end` is final (D-053). D-502: ' +
+      '`request_publish` sends a capacity deal to the `capacity_deal_publish` approval (Marketing; the requester ' +
+      'cannot approve); a capacity deal is activated by the approval and cannot be activated or made public / ' +
+      'unlisted before it (`promotions.not_publishable`, rule `approval_required`). System promotions stay hidden.',
+    implements: ['D-053', 'D-502'],
   })
   @ApiBody({
     type: OptionalReasonDto,
@@ -516,6 +529,7 @@ export class AdminPromotionsController {
     'promotions.no_codes',
     'promotions.system_managed',
     'promotions.not_publishable',
+    'approval.already_pending',
   )
   async action(
     @CurrentActor() actor: Actor,

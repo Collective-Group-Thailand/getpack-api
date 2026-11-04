@@ -46,7 +46,17 @@ export const API_TAGS: Record<string, string> = {
   'admin.loyaltyAnalytics':
     'Loyalty programme analytics: liability at the expected redemption rate and its 2330 reconciliation, monthly movement, breakage, earn vs redeem, retention and programme conversion (D-495, D-480, D-488).',
   'admin.loyaltyCampaigns':
-    'Points campaigns on order earnings: the ×1.5 reorder bonus opened by the reorder reminder (D-492); read-only in P2.',
+    'Points campaigns on order earnings: the ×1.5 reorder bonus opened by the reorder reminder (D-492) and Marketing admin-rule campaigns by window, product types and audience (D-499).',
+  'store.rewards':
+    'The reward catalogue: rewards bought with points as single-use coupons, my coupons and their cancellation (D-498, D-500).',
+  'admin.rewardCatalog':
+    'Reward catalogue items and their hidden system promotions; activate, pause, archive (D-498).',
+  'admin.rewardRedemptions':
+    'Reward coupons issued (catalogue and tier perks) and their cancellation for points (D-498).',
+  'admin.creditUplifts':
+    'Credit-limit versions written by the tier uplift (company tier from its own 12-month spend, capped at THB 1,000,000; D-485, D-501).',
+  'admin.capacityDeals':
+    'Hidden automatic promotions drafted from free capacity per product type, published only after Marketing approval (D-502).',
   'admin.showcaseConsents':
     'Customer consents to show their brand, logo, packaging photos or review quote; withdrawn ones are flagged “ห้ามใช้” (D-490).',
   'store.surveys':

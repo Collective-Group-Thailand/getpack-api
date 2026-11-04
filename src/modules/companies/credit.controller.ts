@@ -3,12 +3,13 @@ import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
-import { formatMoney } from '@common/money/money';
+import { formatMoney, MoneyDecimal } from '@common/money/money';
 import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
+import { ApiPaginated } from '@common/pagination/api-paginated.decorator';
 import { toBangkokIso } from '@common/time/bangkok';
 import { PrismaService } from '@database/prisma.service';
 import { ApiSurface } from '@modules/surfaces/surfaces';
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { ApiBody, ApiParam } from '@nestjs/swagger';
 
 import { CompanySpendDto, CompanySpendQuery, SPEND_EXAMPLE } from './companies.dto';
@@ -22,15 +23,20 @@ import {
   CompanyReceivablesDto,
   CREDIT_EXAMPLE,
   CREDIT_SUMMARY_EXAMPLE,
+  CREDIT_UPLIFT_EXAMPLE,
+  CreditUpliftDto,
+  CreditUpliftQuery,
   ISSUED_STATEMENT_EXAMPLE,
   IssuedStatementDto,
   RECEIVABLES_EXAMPLE,
   RequestCreditLimitDto,
+  SetUpliftModeDto,
   STATEMENT_EXAMPLE,
   StatementDto,
   StatementQuery,
 } from './credit.dto';
 import { CreditService, type CreditView, type ReceivablesView, type StatementData } from './credit.service';
+import { CreditUpliftService, type UpliftView } from './credit-uplift.service';
 
 type LimitVersionRow = Awaited<ReturnType<CreditService['versions']>>[number];
 
@@ -58,7 +64,11 @@ function creditDto(v: CreditView): CompanyCreditDto {
   };
 }
 
-function adminCreditDto(v: CreditView, versions: LimitVersionRow[]): AdminCompanyCreditDto {
+function adminCreditDto(
+  v: CreditView,
+  versions: LimitVersionRow[],
+  uplift: UpliftView,
+): AdminCompanyCreditDto {
   const base = creditDto(v);
   const pending = v.pending ? versions.find((x) => x.id === v.pending!.id) : undefined;
   return {
@@ -86,7 +96,12 @@ function adminCreditDto(v: CreditView, versions: LimitVersionRow[]): AdminCompan
       requestedAt: toBangkokIso(x.createdAt),
       approvalId: x.approvalRequest?.publicId ?? null,
       decidedAt: x.decidedAt ? toBangkokIso(x.decidedAt) : null,
+      origin: x.origin,
+      baseVersionId: x.baseVersion?.publicId ?? null,
+      upliftFactor: x.upliftFactor?.toFixed(2) ?? null,
+      companyTier: x.companyTier,
     })),
+    uplift,
   };
 }
 
@@ -382,14 +397,48 @@ export class AdminCompanyCreditController {
     private readonly companies: CompaniesService,
     private readonly credit: CreditService,
     private readonly prisma: PrismaService,
+    private readonly uplift: CreditUpliftService,
   ) {}
 
   private async adminView(companyId: bigint, v?: CreditView): Promise<AdminCompanyCreditDto> {
-    const [view, versions] = await Promise.all([
+    const [view, versions, uplift] = await Promise.all([
       v ?? this.credit.view(companyId),
       this.credit.versions(companyId),
+      this.uplift.view(companyId),
     ]);
-    return adminCreditDto(view, versions);
+    return adminCreditDto(view, versions, uplift);
+  }
+
+  @Put('credit/uplift')
+  @Can('company_credit.manage')
+  @companyParam
+  @ApiEndpoint({
+    id: 'admin.companyCredit.setUpliftMode',
+    summary: "Set a company's credit tier-uplift mode",
+    description:
+      '`auto`: the nightly job manages the uplift; `frozen`: it writes nothing and the limit in force stays; `off`: a ' +
+      'version `tier_uplift_override` back to the base amount now and the job writes nothing (D-485, D-501). Reason ' +
+      '≥ 10 characters; audited.',
+    implements: ['D-485', 'D-501'],
+  })
+  @ApiBody({
+    type: SetUpliftModeDto,
+    examples: { default: { value: { mode: 'frozen', reason: 'รอตรวจงบการเงินปี 2569 ก่อนปรับวงเงิน' } } },
+  })
+  @ApiSuccess(200, { description: 'Credit', type: AdminCompanyCreditDto, example: ADMIN_CREDIT_EXAMPLE })
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'http.not_found',
+    'validation.failed',
+    'companies.uplift_not_eligible',
+  )
+  async setUpliftMode(
+    @CurrentActor() actor: Actor,
+    @Param('companyId', ParseUUIDPipe) id: string,
+    @Body() body: SetUpliftModeDto,
+  ): Promise<AdminCompanyCreditDto> {
+    return this.adminView(await this.uplift.setMode(staff(actor), id, body.mode, body.reason));
   }
 
   @Get('credit')
@@ -550,5 +599,55 @@ export class AdminCompanyCreditController {
     @Query() q: StatementQuery,
   ): Promise<StatementDto> {
     return statementDto(q.month, await this.credit.statement((await this.companies.get(id)).id, q.month));
+  }
+}
+
+@ApiSurface('admin', 'creditUplifts')
+@Controller('credit-uplifts')
+export class AdminCreditUpliftsController {
+  constructor(private readonly uplift: CreditUpliftService) {}
+
+  @Get()
+  @Can('companies.read')
+  @ApiEndpoint({
+    id: 'admin.creditUplifts.list',
+    summary: 'List credit-limit tier uplifts',
+    description:
+      'Versions the tier uplift wrote (D-485, D-501): company, its tier and 12-month spend, base → target → new limit, ' +
+      'the limit before, whether the cap (THB 1,000,000) cut it and the full target Finance may request through ' +
+      '`admin.companyCredit.requestLimit`, the mode and a full request already pending.',
+    implements: ['D-485', 'D-501'],
+  })
+  @ApiPaginated(CreditUpliftDto, { example: CREDIT_UPLIFT_EXAMPLE })
+  @ApiStandardErrors('validation.failed')
+  async list(@Query() q: CreditUpliftQuery) {
+    const [rows, total] = await this.uplift.list(q);
+    const ctx = await this.uplift.listContext(rows);
+    return {
+      data: rows.map((r): CreditUpliftDto => {
+        const c = ctx.get(r.id)!;
+        const base = r.baseVersion?.limitAmount.toFixed(2) ?? r.limitAmount.toFixed(2);
+        const factor = r.upliftFactor?.toFixed(2) ?? '1.00';
+        const target = r.aboveCapTarget?.toFixed(2) ?? new MoneyDecimal(base).mul(factor).toFixed(2);
+        return {
+          versionId: r.publicId,
+          company: { id: r.creditLimit.company.publicId, legalName: r.creditLimit.company.legalName },
+          companyTier: r.companyTier,
+          companySpend12m: r.companySpend12m?.toFixed(2) ?? null,
+          baseLimit: base,
+          factor,
+          target,
+          newLimit: r.limitAmount.toFixed(2),
+          previousLimit: c.previous,
+          capped: r.aboveCapTarget !== null,
+          aboveCapTarget: r.aboveCapTarget?.toFixed(2) ?? null,
+          effectiveFrom: toBangkokIso(r.effectiveFrom),
+          mode: r.creditLimit.upliftMode,
+          origin: r.origin,
+          pendingRequest: c.pending ? { approvalId: c.pending.id, limitAmount: c.pending.limitAmount } : null,
+        };
+      }),
+      meta: { page: q.page, perPage: q.perPage, total },
+    };
   }
 }

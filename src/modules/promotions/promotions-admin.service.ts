@@ -16,6 +16,7 @@ import {
   type PromotionStatus,
 } from '@generated/prisma/client';
 import { OBJECT_STORAGE, type ObjectStorage } from '@integrations/s3/object-storage.port';
+import { FINISH_KINDS } from '@modules/catalog/materials/materials.dto';
 import { Inject, Injectable } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { AuditService } from '@platform/audit/audit.service';
@@ -28,6 +29,7 @@ import { Ajv } from 'ajv';
 import { agentPerformance, linkCookieDays } from './agent-performance';
 import { type Audience, AUDIENCE_TIERS } from './audience';
 import { BundlePricingService } from './bundle-pricing.service';
+import { CapacityDealsService } from './capacity-deals.service';
 import {
   DISPLAY_SCHEMA_VERSION,
   displayErrors,
@@ -35,7 +37,7 @@ import {
   readDisplay,
   storedDisplay,
 } from './promotion-display';
-import { assertPromotionShape, AUDIENCE_SCHEMA } from './promotion-schemas';
+import { assertBenefitVersion, assertPromotionShape, AUDIENCE_SCHEMA } from './promotion-schemas';
 
 export const campaignEtag = (c: Campaign) => etagOf(c.publicId, c.rowVersion);
 export const promotionEtag = (p: Promotion) => etagOf(p.publicId, p.rowVersion);
@@ -43,6 +45,12 @@ export const promotionEtag = (p: Promotion) => etagOf(p.publicId, p.rowVersion);
 export const PROMOTION_INCLUDE = {
   campaign: true,
   heroImage: { select: { publicId: true } },
+  capacityDeal: {
+    include: {
+      productType: { select: { code: true } },
+      approvalRequest: { select: { publicId: true, status: true } },
+    },
+  },
 } as const satisfies Prisma.PromotionInclude;
 export type PromotionRow = Prisma.PromotionGetPayload<{ include: typeof PROMOTION_INCLUDE }>;
 
@@ -69,6 +77,8 @@ export interface PromotionInput {
   /** D-494: 1 or 2; inferred from the keys when absent. */
   conditionsSchemaVersion?: 1 | 2;
   benefit: Record<string, unknown>;
+  /** D-497: 1 or 2; inferred from the benefit when absent. */
+  benefitSchemaVersion?: 1 | 2;
   usageLimitTotal?: number | null;
   usageLimitPerCustomer?: number | null;
   budgetAmount?: string | null;
@@ -137,6 +147,7 @@ export class PromotionsAdminService {
     private readonly config: AppConfig,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly bundles: BundlePricingService,
+    private readonly capacityDeals: CapacityDealsService,
   ) {}
 
   // --- campaigns ----------------------------------------------------------------------------------------
@@ -305,10 +316,13 @@ export class PromotionsAdminService {
 
   async createPromotion(actor: UserActor, input: PromotionInput): Promise<PromotionRow> {
     // D-494: v2 when the conditions use an audience or a product-type count; the bundle pair rule with the stack group.
+    const benefitVersion = assertBenefitVersion(input.benefit, input.benefitSchemaVersion);
     const conditionsVersion = assertPromotionShape(input.conditions, input.benefit, {
       version: input.conditionsSchemaVersion,
       stackGroup: input.stackGroup ?? null,
+      benefitVersion,
     });
+    await assertKnownAddon(this.prisma, input.benefit);
     this.window(input.startsAt, input.endsAt ?? null);
     return this.prisma.withTx(async (tx) => {
       const campaign = input.campaignId ? await this.campaign(input.campaignId, tx) : null;
@@ -327,6 +341,7 @@ export class PromotionsAdminService {
           conditions: input.conditions as Prisma.InputJsonValue,
           conditionsSchemaVersion: conditionsVersion,
           benefit: input.benefit as Prisma.InputJsonValue,
+          benefitSchemaVersion: benefitVersion,
           usageLimitTotal: input.usageLimitTotal ?? null,
           usageLimitPerCustomer: input.usageLimitPerCustomer ?? null,
           budgetAmount: input.budgetAmount ?? null,
@@ -361,11 +376,18 @@ export class PromotionsAdminService {
       if (current.status === 'ended') throw new DomainException('promotions.ended');
       const benefit = input.benefit ?? (current.benefit as Record<string, unknown>);
       const displayNow = readDisplay(surface ? surface.display : current.display);
+      const benefitVersion = assertBenefitVersion(
+        benefit,
+        input.benefitSchemaVersion ??
+          (input.benefit === undefined ? (current.benefitSchemaVersion as 1 | 2) : undefined),
+      );
       const conditionsVersion = assertPromotionShape(conditions, benefit, {
         version: input.conditionsSchemaVersion,
         stackGroup: input.stackGroup !== undefined ? input.stackGroup : current.stackGroup,
         display: { listing: displayNow.listing, bundle: displayNow.bundle },
+        benefitVersion,
       });
+      if (input.benefit !== undefined) await assertKnownAddon(tx, benefit);
       const startsAt = input.startsAt ?? current.startsAt.toISOString();
       const endsAt = input.endsAt === undefined ? (current.endsAt?.toISOString() ?? null) : input.endsAt;
       this.window(startsAt, endsAt);
@@ -387,6 +409,7 @@ export class PromotionsAdminService {
           conditions: conditions as Prisma.InputJsonValue,
           conditionsSchemaVersion: conditionsVersion,
           benefit: benefit as Prisma.InputJsonValue,
+          benefitSchemaVersion: benefitVersion,
           ...(surface && {
             visibility: surface.visibility,
             display: surface.display as Prisma.InputJsonValue,
@@ -407,6 +430,9 @@ export class PromotionsAdminService {
       );
       if (surface && surface.visibility !== current.visibility)
         await this.visibilityChanged(tx, actor, current, surface.visibility);
+      // D-502: a person's display edit of a capacity deal restarts its approval with that person as requester.
+      if (current.origin === 'capacity_deal' && input.display !== undefined)
+        await this.capacityDeals.displayEdited(tx, actor, current.id);
       return this.promotion(current.publicId, tx);
     });
   }
@@ -418,12 +444,35 @@ export class PromotionsAdminService {
     ifMatch: string | undefined,
     reason?: string,
   ) {
+    // D-502: a capacity deal is sent to Marketing approval by a person (who then cannot approve it).
+    if (action === 'request_publish')
+      return this.prisma.withTx(async (tx) => {
+        const current = await this.promotion(publicId, tx);
+        if (current.origin !== 'capacity_deal')
+          throw new DomainException('promotions.invalid_transition', {
+            params: { from: current.status, action },
+          });
+        await this.capacityDeals.requestPublish(tx, actor, current.id);
+        await this.record(tx, 'promotion', current.publicId, 'promotion.publish_requested', {}, actor);
+        return this.promotion(current.publicId, tx);
+      });
     const rule = PROMOTION_ACTIONS[action];
     if (!rule) throw new DomainException('http.not_found');
     return this.prisma.withTx(async (tx) => {
       const current = await this.promotion(publicId, tx);
       assertIfMatch(ifMatch, promotionEtag(current), { required: false });
       if (current.kind === 'referral') throw new DomainException('promotions.system_managed');
+      // D-502: an unapproved capacity deal never goes live (activation would apply its discount at checkout).
+      if (action === 'activate' && (await this.capacityDeals.approvalMissing(tx, current.id)))
+        throw new DomainException('promotions.not_publishable', {
+          errors: [
+            {
+              path: 'status',
+              code: 'approval_required',
+              message: 'capacity_deal_publish must be approved first',
+            },
+          ],
+        });
       if (!rule.from.includes(current.status))
         throw new DomainException('promotions.invalid_transition', {
           params: { from: current.status, action },
@@ -442,6 +491,7 @@ export class PromotionsAdminService {
           status: 'active',
           kind: current.kind,
           systemKey: current.systemKey,
+          origin: current.origin,
           slug: current.slug,
           display,
           conditions: current.conditions,
@@ -777,6 +827,8 @@ export class PromotionsAdminService {
       status: current.status,
       kind: current.kind,
       systemKey: current.systemKey,
+      origin: current.origin,
+      approvalMissing: visibility !== 'hidden' && (await this.capacityDeals.approvalMissing(tx, current.id)),
       slug,
       display: read,
       conditions,
@@ -1107,11 +1159,30 @@ export class PromotionsAdminService {
 const validateAudience = new Ajv({ allErrors: true, strict: false }).compile(AUDIENCE_SCHEMA);
 
 /** Shape errors of an unsaved audience (the editor's live estimate). */
-function audienceShapeErrors(audience: unknown): { path: string; code: string; message: string }[] {
+export function audienceShapeErrors(audience: unknown): { path: string; code: string; message: string }[] {
   if (validateAudience(audience)) return [];
   return (validateAudience.errors ?? []).map((e) => ({
     path: `audience${e.instancePath.replace(/\//g, '.')}`,
     code: e.keyword,
     message: e.message ?? 'invalid',
   }));
+}
+
+/**
+ * D-497: a `free_addon` names a finish option that exists (a finish code or finish kind of the catalogue), else 422
+ * `benefit.addonCode` · `unknown_addon`.
+ */
+export async function assertKnownAddon(db: Tx, benefit: unknown): Promise<void> {
+  const b = (benefit ?? {}) as { type?: string; addonCode?: string };
+  if (b.type !== 'free_addon' || !b.addonCode) return;
+  const kinds = (FINISH_KINDS as readonly string[]).includes(b.addonCode)
+    ? [{ finishKind: b.addonCode as (typeof FINISH_KINDS)[number] }]
+    : [];
+  const found = await db.finish.count({ where: { OR: [{ code: b.addonCode }, ...kinds] } });
+  if (found === 0)
+    throw new DomainException('validation.failed', {
+      errors: [
+        { path: 'benefit.addonCode', code: 'unknown_addon', message: 'no finish option has this code' },
+      ],
+    });
 }

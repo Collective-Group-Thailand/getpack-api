@@ -252,7 +252,12 @@ export const CUSTOMER_POSTING_RULES: readonly PostingRuleSeed[] = [
       lines: [
         {
           forEach: 'discounts',
-          account: { switch: 'item.source', cases: { points_redemption: '4930' }, default: '4910' },
+          // D-498: a reward-catalogue coupon was paid for with points at redemption (P11) → 4930 as points.
+          account: {
+            switch: 'item.source',
+            cases: { points_redemption: '4930', points_reward: '4930' },
+            default: '4910',
+          },
           side: 'debit',
           amount: 'item.amount',
           dimensions: {
@@ -309,7 +314,7 @@ export const CUSTOMER_POSTING_RULES: readonly PostingRuleSeed[] = [
     'P11',
     'points.redeemed',
     'Points redeemed',
-    'Points redeemed at checkout use the liability; the reduction shows as points redemption (§5 P11)',
+    'Points redeemed at checkout or for a reward-catalogue coupon (context `catalogue`, D-498) use the liability; the reduction shows as points redemption (§5 P11)',
     ['D-133', 'D-131'],
     '2330',
     '4930',
@@ -327,6 +332,26 @@ export const CUSTOMER_POSTING_RULES: readonly PostingRuleSeed[] = [
     'bahtValue',
     { label: 'คืนคะแนนที่แลก', dims: { order: 'orderId' } },
   ),
+  {
+    key: 'P12C',
+    eventType: 'reward.coupon_expired',
+    name: 'Reward coupon expired unused',
+    description:
+      'A reward-catalogue coupon bought with points (P11 → 4930) that expires unused, or the share of a cancelled one ' +
+      'whose lots had expired, releases its baht value from 4930 to other income (D-498, accounting-design §5 note); ' +
+      'tier-perk coupons spent no points and post nothing',
+    decisions: ['D-498', 'D-132'],
+    conditions: gt0('bahtValue'),
+    template: {
+      description: 'คูปองแลกแต้มหมดอายุ {points} แต้ม',
+      source: { type: 'reward_redemption', id: 'redemptionId' },
+      dimensions: { customer: 'userId' },
+      lines: [
+        { account: '4930', side: 'debit', amount: 'bahtValue' },
+        { account: '4990', side: 'credit', amount: 'bahtValue' },
+      ],
+    },
+  },
   pointsRule(
     'P12',
     'points.expired',
@@ -503,5 +528,19 @@ export const CUSTOMER_POSTING_RULES: readonly PostingRuleSeed[] = [
         { account: '1210', side: 'credit', amount: 'amount' },
       ],
     },
+  },
+];
+
+/**
+ * D-498 (P3): rules whose template changed after they were first seeded. An existing database gets ONE new approved
+ * version from now with the current template when its version in force does not contain `marker` yet (the seed never
+ * edits history and never touches a rule whose newer version a person wrote).
+ */
+export const POSTING_RULE_AMENDMENTS: readonly { key: string; marker: string; reason: string }[] = [
+  {
+    key: 'P09',
+    marker: 'points_reward',
+    reason:
+      'Seed amendment from D-498: reward-catalogue coupon discounts (points_reward) post to 4930 like points',
   },
 ];

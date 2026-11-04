@@ -116,7 +116,42 @@ export class DealBundleDto {
   estimatedSaving!: string;
 }
 
+export class DealRewardDto {
+  @ApiProperty({ example: 'free_shipping' })
+  code!: string;
+
+  @ApiProperty({ type: 'integer', example: 60 })
+  costPoints!: number;
+
+  @ApiProperty({
+    enum: ['member', 'silver', 'gold', 'platinum'],
+    enumName: 'LoyaltyTier',
+    nullable: true,
+    example: null,
+  })
+  tierRequired!: string | null;
+
+  @ApiProperty({ type: Boolean, nullable: true, example: true, description: 'Null for visitors' })
+  canRedeem!: boolean | null;
+
+  @ApiProperty({
+    enum: ['insufficient_points', 'tier', 'frequency', 'open_limit', 'held'],
+    enumName: 'RewardBlockedReason',
+    nullable: true,
+    example: null,
+  })
+  blockedReason!: string | null;
+}
+
 export class DealDto {
+  @ApiProperty({
+    enum: ['promotion', 'reward'],
+    enumName: 'DealCardKind',
+    example: 'promotion',
+    description: '`reward` cards (tab `points`, D-498) are reward-catalogue items bought with points',
+  })
+  kind!: 'promotion' | 'reward';
+
   @ApiProperty({ format: 'uuid', example: DEAL_ID })
   id!: string;
 
@@ -214,6 +249,21 @@ export class DealDto {
     description: "A bundle deal's items (D-494); null otherwise",
   })
   bundle!: DealBundleDto | null;
+
+  @ApiProperty({ example: 'ลด 10% สูงสุด ฿1,500', description: 'The benefit in words (= `benefit.summary`)' })
+  benefitText!: string;
+
+  @ApiProperty({ type: DealRewardDto, nullable: true, description: 'Reward cards only (D-498)' })
+  reward!: DealRewardDto | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: null,
+    description:
+      'Reward cards link to `/account/points/redeem#<code>`; null for promotions (their page is `/deals/{slug}`)',
+  })
+  href!: string | null;
 }
 
 export class DealDetailDto extends DealDto {
@@ -231,7 +281,7 @@ export class DealCountsDto {
   @ApiProperty({ type: 'integer', example: 1 })
   ending_soon!: number;
 
-  @ApiProperty({ type: 'integer', example: 0, description: 'Points rewards arrive in P3' })
+  @ApiProperty({ type: 'integer', example: 8, description: 'Reward-catalogue items (P3, D-498)' })
   points!: number;
 }
 
@@ -307,7 +357,8 @@ export class NotYetCodeDto {
     description:
       '`min_quantity`, `min_order_value`, `product_type`, `first_order_only`, `segment`, `channel`, `zone`, ' +
       '`payment_method`, `not_combinable`, `used_up`, `too_many_codes`, `capped`, `cart_empty`, `cart_unavailable`, ' +
-      '`audience`, `product_type_count` (P2)',
+      '`audience`, `product_type_count` (P2), `no_sample_line`, `addon_not_selected`, `rush_unavailable`, ' +
+      '`no_design_service`, `points_cap` (P3, D-497)',
   })
   reason!: string;
 
@@ -352,6 +403,38 @@ export const DEAL_EXAMPLE: DealDto = {
   forYou: true,
   forYouReason: 'ordered_product_type',
   bundle: null,
+  kind: 'promotion',
+  benefitText: 'ลด 10% สูงสุด ฿1,500',
+  reward: null,
+  href: null,
+};
+
+export const REWARD_DEAL_EXAMPLE: DealDto = {
+  kind: 'reward',
+  id: '0192f3a0-7c1e-7d2a-9b1f-0000000e0001',
+  slug: 'reward-free_shipping',
+  featured: false,
+  headline: 'ส่งฟรี 1 คำสั่งซื้อ',
+  subline: 'ใช้กับคำสั่งซื้อขั้นต่ำ ฿2,000',
+  badge: null,
+  benefit: { kind: 'free_shipping', value: null, maxDiscount: null, summary: 'ส่งฟรี' },
+  conditions: [{ label: 'เงื่อนไข', value: 'ขั้นต่ำ ฿2,000' }],
+  productTypeCodes: [],
+  code: null,
+  startsAt: '2026-11-01T00:00:00+07:00',
+  endsAt: null,
+  endingSoon: false,
+  terms: null,
+  heroImageUrl: null,
+  myStatus: null,
+  notEligibleReason: null,
+  shareUrl: 'https://getpack.co/account/points/redeem#free_shipping',
+  forYou: false,
+  forYouReason: null,
+  bundle: null,
+  benefitText: 'ส่งฟรี',
+  reward: { code: 'free_shipping', costPoints: 60, tierRequired: null, canRedeem: true, blockedReason: null },
+  href: '/account/points/redeem#free_shipping',
 };
 
 export const DEAL_DETAIL_EXAMPLE: DealDetailDto = {

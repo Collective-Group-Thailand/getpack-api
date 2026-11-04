@@ -129,7 +129,7 @@ export class EarnSourceTotalDto {
 }
 
 export class EarnByTierDto {
-  @ApiProperty({ enum: ['member', 'silver', 'gold'], enumName: 'LoyaltyTier', example: 'gold' })
+  @ApiProperty({ enum: ['member', 'silver', 'gold', 'platinum'], enumName: 'LoyaltyTier', example: 'gold' })
   tier!: string;
 
   @ApiProperty({ type: 'integer', example: 12 })

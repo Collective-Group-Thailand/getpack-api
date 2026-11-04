@@ -6,7 +6,7 @@ import { ROLES } from '@modules/iam/roles.catalog';
 import { APPROVAL_POLICIES } from '../../prisma/seed/data/approval-policies';
 import { PRODUCT_TYPES } from '../../prisma/seed/data/catalog';
 import { SOD_RULES } from '../../prisma/seed/data/reference';
-import { SETTINGS } from '../../prisma/seed/data/settings';
+import { amendOrderMultipliersP3, amendTiersP3, SETTINGS } from '../../prisma/seed/data/settings';
 import { assertSettingValue } from '../../prisma/seed/reference-seed';
 
 /** Decision ids that exist in docs/decisions.md. */
@@ -274,6 +274,47 @@ describe('seed data (B1.2 step 3)', () => {
       expect(p1[k]).toBeDefined();
     expect(p1['reviewBaht']).toBe('15.00');
     expect(amend({ ...p1, reviewBaht: '10.00' })).toBeUndefined();
+  });
+
+  it('D-497…D-503: seeds the P3 settings (Platinum, perks, rewards, multipliers, free rush, capacity deal, uplift)', () => {
+    const byKey = (key: string) => SETTINGS.find((s) => s.key === key)!;
+    expect(byKey('loyalty.tiers').value).toContainEqual({
+      tier: 'platinum',
+      minSpend12m: '500000.00',
+      multiplier: '2',
+    });
+    expect(byKey('loyalty.rewards').value).toEqual({
+      couponValidityDays: 90,
+      cancelWindowDays: 7,
+      maxOpenPerItem: 2,
+      expiryReminderDaysBefore: 7,
+    });
+    expect(byKey('loyalty.order_multipliers').value).toMatchObject({
+      maxCombined: '3.00',
+      anniversary: { multiplier: '2.00' },
+      earlyPay: { multiplier: '1.20', minDaysBeforeDue: 1 },
+    });
+    expect(byKey('b2b.credit_tier_uplift')).toMatchObject({
+      ownerRole: 'finance_manager',
+      value: { enabled: false, capAmount: '1000000.00', factors: { gold: '1.50', platinum: '2.00' } },
+    });
+    expect(byKey('promotions.capacity_deal').value).toMatchObject({ minFreePct: 30, discountPct: 5 });
+    expect(byKey('promotions.free_rush').value).toEqual({ daysSaved: 2 });
+    // C11 amendments: once, and never over a person's change.
+    const gold3 = [
+      { tier: 'member', minSpend12m: '0.00', multiplier: '1' },
+      { tier: 'silver', minSpend12m: '50000.00', multiplier: '1.25' },
+      { tier: 'gold', minSpend12m: '200000.00', multiplier: '1.5' },
+    ];
+    const amended = amendTiersP3(gold3) as { tier: string }[];
+    expect(amended.map((t) => t.tier)).toEqual(['member', 'silver', 'gold', 'platinum']);
+    expect(amendTiersP3(amended)).toBeUndefined();
+    const p2 = { paymentMethod: { multiplier: '1.20', methods: ['scb_qr'] }, maxCombined: '3.00' };
+    const m = amendOrderMultipliersP3(p2) as Record<string, unknown>;
+    expect(m).toMatchObject({ ...p2, anniversary: { multiplier: '2.00' } });
+    expect(amendOrderMultipliersP3(m)).toBeUndefined();
+    expect(amendOrderMultipliersP3({ ...m, anniversary: { multiplier: '1.50' } })).toBeUndefined();
+    expect(() => assertSettingValue({ ...byKey('promotions.free_rush'), value: { daysSaved: 9 } })).toThrow();
   });
 
   it('D-490…D-495: seeds the P2 loyalty settings with owners, decisions and bounded shapes', () => {

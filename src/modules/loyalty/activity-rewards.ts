@@ -199,7 +199,7 @@ export function holdApplies(entryType: PointsEntryType): boolean {
 }
 
 /** Reasons of an `earn_bonus` (meta.reason): `first_order` and `winback` are capped (D-476), `promotion` is not (D-495). */
-export const BONUS_REASONS = ['first_order', 'winback', 'promotion'] as const;
+export const BONUS_REASONS = ['first_order', 'winback', 'promotion', 'early_pay'] as const;
 export type BonusReason = (typeof BONUS_REASONS)[number];
 export const CAPPED_BONUS_REASONS: readonly BonusReason[] = ['first_order', 'winback'];
 

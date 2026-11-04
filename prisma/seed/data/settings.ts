@@ -242,6 +242,81 @@ export function amendActivityRewardsP2(current: unknown): unknown {
 const INT = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum }) as const;
 const MULTIPLIER = { type: 'string', pattern: '^[1-5](\\.\\d{1,2})?$' } as const;
 
+// --- Loyalty P3 (plans/P3-PLAN.md §2; D-478, D-485, D-497…D-503) -----------------------------------------------
+
+const MONEY2 = { type: 'string', pattern: '^\\d{1,12}\\.\\d{2}$' } as const;
+
+/** D-134 tiers before P3 (member, silver, gold) — what an existing database holds unless a person changed it. */
+const LOYALTY_TIERS_P1 = [
+  { tier: 'member', minSpend12m: '0.00', multiplier: '1' },
+  { tier: 'silver', minSpend12m: '50000.00', multiplier: '1.25' },
+  { tier: 'gold', minSpend12m: '200000.00', multiplier: '1.5' },
+];
+/** D-478 / D-500: Platinum at THB 500,000 in 12 months, ×2. */
+export const LOYALTY_TIERS_P3 = [
+  ...LOYALTY_TIERS_P1,
+  { tier: 'platinum', minSpend12m: '500000.00', multiplier: '2' },
+];
+
+/** C11 amendment (D-478): adds Platinum once, only while the value in force has no Platinum tier. */
+export function amendTiersP3(current: unknown): unknown {
+  if (!Array.isArray(current)) return undefined;
+  const rows = current as { tier?: string }[];
+  if (rows.some((r) => r.tier === 'platinum')) return undefined;
+  return [...rows, LOYALTY_TIERS_P3[3]];
+}
+
+export const ORDER_MULTIPLIERS_P3_KEYS = {
+  anniversary: { multiplier: '2.00' },
+  earlyPay: { multiplier: '1.20', minDaysBeforeDue: 1 },
+  campaigns: { best: 'single' },
+} as const;
+
+/** C11 amendment (D-499): the anniversary, early-pay and campaign keys, each only while it is missing. */
+export function amendOrderMultipliersP3(current: unknown): unknown {
+  const value = current as Record<string, unknown> | null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const missing = (
+    Object.keys(ORDER_MULTIPLIERS_P3_KEYS) as (keyof typeof ORDER_MULTIPLIERS_P3_KEYS)[]
+  ).filter((k) => value[k] === undefined);
+  if (missing.length === 0) return undefined;
+  const next: Record<string, unknown> = { ...value };
+  for (const k of missing) next[k] = ORDER_MULTIPLIERS_P3_KEYS[k];
+  return next;
+}
+
+export const TIER_PERKS_P3 = {
+  silver: { quarterly: [{ item: 'free_shipping', qty: 1 }] },
+  gold: { freeShippingEveryOrder: true, prioritySupport: true, quarterly: [] },
+  platinum: {
+    freeShippingEveryOrder: true,
+    prioritySupport: true,
+    priorityProductionSlot: true,
+    quarterly: [{ item: 'free_rush', qty: 1 }],
+  },
+  grantOnUpgrade: true,
+};
+
+const TIER_PERK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    freeShippingEveryOrder: { type: 'boolean' },
+    prioritySupport: { type: 'boolean' },
+    priorityProductionSlot: { type: 'boolean' },
+    quarterly: {
+      type: 'array',
+      maxItems: 5,
+      items: {
+        type: 'object',
+        required: ['item', 'qty'],
+        additionalProperties: false,
+        properties: { item: { type: 'string', pattern: '^[a-z0-9_]{3,40}$' }, qty: INT(1, 5) },
+      },
+    },
+  },
+} as const;
+
 export const SETTINGS: readonly SettingSeed[] = [
   // --- Pricing & selling
   {
@@ -311,6 +386,66 @@ export const SETTINGS: readonly SettingSeed[] = [
       'D-452 coupon codes a cart may hold at once (D-053); the cart refuses one more with `promotions.code_invalid` ' +
       '(reason `too_many_codes`) and the storefront shows the limit from `CartDto.maxCodes` (owner C5 prompt: max 3)',
     decisions: ['D-452', 'D-053'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'promotions.free_rush',
+    valueType: 'json',
+    value: { daysSaved: 2 },
+    valueSchema: {
+      type: 'object',
+      required: ['daysSaved'],
+      additionalProperties: false,
+      properties: { daysSaved: INT(1, 5) },
+    },
+    description:
+      'D-497 free rush: working days a `free_rush` benefit without its own `daysSaved` takes off the standard promise; ' +
+      'applied only when the production calendar can take the order that much earlier (otherwise the code stays ' +
+      'unused). Owned by the Partner Manager (operations; no separate operations role exists)',
+    decisions: ['D-497'],
+    ownerRole: 'partner_manager',
+  },
+  {
+    key: 'promotions.capacity_deal',
+    valueType: 'json',
+    value: {
+      enabled: true,
+      minFreePct: 30,
+      discountPct: 5,
+      leadTimeDaysSaved: 3,
+      horizonWeeks: 1,
+      minWeeklyCapacityUnits: 1,
+      validityDays: 7,
+    },
+    valueSchema: {
+      type: 'object',
+      required: [
+        'enabled',
+        'minFreePct',
+        'discountPct',
+        'leadTimeDaysSaved',
+        'horizonWeeks',
+        'minWeeklyCapacityUnits',
+        'validityDays',
+      ],
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        minFreePct: INT(1, 100),
+        discountPct: INT(1, 50),
+        leadTimeDaysSaved: INT(0, 30),
+        horizonWeeks: INT(1, 4),
+        minWeeklyCapacityUnits: INT(1, 100000),
+        validityDays: INT(1, 14),
+      },
+    },
+    description:
+      'D-502 capacity-driven deals (worker `promotions.capacity_deals` 07:20): a product type whose free capacity next ' +
+      'week (D-101 weekly capacity − bookings, summed over every factory, never per factory) is at least `minFreePct` ' +
+      '% of at least `minWeeklyCapacityUnits` gets one hidden automatic promotion of `discountPct` % for that week, ' +
+      'published only after the Marketing approval `capacity_deal_publish`; the lead-time line names ' +
+      '`leadTimeDaysSaved` only when the calendar allows it. `enabled: false` turns the provider off',
+    decisions: ['D-502', 'D-101'],
     ownerRole: 'marketing',
   },
   {
@@ -540,13 +675,64 @@ export const SETTINGS: readonly SettingSeed[] = [
   {
     key: 'loyalty.tiers',
     valueType: 'json',
-    value: [
-      { tier: 'member', minSpend12m: '0.00', multiplier: '1' },
-      { tier: 'silver', minSpend12m: '50000.00', multiplier: '1.25' },
-      { tier: 'gold', minSpend12m: '200000.00', multiplier: '1.5' },
-    ],
-    description: 'D-134 tiers by 12-month spend with earn multipliers',
-    decisions: ['D-134'],
+    value: LOYALTY_TIERS_P3,
+    description:
+      'D-134 tiers by 12-month spend with earn multipliers; D-478 / D-500 (P3): Platinum from THB 500,000 ×2 ' +
+      '(member 0 ×1, silver 50,000 ×1.25, gold 200,000 ×1.5)',
+    decisions: ['D-134', 'D-478', 'D-500'],
+    ownerRole: 'marketing',
+    amendInForce: {
+      reason:
+        'Seed amendment from D-478 / D-500: the Platinum tier (plans/P3-PLAN.md §2, owner delegated 2026-11-04)',
+      amend: amendTiersP3,
+    },
+  },
+  {
+    key: 'loyalty.tier_perks',
+    valueType: 'json',
+    value: TIER_PERKS_P3,
+    valueSchema: {
+      type: 'object',
+      required: ['silver', 'gold', 'platinum', 'grantOnUpgrade'],
+      additionalProperties: false,
+      properties: {
+        member: TIER_PERK_SCHEMA,
+        silver: TIER_PERK_SCHEMA,
+        gold: TIER_PERK_SCHEMA,
+        platinum: TIER_PERK_SCHEMA,
+        grantOnUpgrade: { type: 'boolean' },
+      },
+    },
+    description:
+      'D-500 tier perks: `quarterly` coupons granted once per user × tier × quarter (`tier_perk_grants`) at the first ' +
+      'run of a quarter and on an upgrade when `grantOnUpgrade`; silver 1 free-shipping coupon a quarter; gold free ' +
+      'shipping on every order (system promotion `tier.free_shipping`) and priority support; platinum = gold + 1 ' +
+      'free-rush coupon a quarter + priority production slot (planner flag only). A downgrade never revokes a coupon',
+    decisions: ['D-500', 'D-478'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.rewards',
+    valueType: 'json',
+    value: { couponValidityDays: 90, cancelWindowDays: 7, maxOpenPerItem: 2, expiryReminderDaysBefore: 7 },
+    valueSchema: {
+      type: 'object',
+      required: ['couponValidityDays', 'cancelWindowDays', 'maxOpenPerItem', 'expiryReminderDaysBefore'],
+      additionalProperties: false,
+      properties: {
+        couponValidityDays: INT(7, 365),
+        cancelWindowDays: INT(0, 30),
+        maxOpenPerItem: INT(1, 10),
+        expiryReminderDaysBefore: INT(0, 60),
+      },
+    },
+    description:
+      'D-498 reward catalogue: a redeemed coupon is valid `couponValidityDays` unless the item says otherwise; an ' +
+      'unused catalogue coupon may be cancelled for its points within `cancelWindowDays`; at most `maxOpenPerItem` ' +
+      'unused coupons of one item; `reward.coupon_expiring` `expiryReminderDaysBefore` days before expiry. Never ' +
+      'cash-out or transfer',
+    decisions: ['D-498', 'D-479'],
+    ownerRole: 'marketing',
   },
   {
     key: 'loyalty.activity_rewards',
@@ -605,6 +791,7 @@ export const SETTINGS: readonly SettingSeed[] = [
     value: {
       paymentMethod: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
       maxCombined: '3.00',
+      ...ORDER_MULTIPLIERS_P3_KEYS,
     },
     valueSchema: {
       type: 'object',
@@ -636,15 +823,42 @@ export const SETTINGS: readonly SettingSeed[] = [
           },
         },
         maxCombined: MULTIPLIER,
+        anniversary: {
+          type: 'object',
+          required: ['multiplier'],
+          additionalProperties: false,
+          properties: { multiplier: MULTIPLIER },
+        },
+        earlyPay: {
+          type: 'object',
+          required: ['multiplier', 'minDaysBeforeDue'],
+          additionalProperties: false,
+          properties: { multiplier: MULTIPLIER, minDaysBeforeDue: INT(1, 60) },
+        },
+        campaigns: {
+          type: 'object',
+          required: ['best'],
+          additionalProperties: false,
+          properties: { best: { enum: ['single'] } },
+        },
       },
     },
     description:
       'D-490 / D-495 multipliers on order points (`earn_order` = ⌊⌊base ÷ THB 500⌋ × tier × payment × reorder ' +
       'campaign × best promotion multiplier⌋): paying every non-store-credit payment of the order group with one of ' +
       '`methods` (QR or bank transfer) gives `paymentMethod.multiplier`; the combined multiplier never exceeds ' +
-      '`maxCombined` (×3.00). Order-linked, so not under the D-476 activity cap. Finance is informed of changes',
-    decisions: ['D-490', 'D-495', 'D-130'],
+      '`maxCombined` (×3.00). Order-linked, so not under the D-476 activity cap. Finance is informed of changes. ' +
+      'D-499 (P3): `anniversary` ×2 in the Bangkok calendar month the account was created (from the first ' +
+      'anniversary), `earlyPay` ×1.2 when a credit-term group is settled in full by one receipt at least ' +
+      '`minDaysBeforeDue` days before it is due (applied when the pending entry is credited), and the best single ' +
+      'admin campaign (`campaigns.best`); all under `maxCombined`',
+    decisions: ['D-490', 'D-495', 'D-130', 'D-499'],
     ownerRole: 'marketing',
+    amendInForce: {
+      reason:
+        'Seed amendment from D-499: anniversary ×2, early pay ×1.2 and the best single campaign (plans/P3-PLAN.md §2, owner delegated 2026-11-04)',
+      amend: amendOrderMultipliersP3,
+    },
   },
   {
     key: 'loyalty.lifecycle_bonuses',
@@ -828,6 +1042,39 @@ export const SETTINGS: readonly SettingSeed[] = [
     value: { allowedDays: [15, 30, 45, 60], defaultDays: 30 },
     description: 'D-121 credit terms a company may be given',
     decisions: ['D-121'],
+  },
+  {
+    key: 'b2b.credit_tier_uplift',
+    valueType: 'json',
+    value: {
+      enabled: false,
+      factors: { gold: '1.50', platinum: '2.00' },
+      capAmount: '1000000.00',
+      spendBasis: 'company_12m',
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['enabled', 'factors', 'capAmount', 'spendBasis'],
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        factors: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { silver: MULTIPLIER, gold: MULTIPLIER, platinum: MULTIPLIER },
+        },
+        capAmount: MONEY2,
+        spendBasis: { enum: ['company_12m'] },
+      },
+    },
+    description:
+      "D-485 / D-501 credit-limit tier uplift (job `b2b.credit_tier_uplift` 03:10): a company's own 12-month " +
+      'completed spend gives its tier; the approved permanent `request` limit (the base) × the tier factor is applied ' +
+      'automatically up to `capAmount` (THB 1,000,000) with no approval (D-485 amends D-449 / D-451 for this case ' +
+      'only); above it Finance is notified and may request the full amount through `credit_limit`. Disabled by ' +
+      'default — the UAT seed enables it on UAT only',
+    decisions: ['D-485', 'D-501', 'D-449', 'D-451'],
+    ownerRole: 'finance_manager',
   },
   {
     key: 'b2b.credit_custom_terms',

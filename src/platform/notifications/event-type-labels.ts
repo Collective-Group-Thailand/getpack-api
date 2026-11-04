@@ -22,6 +22,10 @@ const DOMAINS: Record<string, { th: string; en: string }> = {
   loyalty: { th: 'แต้มสะสม', en: 'Points' },
   survey: { th: 'แบบสอบถาม', en: 'Survey' },
   showcase_consent: { th: 'แสดงผลงาน', en: 'Showcase' },
+  // P3 (D-498, D-501, D-502).
+  reward: { th: 'แลกแต้ม', en: 'Rewards' },
+  credit_limit: { th: 'วงเงินเครดิต', en: 'Credit limit' },
+  capacity_deal: { th: 'ดีลคิวว่าง', en: 'Capacity deal' },
   production: { th: 'การผลิต', en: 'Production' },
   production_job: { th: 'งานผลิต', en: 'Production job' },
   shipment: { th: 'การจัดส่ง', en: 'Delivery' },

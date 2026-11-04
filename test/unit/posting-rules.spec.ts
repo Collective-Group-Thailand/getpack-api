@@ -266,6 +266,19 @@ const FIXTURES: Record<string, Fixture> = {
       ['4990', 'cr', '10.00'],
     ],
   },
+  P12C: {
+    payload: {
+      userId: IDS.customer,
+      redemptionId: IDS.doc,
+      points: 60,
+      bahtValue: '150.00',
+      source: 'catalogue',
+    },
+    lines: [
+      ['4930', 'dr', '150.00'],
+      ['4990', 'cr', '150.00'],
+    ],
+  },
   P13: { payload: { poKind: 'production', poNumber: 'PO2026-0001' }, lines: [] },
   P14: {
     payload: payout('advance', {
@@ -786,6 +799,51 @@ describe('default posting rules (B5.1, accounting-design §5)', () => {
     }
     // A pending bonus writes `points.earned` only: no rule posts it, so a cancelled one never touched the ledger.
     expect(RULES.filter((r) => r.eventType === 'points.earned')).toEqual([]);
+  });
+
+  it('posts the reward catalogue: P11 at redemption, P09 at use, P11R on cancel, P12C on expiry (D-498)', () => {
+    const redemption = '0192f3a0-0000-7000-8000-0000000000aa';
+    const redeemed = {
+      userId: IDS.customer,
+      entryId: IDS.doc,
+      points: 60,
+      amount: '150.00',
+      bahtValue: '150.00',
+      context: 'catalogue',
+      rewardRedemptionId: redemption,
+    };
+    expect(rendered('P11', redeemed)).toEqual([
+      ['2330', 'dr', '150.00'],
+      ['4930', 'cr', '150.00'],
+    ]);
+    // No order group at redemption: the catalogue journal carries the customer only.
+    const p11 = renderJournal(rule('P11').template, redeemed);
+    expect(p11.lines.every((l) => l.dimensions['orderGroup'] === undefined)).toBe(true);
+    expect(p11.lines[0]!.dimensions['customer']).toBe(IDS.customer);
+    expect(rendered('P11R', { ...redeemed, context: 'catalogue' })).toEqual([
+      ['4930', 'dr', '150.00'],
+      ['2330', 'cr', '150.00'],
+    ]);
+    // The coupon used on an order: P09 moves its discount to 4930, which P11 credited (4930 rolls forward to 0).
+    const used = doc({
+      docType: 'tr',
+      docKind: 'final',
+      discountTotal: '150.00',
+      discounts: [{ source: 'points_reward', category: 'made_to_order', amount: '150.00' }],
+    });
+    const p09 = rendered('P09', used);
+    expect(p09).toEqual([
+      ['4930', 'dr', '150.00'],
+      ['4110', 'cr', '150.00'],
+    ]);
+    const net4930 = [...rendered('P11', redeemed), ...p09]
+      .filter((l) => l[0] === '4930')
+      .reduce((a, l) => (l[1] === 'cr' ? a.add(l[2]) : a.sub(l[2])), new MoneyDecimal(0));
+    expect(net4930.toFixed(2)).toBe('0.00');
+    // A tier-perk coupon spent no points: nothing to release.
+    expect(ruleApplies(rule('P12C').conditions, { ...FIXTURES['P12C']!.payload, bahtValue: '0.00' })).toBe(
+      false,
+    );
   });
 
   it('never posts pending points or memo commitments', () => {

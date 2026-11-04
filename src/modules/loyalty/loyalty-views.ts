@@ -12,12 +12,52 @@ import {
   type ReviewDto,
 } from './loyalty.dto';
 import { type LedgerRow, type LoyaltyService } from './loyalty.service';
+import { type StoreCampaign } from './loyalty-campaigns.service';
 import { type ReviewRow } from './reviews.service';
 import { type ShowcaseConsentRow, type ShowcaseConsentView } from './showcase-consent.service';
 
-export function summaryDto(s: Awaited<ReturnType<LoyaltyService['summary']>>): LoyaltySummaryDto {
+export interface SummaryExtras {
+  perks: {
+    code: string;
+    status: string;
+    period: string | null;
+    redemptionId: string | null;
+    couponExpiresAt: Date | null;
+  }[];
+  nextTierPerks: string[];
+  activeMultipliers: {
+    source: string;
+    multiplier: string;
+    name?: string | null;
+    endsOn?: string;
+    endsAt?: Date;
+  }[];
+  maxCombinedMultiplier: string;
+  anniversaryMonth: number;
+  rewardCoupons: number;
+}
+
+export function summaryDto(
+  s: Awaited<ReturnType<LoyaltyService['summary']>>,
+  x: SummaryExtras,
+): LoyaltySummaryDto {
   return {
     ...s,
+    perks: x.perks.map((p) => ({
+      ...p,
+      couponExpiresAt: p.couponExpiresAt ? toBangkokIso(p.couponExpiresAt) : null,
+    })),
+    nextTierPerks: x.nextTierPerks,
+    activeMultipliers: x.activeMultipliers.map((m) => ({
+      source: m.source,
+      multiplier: m.multiplier,
+      ...(m.name !== undefined && { name: m.name }),
+      ...(m.endsOn && { endsOn: m.endsOn }),
+      ...(m.endsAt && { endsAt: toBangkokIso(m.endsAt) }),
+    })),
+    maxCombinedMultiplier: x.maxCombinedMultiplier,
+    anniversaryMonth: x.anniversaryMonth,
+    rewardCoupons: x.rewardCoupons,
     expiringSoon: s.expiringSoon.map((e) => ({ points: e.points, expiresAt: toBangkokIso(e.expiresAt) })),
     bonusLots: s.bonusLots.map((l) => ({ ...l, expiresAt: toBangkokIso(l.expiresAt) })),
     currency: 'THB',
@@ -40,10 +80,19 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
     bonusReason: e.entryType === 'earn_bonus' ? (metaOf(e.meta).reason ?? null) : null,
     multipliers:
       e.entryType === 'earn_order'
-        ? ((metaOf(e.meta).multipliers as PointsEntryDto['multipliers'] | undefined) ?? null)
-        : null,
+        ? withP3Factors(metaOf(e.meta).multipliers)
+        : e.entryType === 'earn_bonus' && metaOf(e.meta).reason === 'early_pay'
+          ? withP3Factors(metaOf(e.meta).multipliers)
+          : null,
+    reward: rewardOf(e.rewardRedemption ?? e.rewardReversal ?? null),
     createdAt: toBangkokIso(e.createdAt),
   };
+}
+
+function rewardOf(r: { publicId: string; item: { code: string; name: unknown } } | null) {
+  if (!r) return null;
+  const name = (r.item.name ?? {}) as { th?: string };
+  return { redemptionId: r.publicId, code: r.item.code, name: name.th ?? r.item.code };
 }
 
 function metaOf(meta: unknown): { reason?: string; multipliers?: unknown } {
@@ -181,6 +230,26 @@ export function campaignDto(c: CampaignRow, lang: 'th' | 'en'): LoyaltyCampaignD
     productTypeName: type ? (lang === 'en' ? type.nameEn : type.nameTh) : null,
     reorderOfOrderId: c.reorderReminder?.lastOrder.publicId ?? null,
     reorderOfOrderCode: c.reorderReminder?.lastOrder.orderCode ?? null,
+    name: c.name,
+    productTypeCodes: c.productTypeCodes.length ? c.productTypeCodes : null,
+  };
+}
+
+/** A store campaign (D-499): admin rules and the virtual anniversary month carry no reorder fields. */
+export function storeCampaignDto(c: StoreCampaign, lang: 'th' | 'en'): LoyaltyCampaignDto {
+  if (c.row) return campaignDto(c.row, lang);
+  return {
+    id: c.id,
+    kind: c.kind,
+    multiplier: c.multiplier,
+    startsAt: toBangkokIso(c.startsAt),
+    endsAt: toBangkokIso(c.endsAt),
+    productTypeCode: null,
+    productTypeName: null,
+    reorderOfOrderId: null,
+    reorderOfOrderCode: null,
+    name: c.name,
+    productTypeCodes: c.productTypeCodes,
   };
 }
 
@@ -196,5 +265,20 @@ export function adminCampaignDto(c: CampaignRow): AdminLoyaltyCampaignDto {
     endsAt: toBangkokIso(c.endsAt),
     convertedOrderCode: c.reorderReminder?.convertedOrder?.orderCode ?? null,
     reason: c.reason,
+    name: c.name,
+    productTypeCodes: c.productTypeCodes.length ? c.productTypeCodes : null,
+    audience: (c.audience as Record<string, unknown> | null) ?? null,
+    createdBy: c.createdBy ? { id: c.createdBy.publicId, displayName: c.createdBy.displayName } : null,
   };
+}
+
+/** Entries written before P3 carry no campaign / anniversary / early-pay factor: they were 1. */
+function withP3Factors(m: unknown): PointsEntryDto['multipliers'] {
+  if (!m || typeof m !== 'object') return null;
+  return {
+    campaign: '1.00',
+    anniversary: '1.00',
+    earlyPay: '1.00',
+    ...m,
+  } as PointsEntryDto['multipliers'];
 }
