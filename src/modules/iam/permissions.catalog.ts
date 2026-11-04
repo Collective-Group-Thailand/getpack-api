@@ -555,8 +555,8 @@ export const PERMISSIONS = [
   {
     key: 'loyalty.read',
     audience: 'staff',
-    description: 'Read customers’ points, tiers and points history',
-    decisionRefs: ['D-130', 'D-134'],
+    description: 'Read customers’ points, tiers and points history, and the loyalty analytics (read-only)',
+    decisionRefs: ['D-130', 'D-134', 'D-496'],
   },
   {
     key: 'loyalty.adjust',

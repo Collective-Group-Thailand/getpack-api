@@ -94,6 +94,14 @@ describe('IAM catalogues (D-140, D-141)', () => {
     }
   });
 
+  it('lets Finance read the loyalty analytics without any loyalty write (D-496)', () => {
+    for (const key of ['finance', 'finance_manager']) {
+      const loyalty = byKey.get(key)!.permissions.filter((p) => p.startsWith('loyalty.'));
+      expect([key, loyalty]).toEqual([key, ['loyalty.read']]);
+    }
+    expect(permission.get('loyalty.read')).toMatchObject({ decisionRefs: expect.arrayContaining(['D-496']) });
+  });
+
   it('keeps the Auditor read-only', () => {
     // The only writes are the auditor's own working records (B5.6, §8): the close sign-off and samples.
     const writes = byKey.get('auditor')!.permissions.filter((p) => !/\.(read|export)$/.test(p));
