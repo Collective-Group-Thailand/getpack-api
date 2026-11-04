@@ -1,5 +1,28 @@
 # API changes — P2 Engagement, lifecycle, segments, analytics (contract both sides build against)
 
+> **2026-11-04 — API build notes (deviations the codebase required; full list in `API-P2-NOTES.md`):**
+> 1. **Synchronous rewards:** `earn_data_refresh` and `earn_survey` are written in the confirm / submit transaction
+>    (the reply's `rewardPoints` is what was written), not by consumers of `customer.data_refreshed` /
+>    `survey.completed`; the events are still emitted.
+> 2. **Checkout preview:** no payment method is declared before payment, so `points.toEarn` carries
+>    `multipliers.paymentMethod = "1.00"` and the QR / transfer bonus is offered as `paymentBonus` +
+>    `toEarnWithPaymentBonus`.
+> 3. **Bundle required at publish:** a bundle promotion without `display.bundle` is saved and refused by the publish
+>    guard (`bundle_items`), not by a 422 on save. `admin.promotions.create` does not take `display` (as in P1.5).
+> 4. **addBundle** saves the quotations first, then adds every cart item in one transaction (all or none).
+> 5. **Survey instances** carry an `order_id` (post-delivery). Quarterly surveys open on any daily run of the quarter,
+>    subject to `minDaysBetweenSurveys`.
+> 6. **Showcase:** a new grant after an approved consent withdraws the approved one and opens a new review (the reward
+>    is never paid twice — one-off index).
+> 7. **Win-back cycle** = the public id of the customer's last order; one lot per cycle and per 180 days.
+> 8. **Promotion bonus points:** one pending `earn_bonus` (`promotion`) per order × promotion, reversed with the order
+>    if refunded or cancelled before credit.
+> 9. **Audience estimate** is rounded to tens; company audience facts use the ordering customer only.
+> 10. **Schema names in the contract:** checkout `multipliers` reuses `EntryMultipliersDto`, the data-refresh
+>     `company` reuses `B2bCompanyDto` and the survey template status reuses the `TemplateVersionStatus` enum (spectral
+>     `getpack-no-duplicate-schemas`). Shapes are unchanged.
+> 11. **Owner of `loyalty.analytics`:** `finance_manager` (the `finance` role cannot change settings, D-063).
+
 Source: PLAN §2.2, §2.3 (Phase 2), §3.5.5, §6, §7 Phase 2, §9.3; decisions D-480, D-482, D-487 and **D-488…D-495**.
 Conventions are unchanged:
 - money is a decimal string, points are integers;
