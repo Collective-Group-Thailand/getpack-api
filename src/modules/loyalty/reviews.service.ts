@@ -78,7 +78,8 @@ export class ReviewsService {
         links: { reviewId: review.id, orderId: order.id },
       });
       await this.record(tx, review, order.publicId, 'review.submitted', { rating: review.rating }, actor);
-      if (input.photoFileIds?.length) await this.attach(tx, actor, review, order.publicId, input.photoFileIds);
+      if (input.photoFileIds?.length)
+        await this.attach(tx, actor, review, order.publicId, input.photoFileIds);
       return this.get(review.publicId, tx);
     });
   }
@@ -156,7 +157,9 @@ export class ReviewsService {
     if (errors.length) throw new DomainException('validation.failed', { errors });
     let sort = existing.length;
     for (const id of fresh)
-      await tx.orderReviewPhoto.create({ data: { reviewId: review.id, fileId: byId.get(id)!.id, sort: sort++ } });
+      await tx.orderReviewPhoto.create({
+        data: { reviewId: review.id, fileId: byId.get(id)!.id, sort: sort++ },
+      });
     await this.record(
       tx,
       review,

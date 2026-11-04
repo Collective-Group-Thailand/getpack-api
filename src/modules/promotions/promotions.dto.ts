@@ -239,11 +239,16 @@ export class PromotionAudienceDto {
   @ApiPropertyOptional({
     type: 'integer',
     example: 90,
-    description: 'Whole Bangkok days since the last paid order (no order never matches); never named in deal copy',
+    description:
+      'Whole Bangkok days since the last paid order (no order never matches); never named in deal copy',
   })
   inactiveDaysGte?: number;
 
-  @ApiPropertyOptional({ type: [String], example: ['corrugated_rsc'], description: 'Product types of paid orders' })
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['corrugated_rsc'],
+    description: 'Product types of paid orders',
+  })
   orderedProductTypeCodes?: string[];
 }
 
@@ -302,7 +307,6 @@ export class PromotionConditionsDto {
   })
   cartProductTypeCountGte?: number;
 }
-
 
 export class BenefitTierDto {
   @ApiProperty({ example: '1000', description: 'Pieces or THB (basis)' })
@@ -407,7 +411,8 @@ export class CreatePromotionDto {
     enum: [1, 2],
     enumName: 'PromotionConditionsSchemaVersion',
     example: 2,
-    description: 'Conditions schema (D-494); inferred when absent (2 when `audience` or `cartProductTypeCountGte` is used)',
+    description:
+      'Conditions schema (D-494); inferred when absent (2 when `audience` or `cartProductTypeCountGte` is used)',
   })
   @IsOptional()
   @IsIn([1, 2])
@@ -511,7 +516,6 @@ export class PromotionDisplayDto {
   @ApiProperty({ type: () => BundlePresetDto, nullable: true, description: 'v2 (D-494): bundle presets' })
   bundle!: BundlePresetDto | null;
 }
-
 
 export class PromotionHeroImageDto {
   @ApiProperty({
@@ -1095,13 +1099,18 @@ export class PromotionRefAgentDto {
   @ApiProperty({ type: 'integer', example: 30 })
   visits!: number;
 
-  @ApiProperty({ type: 'integer', example: 3, description: 'P2: visitors whose account was created after the visit' })
+  @ApiProperty({
+    type: 'integer',
+    example: 3,
+    description: 'P2: visitors whose account was created after the visit',
+  })
   signups!: number;
 
   @ApiProperty({
     type: 'integer',
     example: 2,
-    description: 'P2: customers with a paid order group after the visit, within `agents.rules.linkCookieDays`',
+    description:
+      'P2: customers with a paid order group after the visit, within `agents.rules.linkCookieDays`',
   })
   customers!: number;
 

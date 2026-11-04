@@ -1,5 +1,9 @@
 import { toBangkokIso } from '@common/time/bangkok';
 
+import { type AdminLoyaltyCampaignDto, type LoyaltyCampaignDto } from './campaigns.dto';
+import { type DataRefreshView } from './data-refresh.service';
+import { type AdminShowcaseConsentDto, type DataRefreshDto, type ShowcaseConsentDto } from './engagement.dto';
+import { type CampaignRow } from './lifecycle.service';
 import {
   type AdminReviewDto,
   type LoyaltySummaryDto,
@@ -7,11 +11,7 @@ import {
   type PublicReviewDto,
   type ReviewDto,
 } from './loyalty.dto';
-import { type AdminLoyaltyCampaignDto, type LoyaltyCampaignDto } from './campaigns.dto';
-import { type DataRefreshView } from './data-refresh.service';
-import { type AdminShowcaseConsentDto, type DataRefreshDto, type ShowcaseConsentDto } from './engagement.dto';
 import { type LedgerRow, type LoyaltyService } from './loyalty.service';
-import { type CampaignRow } from './lifecycle.service';
 import { type ReviewRow } from './reviews.service';
 import { type ShowcaseConsentRow, type ShowcaseConsentView } from './showcase-consent.service';
 
@@ -47,7 +47,7 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
 }
 
 function metaOf(meta: unknown): { reason?: string; multipliers?: unknown } {
-  return meta && typeof meta === 'object' ? (meta as { reason?: string; multipliers?: unknown }) : {};
+  return meta && typeof meta === 'object' ? meta : {};
 }
 
 const photoUrl = (id: string) => `/v1/store/catalog/images/${id}`;

@@ -21,7 +21,10 @@ describe('loyalty analytics (e2e)', () => {
     expect(r.body).toMatchObject({
       from: '2026-01',
       to: '2026-11',
-      liability: expect.objectContaining({ rateConfirmation: expect.any(String), ledgerBalance2330: expect.any(String) }),
+      liability: expect.objectContaining({
+        rateConfirmation: expect.any(String),
+        ledgerBalance2330: expect.any(String),
+      }),
       movement: expect.any(Array),
       breakage: expect.any(Object),
     });
@@ -32,7 +35,9 @@ describe('loyalty analytics (e2e)', () => {
 
   it('adds the points-liability memo to the P&L without touching its totals', async () => {
     const finance = await staffToken(ctx, 'finance');
-    const r = await as(ctx, finance).get('/v1/admin/financial-reports/profit-and-loss?from=2026-11&to=2026-11').expect(200);
+    const r = await as(ctx, finance)
+      .get('/v1/admin/financial-reports/profit-and-loss?from=2026-11&to=2026-11')
+      .expect(200);
     expect(r.body.pointsLiability).toMatchObject({
       outstandingPoints: expect.any(Number),
       expectedRedemptionRatePct: expect.any(String),

@@ -523,7 +523,7 @@ export class ActivityRewardsService {
           (await tx.pointsEntry.findFirst({
             where: {
               entryType,
-              meta: { path: ['surveyInstanceId'], equals: String(opts.meta?.['surveyInstanceId'] ?? '') },
+              meta: { path: ['surveyInstanceId'], equals: metaText(opts.meta, 'surveyInstanceId') },
             },
             select: { id: true },
           })) !== null
@@ -545,7 +545,7 @@ export class ActivityRewardsService {
       }
       case 'earn_bonus': {
         // One first-order bonus per account; one win-back per cycle (the worker also keeps 180 days between them).
-        const reason = String(opts.meta?.['reason'] ?? '');
+        const reason = metaText(opts.meta, 'reason');
         const rows = await tx.pointsEntry.findMany({
           where: { userId, entryType, meta: { path: ['reason'], equals: reason } },
           select: { meta: true },
@@ -645,3 +645,9 @@ function rulesKey(entryType: PointsEntryType) {
 
 /** Engagement entry types (P2) that the checklist does not list but that are still activity rewards. */
 export const ENGAGEMENT_ENTRY_TYPES: PointsEntryType[] = ENGAGEMENT_RULES.map((r) => r.entryType);
+
+/** A string meta value of an earning (ids and reasons are strings); '' when absent or not a string. */
+function metaText(meta: Record<string, unknown> | undefined, key: string): string {
+  const v = meta?.[key];
+  return typeof v === 'string' ? v : '';
+}

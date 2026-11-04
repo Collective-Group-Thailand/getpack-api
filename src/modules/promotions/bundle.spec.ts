@@ -1,8 +1,8 @@
 import { DomainException } from '@common/errors/domain.exception';
 
 import { estimatedSaving } from './bundle-pricing.service';
-import { failedCondition, type PromotionContext } from './promotion-engine';
 import { displayErrors, publishErrors, readDisplay } from './promotion-display';
+import { failedCondition, type PromotionContext } from './promotion-engine';
 import { assertPromotionShape, conditionsVersionOf, crossErrors } from './promotion-schemas';
 
 const BUNDLE_ITEMS = [
@@ -32,7 +32,11 @@ describe('conditions v2 schema (D-494)', () => {
     // v1 refuses v2 keys when asked for v1 explicitly.
     expect(
       errorsOf(() =>
-        assertPromotionShape({ audience: { tiers: ['gold'] } }, { type: 'percent', pct: '5' }, { version: 1 }),
+        assertPromotionShape(
+          { audience: { tiers: ['gold'] } },
+          { type: 'percent', pct: '5' },
+          { version: 1 },
+        ),
       ),
     ).toContain('conditions:additionalProperties');
   });
@@ -52,9 +56,9 @@ describe('conditions v2 schema (D-494)', () => {
   });
 
   it('keeps segments and audience exclusive', () => {
-    expect(crossErrors({ conditions: { segments: ['new'], audience: { newCustomer: true } }, stackGroup: null })).toEqual([
-      expect.objectContaining({ path: 'conditions.segments', code: 'exclusive' }),
-    ]);
+    expect(
+      crossErrors({ conditions: { segments: ['new'], audience: { newCustomer: true } }, stackGroup: null }),
+    ).toEqual([expect.objectContaining({ path: 'conditions.segments', code: 'exclusive' })]);
   });
 
   it("locks a bundle to stack group 'bundle' and the stack group to bundles (bundle_pair)", () => {
@@ -97,7 +101,9 @@ describe('bundle display and publish guard', () => {
       expect.objectContaining({ code: 'bundle_items' }),
     ]);
     expect(
-      displayErrors({ bundle: { items: [...BUNDLE_ITEMS, { productTypeCode: 'X', configuration: 1, quantity: 0 }] } })
+      displayErrors({
+        bundle: { items: [...BUNDLE_ITEMS, { productTypeCode: 'X', configuration: 1, quantity: 0 }] },
+      })
         .map((e) => e.code)
         .sort(),
     ).toEqual(['pattern', 'range', 'type']);
@@ -165,6 +171,8 @@ describe('bundle display and publish guard', () => {
     ];
     const promotion = { publicId: 'p', stacking: 'stackable', priority: 1 };
     expect(estimatedSaving({ ...promotion, benefit: { type: 'percent', pct: '8' } }, items)).toBe('642.69');
-    expect(estimatedSaving({ ...promotion, benefit: { type: 'fixed', amount: '300.00' } }, items)).toBe('300.00');
+    expect(estimatedSaving({ ...promotion, benefit: { type: 'fixed', amount: '300.00' } }, items)).toBe(
+      '300.00',
+    );
   });
 });

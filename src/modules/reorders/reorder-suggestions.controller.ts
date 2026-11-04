@@ -46,7 +46,7 @@ export class StoreReorderSuggestionsController {
     summary: 'List my reorder suggestions',
     description:
       `My SKUs and those of companies where I may place orders, soonest first; dismissed ones left out. ${HOW} ` +
-      'P2 (D-492): `predictedStockOutOn` and, while the reorder reminder\'s campaign runs, `bonus` (×1.5 points on a ' +
+      "P2 (D-492): `predictedStockOutOn` and, while the reorder reminder's campaign runs, `bonus` (×1.5 points on a " +
       'reorder of the SKU before `endsAt`).',
     implements: [...DECISIONS, 'D-492'],
   })

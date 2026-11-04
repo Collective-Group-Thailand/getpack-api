@@ -65,12 +65,19 @@ describe('reorder reminder (e2e)', () => {
     const sent = await ctx.prisma.reorderReminder.findMany({ where: { customerUserId: user.id } });
     expect(sent).toEqual([expect.objectContaining({ status: 'sent' })]);
     await reminders.run(now);
-    expect(await ctx.prisma.reorderReminder.count({ where: { customerUserId: user.id, status: 'sent' } })).toBe(1);
+    expect(
+      await ctx.prisma.reorderReminder.count({ where: { customerUserId: user.id, status: 'sent' } }),
+    ).toBe(1);
 
     const campaigns = await as(ctx, token).get('/v1/store/loyalty/campaigns').expect(200);
-    expect(campaigns.body.items).toEqual([expect.objectContaining({ kind: 'reorder_bonus', multiplier: '1.50' })]);
+    expect(campaigns.body.items).toEqual([
+      expect.objectContaining({ kind: 'reorder_bonus', multiplier: '1.50' }),
+    ]);
     const suggestions = await as(ctx, token).get('/v1/store/reorder-suggestions').expect(200);
-    expect(suggestions.body.data[0]).toMatchObject({ predictedStockOutOn: expect.any(String), bonus: expect.anything() });
+    expect(suggestions.body.data[0]).toMatchObject({
+      predictedStockOutOn: expect.any(String),
+      bonus: expect.anything(),
+    });
 
     const marketing = await staffToken(ctx, 'marketing');
     const listed = await as(ctx, marketing).get('/v1/admin/loyalty/campaigns?kind=reorder_bonus').expect(200);

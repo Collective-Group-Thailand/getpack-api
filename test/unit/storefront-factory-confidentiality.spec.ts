@@ -9,11 +9,7 @@ import {
   PutPackagingProfileDto,
   TASKS_EXAMPLE,
 } from '@modules/loyalty/activity-rewards.dto';
-import {
-  CAMPAIGN_EXAMPLE,
-  LoyaltyCampaignDto,
-  LoyaltyCampaignListDto,
-} from '@modules/loyalty/campaigns.dto';
+import { CAMPAIGN_EXAMPLE, LoyaltyCampaignDto, LoyaltyCampaignListDto } from '@modules/loyalty/campaigns.dto';
 import {
   DATA_REFRESH_EXAMPLE,
   DataRefreshAddressDto,
@@ -508,7 +504,9 @@ describe('P2 loyalty store responses carry no factory data (D-435, D-481, D-494,
       ),
       ...dealConditions({ audience: { businessTypes: ['food'] } }, 'stackable', 'en', new Map()),
     ].flatMap((c) => [c.label, c.value]);
-    expect(words.filter((w) => /ไม่ได้สั่ง|ห่างหาย|inactive|ประเภทธุรกิจ|business|food|อาหาร/i.test(w))).toEqual([]);
+    expect(
+      words.filter((w) => /ไม่ได้สั่ง|ห่างหาย|inactive|ประเภทธุรกิจ|business|food|อาหาร/i.test(w)),
+    ).toEqual([]);
     expect([notYetText('audience', 'th'), notYetText('audience', 'en')].join(' ')).not.toMatch(
       /inactive|business|ไม่ได้สั่ง|ประเภทธุรกิจ/i,
     );

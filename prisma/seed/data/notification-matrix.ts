@@ -501,8 +501,8 @@ const ROWS: Row[] = [
     ['in_app', 'line'],
     { th: 'คำขอแสดงผลงานลูกค้ารอตรวจ', en: 'A showcase consent to review' },
     {
-      th: 'ลูกค้าให้ความยินยอมแสดงผลงาน รอตรวจในคิวอนุมัติ (showcase_consent_review)',
-      en: 'A customer consented to show their work; it waits in the approvals queue (showcase_consent_review)',
+      th: 'ลูกค้าให้ความยินยอมแสดงผลงาน รอตรวจในคิวอนุมัติของ Marketing',
+      en: "A customer consented to show their work; it waits in Marketing's approvals queue",
     },
     'Marketing: a showcase consent waits for review (D-490)',
   ),

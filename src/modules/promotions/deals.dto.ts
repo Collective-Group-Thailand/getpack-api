@@ -1,6 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Matches, MaxLength, ValidateNested } from 'class-validator';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
 import { FOR_YOU_REASONS } from './audience';
 import { BENEFIT_KINDS, DEAL_TABS, MY_STATUSES, NOT_ELIGIBLE_REASONS } from './deals';
@@ -100,7 +109,10 @@ export class DealBundleDto {
   @ApiProperty({ type: [DealBundleItemDto] })
   items!: DealBundleItemDto[];
 
-  @ApiProperty({ example: '640.00', description: 'VAT-exclusive, before the margin guard (the engine decides at checkout)' })
+  @ApiProperty({
+    example: '640.00',
+    description: 'VAT-exclusive, before the margin guard (the engine decides at checkout)',
+  })
   estimatedSaving!: string;
 }
 
@@ -191,11 +203,16 @@ export class DealDto {
     enumName: 'DealForYouReason',
     nullable: true,
     example: 'ordered_product_type',
-    description: 'The reason the card may show; null when it is not disclosed (never inactivity or business type)',
+    description:
+      'The reason the card may show; null when it is not disclosed (never inactivity or business type)',
   })
   forYouReason!: (typeof FOR_YOU_REASONS)[number] | null;
 
-  @ApiProperty({ type: DealBundleDto, nullable: true, description: 'A bundle deal\'s items (D-494); null otherwise' })
+  @ApiProperty({
+    type: DealBundleDto,
+    nullable: true,
+    description: "A bundle deal's items (D-494); null otherwise",
+  })
   bundle!: DealBundleDto | null;
 }
 

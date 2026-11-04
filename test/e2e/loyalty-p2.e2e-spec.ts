@@ -17,7 +17,16 @@ import {
   setSetting,
   staffToken,
 } from '../support/commerce-e2e';
-import { cartWith, checkout, complete, DAY, deliver, payAll, scrubbedImage, userOf } from '../support/loyalty-e2e';
+import {
+  cartWith,
+  checkout,
+  complete,
+  DAY,
+  deliver,
+  payAll,
+  scrubbedImage,
+  userOf,
+} from '../support/loyalty-e2e';
 
 /**
  * P2 engagement and lifecycle earn (API-CHANGES-P2.md "Earn rules", PLAN §8 P2): review THB 25 + photo THB 25, first
@@ -69,7 +78,9 @@ describe('loyalty P2 earn (e2e)', () => {
     await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review`, { rating: 5, photoFileIds: [raw] })
       .expect(422)
-      .expect((r) => expect(r.body.errors[0]).toMatchObject({ path: 'photoFileIds[0]', code: 'file_not_ready' }));
+      .expect((r) =>
+        expect(r.body.errors[0]).toMatchObject({ path: 'photoFileIds[0]', code: 'file_not_ready' }),
+      );
     const review = await as(ctx, token)
       .post(`/v1/store/orders/${orderId}/review`, { rating: 5, comment: 'ดีมาก', photoFileIds: [photo] })
       .expect(201);
@@ -83,13 +94,17 @@ describe('loyalty P2 earn (e2e)', () => {
     expect(added.body).toMatchObject({ rewardPoints: 10, photoRewardPoints: 10 });
     expect(added.body.photos).toHaveLength(4);
     await as(ctx, token)
-      .post(`/v1/store/orders/${orderId}/review/photos`, { photoFileIds: [await scrubbedImage(ctx, user.id)] })
+      .post(`/v1/store/orders/${orderId}/review/photos`, {
+        photoFileIds: [await scrubbedImage(ctx, user.id)],
+      })
       .expect(422)
       .expect((r) => expect(r.body.code).toBe('reviews.photo_limit'));
     expect(await entries(user.id, 'earn_review_photo')).toHaveLength(1);
     // The public list serves the scrubbed photos of the published review.
     const listed = await as(ctx, token).get('/v1/store/reviews').expect(200);
-    const mine = (listed.body.data as { id: string; photos: unknown[] }[]).find((r) => r.id === review.body.id);
+    const mine = (listed.body.data as { id: string; photos: unknown[] }[]).find(
+      (r) => r.id === review.body.id,
+    );
     expect(mine?.photos).toHaveLength(4);
   });
 
@@ -115,11 +130,19 @@ describe('loyalty P2 earn (e2e)', () => {
       .expect(200);
     expect(confirmed.body).toMatchObject({ due: false, rewardPoints: 0 });
     expect(confirmed.body.nextDueAt).not.toBeNull();
-    await as(ctx, token).post('/v1/store/loyalty/data-refresh/actions/confirm', { confirmed: true }).expect(200);
+    await as(ctx, token)
+      .post('/v1/store/loyalty/data-refresh/actions/confirm', { confirmed: true })
+      .expect(200);
     expect(await entries(user.id, 'earn_data_refresh')).toHaveLength(1);
-    await as(ctx, token).post('/v1/store/loyalty/data-refresh/actions/confirm', { confirmed: false }).expect(422);
+    await as(ctx, token)
+      .post('/v1/store/loyalty/data-refresh/actions/confirm', { confirmed: false })
+      .expect(422);
     const tasks = await as(ctx, token).get('/v1/store/loyalty/tasks').expect(200);
-    expect((tasks.body.tasks as { code: string; status: string; nextDueAt: string | null }[]).find((t) => t.code === 'data_refresh')).toMatchObject({
+    expect(
+      (tasks.body.tasks as { code: string; status: string; nextDueAt: string | null }[]).find(
+        (t) => t.code === 'data_refresh',
+      ),
+    ).toMatchObject({
       status: 'done',
       nextDueAt: expect.any(String),
     });
@@ -138,7 +161,11 @@ describe('loyalty P2 earn (e2e)', () => {
       expect(granted.body).toMatchObject({ status: 'requested', rewardPoints: 40 });
       // A second grant while the first is open.
       await as(ctx, token)
-        .put('/v1/store/loyalty/showcase-consent', { granted: true, scope: ['logo'], consentTextVersion: '2026-11-v1' })
+        .put('/v1/store/loyalty/showcase-consent', {
+          granted: true,
+          scope: ['logo'],
+          consentTextVersion: '2026-11-v1',
+        })
         .expect(409)
         .expect((r) => expect(r.body.code).toBe('showcase.consent_pending'));
       const request = await ctx.prisma.approvalRequest.findFirstOrThrow({
@@ -150,19 +177,27 @@ describe('loyalty P2 earn (e2e)', () => {
     const a = await customerToken(ctx, 204);
     const userA = await userOf(ctx, a.phone);
     await as(ctx, a.token)
-      .put('/v1/store/loyalty/showcase-consent', { granted: true, scope: ['logo'], consentTextVersion: '2025-01-v0' })
+      .put('/v1/store/loyalty/showcase-consent', {
+        granted: true,
+        scope: ['logo'],
+        consentTextVersion: '2025-01-v0',
+      })
       .expect(422)
       .expect((r) => expect(r.body.code).toBe('showcase.text_outdated'));
     const requestA = await approve(a.token);
-    await as(ctx, marketing).post(`/v1/admin/approvals/${requestA}/actions/approve`, { comment: 'ok (fake)' }).expect(200);
+    await as(ctx, marketing)
+      .post(`/v1/admin/approvals/${requestA}/actions/approve`, { comment: 'ok (fake)' })
+      .expect(200);
     await deliver(ctx, 'approval.approved', requestA, (e, tx) =>
       ctx.app.get(ShowcaseConsentService).onDecision(e, tx),
     );
     expect(await entries(userA.id, 'earn_showcase_consent')).toHaveLength(1);
-    expect((await as(ctx, a.token).get('/v1/store/loyalty/showcase-consent').expect(200)).body).toMatchObject({
-      status: 'approved',
-      rewardPoints: 40,
-    });
+    expect((await as(ctx, a.token).get('/v1/store/loyalty/showcase-consent').expect(200)).body).toMatchObject(
+      {
+        status: 'approved',
+        rewardPoints: 40,
+      },
+    );
     await as(ctx, a.token).put('/v1/store/loyalty/showcase-consent', { granted: false }).expect(200);
     expect(await entries(userA.id, 'earn_showcase_consent')).toEqual([
       expect.objectContaining({ status: 'available' }),
@@ -173,12 +208,16 @@ describe('loyalty P2 earn (e2e)', () => {
     const b = await customerToken(ctx, 205);
     const userB = await userOf(ctx, b.phone);
     const requestB = await approve(b.token);
-    await as(ctx, marketing).post(`/v1/admin/approvals/${requestB}/actions/reject`, { comment: 'no (fake)' }).expect(200);
+    await as(ctx, marketing)
+      .post(`/v1/admin/approvals/${requestB}/actions/reject`, { comment: 'no (fake)' })
+      .expect(200);
     await deliver(ctx, 'approval.rejected', requestB, (e, tx) =>
       ctx.app.get(ShowcaseConsentService).onDecision(e, tx),
     );
     expect(await entries(userB.id, 'earn_showcase_consent')).toEqual([]);
-    expect((await as(ctx, b.token).get('/v1/store/loyalty/showcase-consent').expect(200)).body.status).toBe('rejected');
+    expect((await as(ctx, b.token).get('/v1/store/loyalty/showcase-consent').expect(200)).body.status).toBe(
+      'rejected',
+    );
   });
 
   it('gives the first completed order +120 points pending with its points, once (D-493)', async () => {
@@ -194,7 +233,9 @@ describe('loyalty P2 earn (e2e)', () => {
     expect((await entries(user.id, 'earn_bonus'))[0]!.status).toBe('available');
     const ledger = await as(ctx, token).get('/v1/store/loyalty/ledger').expect(200);
     expect(ledger.body.data).toEqual(
-      expect.arrayContaining([expect.objectContaining({ entryType: 'earn_bonus', bonusReason: 'first_order' })]),
+      expect.arrayContaining([
+        expect.objectContaining({ entryType: 'earn_bonus', bonusReason: 'first_order' }),
+      ]),
     );
     // A second completed order earns no second bonus.
     await cartWith(ctx, fixture, token, postcode);
@@ -208,10 +249,13 @@ describe('loyalty P2 earn (e2e)', () => {
   it('multiplies order points by 1.2 when every payment was QR or bank transfer, and shows the breakdown (D-490, D-495)', async () => {
     const card = await customerWithOrder(207, 'card_2c2p');
     const qr = await customerWithOrder(208, 'scb_qr');
-    for (const c of [card, qr]) await deliver(ctx, 'order.fact_recorded', c.orderId, (e, tx) => loyalty.onFact(e, tx));
+    for (const c of [card, qr])
+      await deliver(ctx, 'order.fact_recorded', c.orderId, (e, tx) => loyalty.onFact(e, tx));
     const earnOf = async (orderPublicId: string) => {
       const order = await ctx.prisma.order.findUniqueOrThrow({ where: { publicId: orderPublicId } });
-      return ctx.prisma.pointsEntry.findFirstOrThrow({ where: { orderId: order.id, entryType: 'earn_order' } });
+      return ctx.prisma.pointsEntry.findFirstOrThrow({
+        where: { orderId: order.id, entryType: 'earn_order' },
+      });
     };
     const base = await loyalty.earnBase(
       ctx.prisma,

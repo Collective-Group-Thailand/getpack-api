@@ -12,8 +12,16 @@ import { predictStockOut, reminderSkip } from './reorder-prediction';
 
 const DAY_MS = 86_400_000;
 const ACTOR = systemActor('loyalty.reorder_reminders');
-const THAI_DATE = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
-const EN_DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Bangkok' });
+const THAI_DATE = new Intl.DateTimeFormat('th-TH', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'Asia/Bangkok',
+});
+const EN_DATE = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  timeZone: 'Asia/Bangkok',
+});
 const date = (day: string) => new Date(`${day}T00:00:00Z`);
 
 /**
@@ -150,7 +158,10 @@ export class ReorderRemindersService {
         where: { id: r.productTypeId },
         select: { code: true, nameTh: true, nameEn: true },
       }),
-      tx.order.findUniqueOrThrow({ where: { id: r.lastOrderId }, select: { publicId: true, orderCode: true } }),
+      tx.order.findUniqueOrThrow({
+        where: { id: r.lastOrderId },
+        select: { publicId: true, orderCode: true },
+      }),
     ]);
     await this.events.record(
       tx,

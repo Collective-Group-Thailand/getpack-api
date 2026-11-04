@@ -1,6 +1,6 @@
 import { type Actor, systemActor, type UserActor } from '@common/context/actor';
-import { assertIfMatch, etagOf } from '@common/etag/etag';
 import { DomainException } from '@common/errors/domain.exception';
+import { assertIfMatch, etagOf } from '@common/etag/etag';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type Prisma, type SurveyTemplate } from '@generated/prisma/client';
 import { ActivityRewardsService } from '@modules/loyalty/activity-rewards.service';
@@ -141,7 +141,9 @@ export class SurveysService {
     return this.prisma.withTx(async (tx) => {
       if (await tx.surveyTemplate.findFirst({ where: { code: body.code }, select: { id: true } }))
         throw new DomainException('validation.failed', {
-          errors: [{ path: 'code', code: 'taken', message: 'a template has this code; add a new version of it' }],
+          errors: [
+            { path: 'code', code: 'taken', message: 'a template has this code; add a new version of it' },
+          ],
         });
       const row = await tx.surveyTemplate.create({
         data: {
@@ -150,11 +152,20 @@ export class SurveysService {
           trigger: body.trigger,
           rewardEnabled: body.rewardEnabled ?? true,
           title: body.title as unknown as Prisma.InputJsonValue,
-          questions: normaliseQuestions(body.questions as SurveyQuestion[]) as unknown as Prisma.InputJsonValue,
+          questions: normaliseQuestions(
+            body.questions as SurveyQuestion[],
+          ) as unknown as Prisma.InputJsonValue,
           createdById: actor.userId,
         },
       });
-      await this.record(tx, 'survey_template', row.publicId, 'survey.template_created', { code: row.code }, actor);
+      await this.record(
+        tx,
+        'survey_template',
+        row.publicId,
+        'survey.template_created',
+        { code: row.code },
+        actor,
+      );
       return { row, opened: 0, completed: 0 };
     });
   }
@@ -241,9 +252,11 @@ export class SurveysService {
         tx,
         'survey_template',
         result.publicId,
-        { publish: 'survey.template_published', retire: 'survey.template_retired', 'new-version': 'survey.template_versioned' }[
-          action
-        ],
+        {
+          publish: 'survey.template_published',
+          retire: 'survey.template_retired',
+          'new-version': 'survey.template_versioned',
+        }[action],
         { code: result.code, version: result.version },
         actor,
       );
@@ -337,7 +350,15 @@ export class SurveysService {
         data: { status: 'dismissed', dismissedAt: now },
       });
       instance.status = 'dismissed';
-      await this.record(tx, 'survey_instance', instance.publicId, 'survey.dismissed', {}, actor, actor.publicId);
+      await this.record(
+        tx,
+        'survey_instance',
+        instance.publicId,
+        'survey.dismissed',
+        {},
+        actor,
+        actor.publicId,
+      );
       return this.view(tx, instance, now);
     });
   }
@@ -361,7 +382,7 @@ export class SurveysService {
       await tx.surveyResponse.create({
         data: {
           instanceId: instance.id,
-          answers: cleanAnswers(questions, answers) as Prisma.InputJsonValue,
+          answers: cleanAnswers(questions, answers),
           submittedAt: now,
         },
       });
@@ -593,7 +614,11 @@ export class SurveysService {
         type,
         aggregateType,
         aggregateId: publicId,
-        payload: { [aggregateType === 'survey_template' ? 'templateId' : 'surveyId']: publicId, ...data, ...(customerId && { customerId }) },
+        payload: {
+          [aggregateType === 'survey_template' ? 'templateId' : 'surveyId']: publicId,
+          ...data,
+          ...(customerId && { customerId }),
+        },
       },
       actor,
     );

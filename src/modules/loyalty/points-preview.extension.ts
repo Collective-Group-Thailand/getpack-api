@@ -48,8 +48,8 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
     ]);
     // D-495 factors: the promotion perks the `promotions` extension (order 100) applied, the reorder campaign per order.
     const applied =
-      (draft.state['promotions'] as { applied?: { snapshot?: { perks?: StoredPerk[] } }[] } | undefined)?.applied ??
-      [];
+      (draft.state['promotions'] as { applied?: { snapshot?: { perks?: StoredPerk[] } }[] } | undefined)
+        ?.applied ?? [];
     const promotion = bestPromotionMultiplier(applied.flatMap((a) => a.snapshot?.perks ?? []));
     const { multiplier: bonus, methods } = orderMultipliers.value.paymentMethod;
     const maxCombined = orderMultipliers.value.maxCombined;
@@ -80,7 +80,12 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
         promotion,
       };
       const now = earnOrderPoints(base, rate.value.bahtPerPoint, factors, maxCombined);
-      const paid = earnOrderPoints(base, rate.value.bahtPerPoint, { ...factors, paymentMethod: bonus }, maxCombined);
+      const paid = earnOrderPoints(
+        base,
+        rate.value.bahtPerPoint,
+        { ...factors, paymentMethod: bonus },
+        maxCombined,
+      );
       toEarn += now.points;
       withBonus += paid.points;
       // The breakdown shown: the order with the largest combined multiplier (one per checkout in practice).

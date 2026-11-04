@@ -4,7 +4,13 @@ import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { IfMatch } from '@common/etag/etag.interceptor';
 import { resolveLanguage } from '@common/i18n/language';
-import { ApiConcurrency, ApiEndpoint, ApiEtag, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
+import {
+  ApiConcurrency,
+  ApiEndpoint,
+  ApiEtag,
+  ApiStandardErrors,
+  ApiSuccess,
+} from '@common/openapi/decorators';
 import { ApiPaginated } from '@common/pagination/api-paginated.decorator';
 import { toBangkokIso } from '@common/time/bangkok';
 import { ApiSurface } from '@modules/surfaces/surfaces';
@@ -40,7 +46,13 @@ import {
   SurveyTemplateQuery,
   UpdateSurveyTemplateDto,
 } from './surveys.dto';
-import { type InstanceView, instanceText, SurveysService, templateEtag, type TemplateView } from './surveys.service';
+import {
+  instanceText,
+  type InstanceView,
+  SurveysService,
+  templateEtag,
+  type TemplateView,
+} from './surveys.service';
 
 const DECISIONS = ['D-491', 'D-482', 'D-490'];
 const surveyParam = ApiParam({ name: 'surveyId', format: 'uuid' });
@@ -104,7 +116,11 @@ export class StoreSurveysController {
       'was shown (D-491 "shown once"). Text in the `Accept-Language` language.',
     implements: DECISIONS,
   })
-  @ApiSuccess(200, { description: 'Survey or null', type: SurveyEnvelopeDto, example: { survey: SURVEY_EXAMPLE } })
+  @ApiSuccess(200, {
+    description: 'Survey or null',
+    type: SurveyEnvelopeDto,
+    example: { survey: SURVEY_EXAMPLE },
+  })
   @ApiStandardErrors('validation.failed')
   async next(
     @CurrentActor() actor: Actor,
@@ -139,7 +155,8 @@ export class StoreSurveysController {
   @ApiEndpoint({
     id: 'store.surveys.markSeen',
     summary: 'Mark a survey as shown',
-    description: '`open` → `seen`: `next` no longer returns it; it stays answerable by link until it expires. Idempotent.',
+    description:
+      '`open` → `seen`: `next` no longer returns it; it stays answerable by link until it expires. Idempotent.',
     implements: DECISIONS,
   })
   @ApiSuccess(200, {
@@ -262,7 +279,14 @@ export class AdminSurveysController {
   @ApiSuccess(201, {
     description: 'Template',
     type: SurveyTemplateDto,
-    example: { ...SURVEY_TEMPLATE_EXAMPLE, status: 'draft', publishedAt: null, opened: 0, completed: 0, responseRatePct: null },
+    example: {
+      ...SURVEY_TEMPLATE_EXAMPLE,
+      status: 'draft',
+      publishedAt: null,
+      opened: 0,
+      completed: 0,
+      responseRatePct: null,
+    },
   })
   @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'validation.failed')
   async create(
@@ -302,7 +326,8 @@ export class AdminSurveysController {
   @ApiEndpoint({
     id: 'admin.surveys.updateTemplate',
     summary: 'Edit a draft survey template',
-    description: 'Drafts only (`surveys.template_published` otherwise: add a new version). Guarded by `If-Match`.',
+    description:
+      'Drafts only (`surveys.template_published` otherwise: add a new version). Guarded by `If-Match`.',
     implements: DECISIONS,
   })
   @ApiConcurrency()
@@ -342,13 +367,19 @@ export class AdminSurveysController {
     implements: DECISIONS,
   })
   @ApiSuccess(200, { description: 'Template', type: SurveyTemplateDto, example: SURVEY_TEMPLATE_EXAMPLE })
-  @ApiStandardErrors('http.not_found', 'validation.failed', 'surveys.template_published', 'surveys.trigger_taken')
+  @ApiStandardErrors(
+    'http.not_found',
+    'validation.failed',
+    'surveys.template_published',
+    'surveys.trigger_taken',
+  )
   async action(
     @CurrentActor() actor: Actor,
     @Param('templateId', ParseUUIDPipe) templateId: string,
     @Param('action') action: string,
   ): Promise<SurveyTemplateDto> {
-    if (!(TEMPLATE_ACTIONS as readonly string[]).includes(action)) throw new DomainException('http.not_found');
+    if (!(TEMPLATE_ACTIONS as readonly string[]).includes(action))
+      throw new DomainException('http.not_found');
     return templateDto(await this.surveys.templateAction(staff(actor), templateId, action as TemplateAction));
   }
 

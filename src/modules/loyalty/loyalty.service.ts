@@ -323,7 +323,11 @@ export class LoyaltyService {
           entry.userId,
           entry,
           'points.earning_cancelled',
-          { points: entry.points, entryType: entry.entryType, reason: order.status === 'cancelled' ? 'cancelled' : 'refunded' },
+          {
+            points: entry.points,
+            entryType: entry.entryType,
+            reason: order.status === 'cancelled' ? 'cancelled' : 'refunded',
+          },
           systemActor('loyalty.credit'),
         );
         return true;

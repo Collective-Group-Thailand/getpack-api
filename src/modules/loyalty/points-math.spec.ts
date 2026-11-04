@@ -150,7 +150,9 @@ describe('order multipliers (D-490, D-492, D-495)', () => {
     expect(r.multipliers).toMatchObject({ combined: '3.00', capped: true });
     expect(r.points).toBe(60);
     // Exactly at the cap is not "capped".
-    expect(combineMultipliers({ ...ONE, tier: '1.5', promotion: '2' }, '3.00').multipliers.capped).toBe(false);
+    expect(combineMultipliers({ ...ONE, tier: '1.5', promotion: '2' }, '3.00').multipliers.capped).toBe(
+      false,
+    );
   });
 
   it('gives ×1 without any factor and keeps the floor of the base units first', () => {

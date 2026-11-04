@@ -78,14 +78,14 @@ export function forYouOf(
   const has = a !== undefined && Object.keys(a).length > 0;
   if (!facts) {
     if (!has) return { forYou: true, reason: null };
-    const onlyNew = a!.newCustomer === true && Object.keys(a!).length === 1;
+    const onlyNew = a.newCustomer === true && Object.keys(a).length === 1;
     return onlyNew ? { forYou: true, reason: 'new_customer' } : { forYou: false, reason: null };
   }
   if (has) {
     if (!matchesAudience(a, facts)) return { forYou: false, reason: null };
-    if (a!.orderedProductTypeCodes?.length) return { forYou: true, reason: 'ordered_product_type' };
-    if (a!.tiers?.length) return { forYou: true, reason: 'tier' };
-    if (a!.newCustomer === true) return { forYou: true, reason: 'new_customer' };
+    if (a.orderedProductTypeCodes?.length) return { forYou: true, reason: 'ordered_product_type' };
+    if (a.tiers?.length) return { forYou: true, reason: 'tier' };
+    if (a.newCustomer === true) return { forYou: true, reason: 'new_customer' };
     return { forYou: true, reason: null };
   }
   const types = conditions.productTypeCodes ?? [];
@@ -105,7 +105,10 @@ export async function loadAudienceFacts(
 ): Promise<AudienceFacts> {
   const [groups, membership, profile, paid] = await Promise.all([
     db.orderGroup.findMany({
-      where: { customerUserId: userId, status: { notIn: ['cancelled', 'waiting_payment', 'pending_company_approval'] } },
+      where: {
+        customerUserId: userId,
+        status: { notIn: ['cancelled', 'waiting_payment', 'pending_company_approval'] },
+      },
       select: { id: true },
       take: 1,
     }),
@@ -129,7 +132,8 @@ export async function loadAudienceFacts(
     businessTypes: profile ? profile.productCategories : null,
     inactiveDays: last
       ? Math.round(
-          (Date.parse(`${bangkokDate(at)}T00:00:00Z`) - Date.parse(`${bangkokDate(last)}T00:00:00Z`)) / DAY_MS,
+          (Date.parse(`${bangkokDate(at)}T00:00:00Z`) - Date.parse(`${bangkokDate(last)}T00:00:00Z`)) /
+            DAY_MS,
         )
       : null,
     orderedProductTypeCodes: [...new Set(paid.map((o) => o.productType.code))],

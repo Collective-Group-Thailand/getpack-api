@@ -3,7 +3,13 @@ import { type Actor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { IfMatch } from '@common/etag/etag.interceptor';
 import { resolveLanguage } from '@common/i18n/language';
-import { ApiConcurrency, ApiEndpoint, ApiEtag, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
+import {
+  ApiConcurrency,
+  ApiEndpoint,
+  ApiEtag,
+  ApiStandardErrors,
+  ApiSuccess,
+} from '@common/openapi/decorators';
 import { CART_EXAMPLE, CartDto } from '@modules/carts/carts.dto';
 import { type CartActor, cartEtag } from '@modules/carts/carts.service';
 import { CartFigures } from '@modules/checkout/cart-figures.service';
@@ -184,7 +190,12 @@ export class StoreDealsController {
   @ApiResponse({
     status: 201,
     description: 'Cart',
-    headers: { 'X-Added-Item-Ids': { description: 'Comma-separated ids of the cart items added', schema: { type: 'string' } } },
+    headers: {
+      'X-Added-Item-Ids': {
+        description: 'Comma-separated ids of the cart items added',
+        schema: { type: 'string' },
+      },
+    },
   })
   @ApiSuccess(201, { description: 'Cart', type: CartDto, example: CART_EXAMPLE })
   @ApiStandardErrors(

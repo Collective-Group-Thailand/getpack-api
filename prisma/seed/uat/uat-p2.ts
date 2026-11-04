@@ -32,7 +32,10 @@ async function customer(tx: Tx, email: string, displayName: string, phone: strin
         displayName,
       },
     }));
-  await tx.customerProfile.createMany({ data: [{ userId: user.id, createdVia: 'self' }], skipDuplicates: true });
+  await tx.customerProfile.createMany({
+    data: [{ userId: user.id, createdVia: 'self' }],
+    skipDuplicates: true,
+  });
   return user;
 }
 
@@ -52,7 +55,14 @@ export const UAT_SURVEYS = [
     trigger: 'post_delivery' as const,
     title: label('สินค้าที่ได้รับเป็นอย่างไรบ้าง', 'How was your order?'),
     questions: [
-      { key: 'overall', kind: 'rating', label: label('ความพึงพอใจโดยรวม', 'Overall satisfaction'), required: true, min: 1, max: 5 },
+      {
+        key: 'overall',
+        kind: 'rating',
+        label: label('ความพึงพอใจโดยรวม', 'Overall satisfaction'),
+        required: true,
+        min: 1,
+        max: 5,
+      },
       {
         key: 'print',
         kind: 'single',
@@ -64,7 +74,12 @@ export const UAT_SURVEYS = [
           { key: 'worse', label: label('ต่ำกว่าที่คาด', 'Below expectations') },
         ],
       },
-      { key: 'comment', kind: 'text', label: label('อยากบอกอะไรเราเพิ่มเติม', 'Anything else?'), required: false },
+      {
+        key: 'comment',
+        kind: 'text',
+        label: label('อยากบอกอะไรเราเพิ่มเติม', 'Anything else?'),
+        required: false,
+      },
     ],
   },
   {
@@ -84,7 +99,14 @@ export const UAT_SURVEYS = [
           { key: 'flexible_pouch', label: label('ซองบรรจุภัณฑ์', 'Pouches') },
         ],
       },
-      { key: 'recommend', kind: 'rating', label: label('จะแนะนำ getpack ให้เพื่อนไหม', 'Would you recommend getpack?'), required: true, min: 0, max: 10 },
+      {
+        key: 'recommend',
+        kind: 'rating',
+        label: label('จะแนะนำ getpack ให้เพื่อนไหม', 'Would you recommend getpack?'),
+        required: true,
+        min: 0,
+        max: 10,
+      },
       {
         key: 'improve',
         kind: 'text',
@@ -98,7 +120,11 @@ export const UAT_SURVEYS = [
 async function seedSurveys(tx: Tx): Promise<number> {
   let created = 0;
   for (const s of UAT_SURVEYS) {
-    if (await tx.surveyTemplate.findFirst({ where: { OR: [{ code: s.code }, { trigger: s.trigger, status: 'published' }] } }))
+    if (
+      await tx.surveyTemplate.findFirst({
+        where: { OR: [{ code: s.code }, { trigger: s.trigger, status: 'published' }] },
+      })
+    )
       continue;
     await tx.surveyTemplate.create({
       data: {
@@ -153,7 +179,10 @@ export const UAT_P2_DEALS = [
       headline: label('สำหรับสมาชิก Silver และ Gold ลด 5%', '5% off for Silver and Gold members'),
       subline: null,
       badge: label('สำหรับคุณ', 'For you'),
-      terms: label('ลดสูงสุด ฿500 ต่อคำสั่งซื้อ ราคาสินค้ารวม VAT แล้ว', 'Up to ฿500 per order; prices include VAT'),
+      terms: label(
+        'ลดสูงสุด ฿500 ต่อคำสั่งซื้อ ราคาสินค้ารวม VAT แล้ว',
+        'Up to ฿500 per order; prices include VAT',
+      ),
       featured: false,
       listing: 'matching_only',
       bundle: null,
@@ -166,7 +195,8 @@ async function seedDeals(tx: Tx): Promise<number> {
   if (!entity) return 0;
   let created = 0;
   for (const deal of UAT_P2_DEALS) {
-    if (await tx.promotion.findFirst({ where: { slug: deal.slug, name: { startsWith: 'UAT · ' } } })) continue;
+    if (await tx.promotion.findFirst({ where: { slug: deal.slug, name: { startsWith: 'UAT · ' } } }))
+      continue;
     await tx.promotion.create({
       data: {
         entityId: entity.id,
@@ -196,7 +226,10 @@ async function seedDeals(tx: Tx): Promise<number> {
 async function seedCampaignCustomer(tx: Tx, now: Date): Promise<number> {
   const user = await customer(tx, UAT_P2_EMAILS.campaign, 'ลูกค้าทดสอบสั่งซ้ำ (ข้อมูลปลอม)', '+66800004931');
   if (await tx.loyaltyCampaign.findFirst({ where: { userId: user.id } })) return 0;
-  const rules = await setting<{ bonusMultiplier: string; windowDays: number }>(tx, 'loyalty.reorder_reminder');
+  const rules = await setting<{ bonusMultiplier: string; windowDays: number }>(
+    tx,
+    'loyalty.reorder_reminder',
+  );
   await tx.loyaltyCampaign.create({
     data: {
       userId: user.id,
@@ -215,7 +248,10 @@ async function seedCampaignCustomer(tx: Tx, now: Date): Promise<number> {
 async function seedWinbackCustomer(tx: Tx, now: Date): Promise<number> {
   const user = await customer(tx, UAT_P2_EMAILS.winback, 'ลูกค้าทดสอบกลับมา (ข้อมูลปลอม)', '+66800004932');
   if (await tx.pointsEntry.findFirst({ where: { userId: user.id, entryType: 'earn_bonus' } })) return 0;
-  const bonuses = await setting<{ winback: { bonusBaht: string; expiryDays: number } }>(tx, 'loyalty.lifecycle_bonuses');
+  const bonuses = await setting<{ winback: { bonusBaht: string; expiryDays: number } }>(
+    tx,
+    'loyalty.lifecycle_bonuses',
+  );
   const value = await setting<string>(tx, 'loyalty.point_value');
   if (!bonuses || !value) return 0;
   const pointValue = Number(value.value);
@@ -280,7 +316,12 @@ async function seedShowcaseCustomer(tx: Tx, now: Date): Promise<number> {
     },
   });
   await tx.approvalRequestStep.create({
-    data: { requestId: request.id, stepNo: step.stepNo, approverRoleId: step.approverRoleId, quorum: step.quorum },
+    data: {
+      requestId: request.id,
+      stepNo: step.stepNo,
+      approverRoleId: step.approverRoleId,
+      quorum: step.quorum,
+    },
   });
   await tx.showcaseConsent.update({ where: { id: consent.id }, data: { approvalRequestId: request.id } });
   return 1;

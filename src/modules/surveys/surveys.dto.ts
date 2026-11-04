@@ -136,7 +136,8 @@ export class SubmitSurveyDto {
     type: 'object',
     additionalProperties: true,
     example: { overall: 5, quality: 'as_expected', improve: ['lead_time'], comment: '' },
-    description: 'Answers by question key: an integer for `rating`, an option key for `single`, option keys for ' +
+    description:
+      'Answers by question key: an integer for `rating`, an option key for `single`, option keys for ' +
       '`multi`, a string for `text`',
   })
   @IsObject()
@@ -147,7 +148,11 @@ export class SurveySubmittedDto {
   @ApiProperty({ enum: ['completed'], enumName: 'SurveySubmittedStatus', example: 'completed' })
   status!: string;
 
-  @ApiProperty({ type: 'integer', example: 8, description: 'Points written (0 without a reward or over the cap)' })
+  @ApiProperty({
+    type: 'integer',
+    example: 8,
+    description: 'Points written (0 without a reward or over the cap)',
+  })
   rewardPoints!: number;
 }
 
@@ -220,7 +225,12 @@ export class CreateSurveyTemplateDto {
   @Type(() => LocalLabelDto)
   title!: LocalLabelDto;
 
-  @ApiProperty({ type: [SurveyQuestionDto], minItems: 3, maxItems: 5, description: 'Checked by the D-491 rules' })
+  @ApiProperty({
+    type: [SurveyQuestionDto],
+    minItems: 3,
+    maxItems: 5,
+    description: 'Checked by the D-491 rules',
+  })
   @IsArray()
   questions!: SurveyQuestionDto[];
 }

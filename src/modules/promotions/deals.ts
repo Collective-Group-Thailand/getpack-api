@@ -285,14 +285,19 @@ export function matchesProductType(
 }
 
 /** Items of a tab: `for_you` the deals for the caller (P2, D-494); `points` is empty until P3. */
-export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(items: readonly T[], tab: DealTab): T[] {
+export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(
+  items: readonly T[],
+  tab: DealTab,
+): T[] {
   if (tab === 'points') return [];
   if (tab === 'ending_soon') return items.filter((i) => i.endingSoon);
   if (tab === 'for_you') return items.filter((i) => i.forYou);
   return [...items];
 }
 
-export function tabCounts(items: readonly { endingSoon: boolean; forYou: boolean }[]): Record<DealTab, number> {
+export function tabCounts(
+  items: readonly { endingSoon: boolean; forYou: boolean }[],
+): Record<DealTab, number> {
   return {
     all: items.length,
     for_you: items.filter((i) => i.forYou).length,
@@ -366,7 +371,9 @@ export function notYetText(
   switch (reason) {
     case 'product_type_count': {
       const n = gap.productTypes ?? 1;
-      return th ? `เพิ่มสินค้าอีก ${n} ประเภทเพื่อรับส่วนลดชุด` : `Add ${n} more product type(s) for the bundle discount`;
+      return th
+        ? `เพิ่มสินค้าอีก ${n} ประเภทเพื่อรับส่วนลดชุด`
+        : `Add ${n} more product type(s) for the bundle discount`;
     }
     case 'audience':
       return th ? 'โค้ดนี้สำหรับลูกค้าบางกลุ่ม' : 'This code is for selected customers';

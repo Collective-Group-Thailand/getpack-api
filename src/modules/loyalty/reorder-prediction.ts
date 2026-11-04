@@ -32,7 +32,10 @@ const daysBetween = (from: string, to: string) =>
  * usage⌋), and the reminder goes `remindDaysBefore` days before it (never before the last order). Null without enough
  * orders or without a usable interval.
  */
-export function predictStockOut(orders: readonly PredictionOrder[], rules: PredictionRules): Prediction | null {
+export function predictStockOut(
+  orders: readonly PredictionOrder[],
+  rules: PredictionRules,
+): Prediction | null {
   if (orders.length < Math.max(2, rules.minOrders)) return null;
   const usages: number[] = [];
   for (let i = 0; i < orders.length - 1; i++) {
@@ -87,7 +90,10 @@ export function winbackEligible(input: {
 }): boolean {
   if (!input.lastOrderAt || !input.canReceiveMarketing) return false;
   if (input.now.getTime() - input.lastOrderAt.getTime() <= input.inactiveDays * DAY_MS) return false;
-  if (input.lastWinbackAt && input.now.getTime() - input.lastWinbackAt.getTime() < input.minDaysBetween * DAY_MS)
+  if (
+    input.lastWinbackAt &&
+    input.now.getTime() - input.lastWinbackAt.getTime() < input.minDaysBetween * DAY_MS
+  )
     return false;
   return true;
 }

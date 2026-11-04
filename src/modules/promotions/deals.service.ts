@@ -152,9 +152,9 @@ export class DealsService {
     if (ref) await this.attribute(ref, row.id, visitor);
     await this.countView(row.id, at);
     const dto: DealDetailDto = {
-      ...card!,
+      ...card,
       shareUrl: this.shareUrl(row.slug!, ref),
-      faq: this.faq(card!, lang),
+      faq: this.faq(card, lang),
     };
     return dto;
   }
@@ -180,7 +180,9 @@ export class DealsService {
       const facts = await this.customerFacts(tx, actor.userId, [row.id], [code.id]);
       if (facts.saved.has(code.id)) throw new DomainException('promotions.already_saved');
       const audience = (row.conditions as { audience?: Audience } | null)?.audience;
-      const audienceMatch = audience ? matchesAudience(audience, await loadAudienceFacts(tx, actor.userId, at)) : true;
+      const audienceMatch = audience
+        ? matchesAudience(audience, await loadAudienceFacts(tx, actor.userId, at))
+        : true;
       if (!audienceMatch && readDisplay(row.display).listing === 'matching_only')
         throw new DomainException('http.not_found');
       const status = myStatusOf({
@@ -314,7 +316,10 @@ export class DealsService {
     who: CartActor,
     promotionPublicId: string,
     ifMatch: string | undefined,
-    choices: { designOption?: 'own_file' | 'online_designer' | 'hired_design' | 'free_design'; designNote?: string }[],
+    choices: {
+      designOption?: 'own_file' | 'online_designer' | 'hired_design' | 'free_design';
+      designNote?: string;
+    }[],
     at = new Date(),
   ) {
     const row = await this.prisma.promotion.findFirst({
@@ -326,11 +331,14 @@ export class DealsService {
     const conditions = (row.conditions ?? {}) as DealConditionsV1;
     if (display.listing === 'matching_only') {
       const facts = await loadAudienceFacts(this.prisma, who.customerUserId, at);
-      if (!matchesAudience(conditions.audience as Audience | undefined, facts))
-        throw new DomainException('http.not_found');
+      if (!matchesAudience(conditions.audience, facts)) throw new DomainException('http.not_found');
     }
     const items = display.bundle?.items ?? [];
-    if ((conditions.cartProductTypeCountGte ?? 0) < 2 || row.stackGroup !== BUNDLE_STACK_GROUP || items.length === 0)
+    if (
+      (conditions.cartProductTypeCountGte ?? 0) < 2 ||
+      row.stackGroup !== BUNDLE_STACK_GROUP ||
+      items.length === 0
+    )
       throw new DomainException('promotions.not_bundle');
     const saved: { quoteId: string; quoteOptionId: string }[] = [];
     const errors: { path: string; code: string; message: string }[] = [];
@@ -345,7 +353,11 @@ export class DealsService {
         saved.push({ quoteId: quote.publicId, quoteOptionId: option.publicId });
       } catch (error) {
         if (!(error instanceof DomainException)) throw error;
-        errors.push({ path: `items[${i}]`, code: error.code, message: 'this item cannot be priced right now' });
+        errors.push({
+          path: `items[${i}]`,
+          code: error.code,
+          message: 'this item cannot be priced right now',
+        });
       }
     }
     if (errors.length) throw new DomainException('promotions.bundle_unavailable', { errors });

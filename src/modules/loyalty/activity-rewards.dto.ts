@@ -81,7 +81,8 @@ export class EarnTaskDto {
     format: 'date-time',
     nullable: true,
     example: null,
-    description: 'P2: when the yearly `data_refresh` is due again once it is done (D-490); null for every other task',
+    description:
+      'P2: when the yearly `data_refresh` is due again once it is done (D-490); null for every other task',
   })
   nextDueAt!: string | null;
 }

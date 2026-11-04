@@ -52,7 +52,10 @@ export async function cartWith(
 }
 
 export async function checkout(ctx: CommerceApp, token: string) {
-  const placed = await as(ctx, token).post('/v1/store/checkout', {}).set('Idempotency-Key', randomUUID()).expect(201);
+  const placed = await as(ctx, token)
+    .post('/v1/store/checkout', {})
+    .set('Idempotency-Key', randomUUID())
+    .expect(201);
   return { groupId: placed.body.id as string, orderId: placed.body.orders[0].id as string };
 }
 

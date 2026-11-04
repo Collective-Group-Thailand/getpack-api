@@ -11,8 +11,8 @@ import {
   CAPPED_BONUS_REASONS,
   CAPPED_ENTRY_TYPES,
   ENGAGEMENT_RULES,
-  holdApplies,
   HELD_REASON,
+  holdApplies,
   ONE_OFF_ENTRY_TYPES,
   rulesFor,
   TASK_CODES,
@@ -234,7 +234,9 @@ describe('earn checklist (store.loyalty.tasks)', () => {
       status: 'done',
       nextDueAt: new Date('2027-01-10T03:00:00Z'),
     });
-    expect(within.tasks.filter((t) => t.code !== 'data_refresh').every((t) => t.nextDueAt === null)).toBe(true);
+    expect(within.tasks.filter((t) => t.code !== 'data_refresh').every((t) => t.nextDueAt === null)).toBe(
+      true,
+    );
     const later = buildChecklist({
       ...base,
       now: new Date('2027-01-10T03:00:00Z'),
@@ -615,7 +617,9 @@ describe('P2 engagement rewards (D-490, D-491, D-493, D-495)', () => {
       ['earn_data_refresh', 'dataRefreshBaht', 'period', true],
     ]);
     for (const r of ENGAGEMENT_RULES) expect(REWARDS[r.bahtKey]).toMatch(/^\d+\.\d{2}$/);
-    expect(ONE_OFF_ENTRY_TYPES).toEqual(expect.arrayContaining(['earn_first_sample', 'earn_showcase_consent']));
+    expect(ONE_OFF_ENTRY_TYPES).toEqual(
+      expect.arrayContaining(['earn_first_sample', 'earn_showcase_consent']),
+    );
     expect(ONE_OFF_ENTRY_TYPES).not.toContain('earn_survey');
     expect(holdApplies('earn_tax_profile')).toBe(true);
     expect(holdApplies('earn_survey')).toBe(true);
@@ -641,10 +645,19 @@ describe('P2 engagement rewards (D-490, D-491, D-493, D-495)', () => {
   it('sums the cap over activity types and capped bonus reasons only (a promotion bonus is not counted)', async () => {
     const h = harness({ used: 120 });
     expect(await h.service.capUsed(h.tx as never, USER.id, AT)).toBe(120);
-    const where = (h.tx.pointsEntry.aggregate as Mock).mock.calls[0][0].where;
+    const where = (
+      (h.tx.pointsEntry.aggregate as Mock).mock.calls[0] as [
+        {
+          where: {
+            OR: [{ entryType: { in: string[] } }, ...{ meta: { equals: string } }[]];
+            status: { in: string[] };
+          };
+        },
+      ]
+    )[0].where;
     expect(where.OR[0].entryType.in).not.toContain('earn_bonus');
     expect(where.OR[0].entryType.in).toEqual(expect.arrayContaining(['earn_survey', 'earn_data_refresh']));
-    expect(where.OR.slice(1).map((o: { meta: { equals: string } }) => o.meta.equals)).toEqual([
+    expect(where.OR.slice(1).map((o) => (o as { meta: { equals: string } }).meta.equals)).toEqual([
       'first_order',
       'winback',
     ]);
@@ -763,17 +776,28 @@ describe('P2 engagement rewards (D-490, D-491, D-493, D-495)', () => {
     // A showcase reward was already decided by Marketing: no second review.
     const showcase = harness({ matches: ['phone'] });
     expect(
-      (await showcase.service.earnFor(showcase.tx as never, USER.id, 'earn_showcase_consent', { hold: false }, AT))
-        .outcome,
+      (
+        await showcase.service.earnFor(
+          showcase.tx as never,
+          USER.id,
+          'earn_showcase_consent',
+          { hold: false },
+          AT,
+        )
+      ).outcome,
     ).toBe('credited');
   });
 
   it('writes a first-order bonus pending until the order earning is credited; once per account', async () => {
     const h = harness({});
     const pendingUntil = new Date('2026-11-20T00:00:00Z');
-    (h.loyalty as unknown as { rewardPending: Mock }).rewardPending = jest
-      .fn()
-      .mockResolvedValue({ id: 97n, userId: USER.id, entryType: 'earn_bonus', status: 'pending', points: 120 });
+    (h.loyalty as unknown as { rewardPending: Mock }).rewardPending = jest.fn().mockResolvedValue({
+      id: 97n,
+      userId: USER.id,
+      entryType: 'earn_bonus',
+      status: 'pending',
+      points: 120,
+    });
     const out = await h.service.earnFor(
       h.tx as never,
       USER.id,

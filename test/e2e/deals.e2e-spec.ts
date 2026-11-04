@@ -278,7 +278,9 @@ describe('deals surface (e2e, P1.5 + P2)', () => {
       const report = await as(ctx, marketing)
         .get(`/v1/admin/promotions/report?promotionId=${box.id}`)
         .expect(200);
-      expect(report.body.refAgents).toEqual([expect.objectContaining({ agentCode: agent.code, visitors: 1, visits: 2 })]);
+      expect(report.body.refAgents).toEqual([
+        expect.objectContaining({ agentCode: agent.code, visitors: 1, visits: 2 }),
+      ]);
       expect(report.body.views).toBeGreaterThanOrEqual(3);
     }
   });
@@ -411,7 +413,9 @@ describe('deals surface (e2e, P1.5 + P2)', () => {
     const codes = await as(ctx, silver.token).get('/v1/store/cart/applicable-codes').expect(200);
     expect(codes.body).toBeDefined();
     // Staff see the audience estimate rounded to tens.
-    const estimate = await as(ctx, marketing).get(`/v1/admin/promotions/${gold.id}/audience-estimate`).expect(200);
+    const estimate = await as(ctx, marketing)
+      .get(`/v1/admin/promotions/${gold.id}/audience-estimate`)
+      .expect(200);
     if (estimate.body.customers !== null) expect(estimate.body.customers % 10).toBe(0);
   });
 

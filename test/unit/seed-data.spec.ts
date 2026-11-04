@@ -260,8 +260,17 @@ describe('seed data (B1.2 step 3)', () => {
     expect(amend(rewards.value)).toBeUndefined();
     expect(amend(null)).toBeUndefined();
     // A P1 database whose review reward Marketing set to 15.00 keeps it; a later change back to 10.00 is never undone.
-    const p1 = { ...(amend({ signupBaht: '50.00', reviewBaht: '15.00' }) as object) } as Record<string, string>;
-    for (const k of ['reviewPhotoBaht', 'firstSampleBaht', 'surveyBaht', 'showcaseConsentBaht', 'dataRefreshBaht'])
+    const p1 = { ...(amend({ signupBaht: '50.00', reviewBaht: '15.00' }) as object) } as Record<
+      string,
+      string
+    >;
+    for (const k of [
+      'reviewPhotoBaht',
+      'firstSampleBaht',
+      'surveyBaht',
+      'showcaseConsentBaht',
+      'dataRefreshBaht',
+    ])
       expect(p1[k]).toBeDefined();
     expect(p1['reviewBaht']).toBe('15.00');
     expect(amend({ ...p1, reviewBaht: '10.00' })).toBeUndefined();
@@ -291,11 +300,20 @@ describe('seed data (B1.2 step 3)', () => {
       bonusMultiplier: '1.50',
       windowDays: 7,
     });
-    expect(byKey('surveys.rules').value).toMatchObject({ postDeliveryDelayDays: 3, minDaysBetweenSurveys: 30 });
-    expect(byKey('loyalty.analytics')).toMatchObject({ ownerRole: 'finance', value: { breakageMinMonths: 12 } });
+    expect(byKey('surveys.rules').value).toMatchObject({
+      postDeliveryDelayDays: 3,
+      minDaysBetweenSurveys: 30,
+    });
+    expect(byKey('loyalty.analytics')).toMatchObject({
+      ownerRole: 'finance_manager',
+      value: { breakageMinMonths: 12 },
+    });
     const multipliers = byKey('loyalty.order_multipliers');
     expect(() =>
-      assertSettingValue({ ...multipliers, value: { ...(multipliers.value as object), maxCombined: '9.00' } }),
+      assertSettingValue({
+        ...multipliers,
+        value: { ...(multipliers.value as object), maxCombined: '9.00' },
+      }),
     ).toThrow();
     expect(() =>
       assertSettingValue({

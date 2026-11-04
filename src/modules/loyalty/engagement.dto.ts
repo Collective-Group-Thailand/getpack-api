@@ -75,7 +75,9 @@ export const DATA_REFRESH_EXAMPLE: DataRefreshDto = {
   nextDueAt: null,
   rewardPoints: 12,
   company: { id: '0192f3a0-7c1e-7d2a-9b1f-0000000c0001', legalName: 'บริษัท ตัวอย่าง จำกัด' },
-  taxProfiles: [{ id: '0192f3a0-7c1e-7d2a-9b1f-0000000c0101', label: 'บริษัท ตัวอย่าง จำกัด (สำนักงานใหญ่)' }],
+  taxProfiles: [
+    { id: '0192f3a0-7c1e-7d2a-9b1f-0000000c0101', label: 'บริษัท ตัวอย่าง จำกัด (สำนักงานใหญ่)' },
+  ],
   addresses: [{ id: '0192f3a0-7c1e-7d2a-9b1f-0000000c0201', label: 'คลังสินค้า บางนา', isDefault: true }],
 };
 
@@ -147,7 +149,10 @@ export class PutShowcaseConsentDto {
   @IsIn(SHOWCASE_SCOPES, { each: true })
   scope?: string[];
 
-  @ApiPropertyOptional({ example: '2026-11-v1', description: 'The PDPA text version shown; required when granting' })
+  @ApiPropertyOptional({
+    example: '2026-11-v1',
+    description: 'The PDPA text version shown; required when granting',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(32)

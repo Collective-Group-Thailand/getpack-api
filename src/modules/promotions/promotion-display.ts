@@ -64,7 +64,11 @@ function bundleOf(v: unknown): { items: BundleItem[] } | null {
           typeof (i as BundleItem).configuration === 'object' &&
           Number.isInteger((i as BundleItem).quantity),
       )
-      .map((i) => ({ productTypeCode: i.productTypeCode, configuration: i.configuration, quantity: i.quantity })),
+      .map((i) => ({
+        productTypeCode: i.productTypeCode,
+        configuration: i.configuration,
+        quantity: i.quantity,
+      })),
   };
 }
 
@@ -157,9 +161,17 @@ export function displayErrors(raw: unknown): DisplayFieldError[] {
         const at = `display.bundle.items[${i}]`;
         if (typeof it['productTypeCode'] !== 'string' || !/^[a-z][a-z0-9_]*$/.test(it['productTypeCode']))
           errors.push({ path: `${at}.productTypeCode`, code: 'pattern', message: 'a product type code' });
-        if (!it['configuration'] || typeof it['configuration'] !== 'object' || Array.isArray(it['configuration']))
+        if (
+          !it['configuration'] ||
+          typeof it['configuration'] !== 'object' ||
+          Array.isArray(it['configuration'])
+        )
           errors.push({ path: `${at}.configuration`, code: 'type', message: 'a configuration object' });
-        if (!Number.isInteger(it['quantity']) || (it['quantity'] as number) < 1 || (it['quantity'] as number) > 1_000_000)
+        if (
+          !Number.isInteger(it['quantity']) ||
+          (it['quantity'] as number) < 1 ||
+          (it['quantity'] as number) > 1_000_000
+        )
           errors.push({ path: `${at}.quantity`, code: 'range', message: '1–1,000,000' });
         for (const key of Object.keys(it))
           if (!['productTypeCode', 'configuration', 'quantity'].includes(key))
@@ -276,7 +288,11 @@ export function publishErrors(p: PublishInput): DisplayFieldError[] {
   if ((c.cartProductTypeCountGte ?? 0) >= 2) {
     const items = p.display.bundle?.items ?? [];
     const types = new Set(items.map((i) => i.productTypeCode)).size;
-    if (items.length < BUNDLE_MIN_ITEMS || items.length > BUNDLE_MAX_ITEMS || types < c.cartProductTypeCountGte!)
+    if (
+      items.length < BUNDLE_MIN_ITEMS ||
+      items.length > BUNDLE_MAX_ITEMS ||
+      types < c.cartProductTypeCountGte!
+    )
       errors.push({
         path: 'display.bundle.items',
         code: 'bundle_items',

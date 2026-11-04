@@ -108,7 +108,8 @@ export class StoreReorderSuggestionDto extends ReorderSuggestionDto {
   @ApiProperty({
     type: ReorderBonusDto,
     nullable: true,
-    description: 'The ×1.5 points of a reorder of this SKU placed before `endsAt` (static date, no countdown)',
+    description:
+      'The ×1.5 points of a reorder of this SKU placed before `endsAt` (static date, no countdown)',
   })
   bonus!: ReorderBonusDto | null;
 }

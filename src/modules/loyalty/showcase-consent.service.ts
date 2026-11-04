@@ -148,7 +148,9 @@ export class ShowcaseConsentService {
       await tx.showcaseConsent.update({ where: { id: row.id }, data: { approvalRequestId: request.id } });
       await this.record(tx, row, actor.publicId, 'showcase_consent.requested', { scope }, actor);
       // Staff notification (matrix row `showcase_consent.submitted`, Marketing team).
-      await this.record(tx, row, actor.publicId, 'showcase_consent.submitted', { scope }, actor, ['internal']);
+      await this.record(tx, row, actor.publicId, 'showcase_consent.submitted', { scope }, actor, [
+        'internal',
+      ]);
       return this.get(actor.userId, tx);
     });
   }
@@ -167,8 +169,7 @@ export class ShowcaseConsentService {
     });
     if (!row || row.status !== 'requested') return;
     const approved = event.type === 'approval.approved';
-    const decidedBy =
-      event.actor.type === 'user' && event.actor.userId ? BigInt(event.actor.userId) : null;
+    const decidedBy = event.actor.type === 'user' && event.actor.userId ? BigInt(event.actor.userId) : null;
     const now = new Date(event.occurredAt);
     await tx.showcaseConsent.update({
       where: { id: row.id },
@@ -181,7 +182,13 @@ export class ShowcaseConsentService {
     });
     let points = 0;
     if (approved) {
-      const outcome = await this.rewards.earnFor(tx, row.userId, 'earn_showcase_consent', { hold: false }, now);
+      const outcome = await this.rewards.earnFor(
+        tx,
+        row.userId,
+        'earn_showcase_consent',
+        { hold: false },
+        now,
+      );
       points = outcome.outcome === 'credited' ? outcome.entry.points : 0;
     }
     await this.record(
@@ -219,7 +226,12 @@ export class ShowcaseConsentService {
     if (row.status === 'requested' && row.approvalRequestId !== null) {
       const request = await tx.approvalRequest.findUnique({ where: { id: row.approvalRequestId } });
       if (request?.status === 'pending')
-        await this.approvals.withdrawInTx(tx, actor, request.publicId, 'The customer withdrew the showcase consent');
+        await this.approvals.withdrawInTx(
+          tx,
+          actor,
+          request.publicId,
+          'The customer withdrew the showcase consent',
+        );
     }
     // Withdrawing never reverses the reward (D-490).
     await this.record(tx, row, actor.publicId, 'showcase_consent.withdrawn', { from: row.status }, actor);

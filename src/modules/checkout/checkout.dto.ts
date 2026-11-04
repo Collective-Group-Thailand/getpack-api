@@ -361,7 +361,10 @@ export class PointsPreviewDto {
   })
   toEarn!: number;
 
-  @ApiProperty({ type: EntryMultipliersDto, description: 'The factors of `toEarn` (D-495); the web never computes points' })
+  @ApiProperty({
+    type: EntryMultipliersDto,
+    description: 'The factors of `toEarn` (D-495); the web never computes points',
+  })
   multipliers!: EntryMultipliersDto;
 
   @ApiProperty({

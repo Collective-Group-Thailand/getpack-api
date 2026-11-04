@@ -31,6 +31,7 @@ describe('UAT P2 rehearsal data (seed)', () => {
 
   it('has survey templates that validate, one per trigger', () => {
     expect(new Set(UAT_SURVEYS.map((s) => s.trigger)).size).toBe(UAT_SURVEYS.length);
-    for (const s of UAT_SURVEYS) expect(templateErrors({ title: s.title, questions: s.questions })).toEqual([]);
+    for (const s of UAT_SURVEYS)
+      expect(templateErrors({ title: s.title, questions: s.questions })).toEqual([]);
   });
 });

@@ -25,7 +25,11 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     survey_instance: (id) => `/account/surveys/${id}`,
     showcase_consent: () => '/account/showcase',
     user: (_id, p) =>
-      p['dueOn'] !== undefined ? '/account/confirm-data' : p['expiresOn'] !== undefined ? '/account/points' : null,
+      p['dueOn'] !== undefined
+        ? '/account/confirm-data'
+        : p['expiresOn'] !== undefined
+          ? '/account/points'
+          : null,
     conversation: (id) => `/account/messages/${id}`,
     claim: (id, p) =>
       typeof p['orderId'] === 'string' ? `/account/orders/${p['orderId']}/claims/${id}` : null,

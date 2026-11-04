@@ -138,7 +138,13 @@ export interface EngagementRule {
 }
 
 export const ENGAGEMENT_RULES: readonly EngagementRule[] = [
-  { entryType: 'earn_review', trigger: 'store.reviews.submit', bahtKey: 'reviewBaht', oncePer: 'review', hold: false },
+  {
+    entryType: 'earn_review',
+    trigger: 'store.reviews.submit',
+    bahtKey: 'reviewBaht',
+    oncePer: 'review',
+    hold: false,
+  },
   {
     entryType: 'earn_review_photo',
     trigger: 'review.photos_added',
@@ -153,7 +159,13 @@ export const ENGAGEMENT_RULES: readonly EngagementRule[] = [
     oncePer: 'account',
     hold: true,
   },
-  { entryType: 'earn_survey', trigger: 'survey.completed', bahtKey: 'surveyBaht', oncePer: 'instance', hold: true },
+  {
+    entryType: 'earn_survey',
+    trigger: 'survey.completed',
+    bahtKey: 'surveyBaht',
+    oncePer: 'instance',
+    hold: true,
+  },
   {
     entryType: 'earn_showcase_consent',
     trigger: 'approval.approved',

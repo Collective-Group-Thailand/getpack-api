@@ -181,12 +181,7 @@ export class CartsService {
     // D-454: the minimum order counts per size — each item (one configuration, one size) meets its catalogue
     // product's limits on its own; other items of the same product never count towards it. A customer's instant
     // quotation only: CS quotations, accepted RFQs, samples, call-offs and reorders (D-153) keep their own terms.
-    if (
-      quote.source === 'instant' &&
-      quote.channel !== 'cs' &&
-      !reorder &&
-      quote.catalogProductId !== null
-    ) {
+    if (quote.source === 'instant' && quote.channel !== 'cs' && !reorder && quote.catalogProductId !== null) {
       const product = await tx.catalogProduct.findUnique({
         where: { id: quote.catalogProductId },
         select: { quantityMin: true, quantityMax: true },

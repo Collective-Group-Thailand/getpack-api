@@ -8,8 +8,13 @@ import { specLabel } from '@modules/quotes/spec-label';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type Redis } from 'ioredis';
 
-import { type CartLine, type PromotionBenefit, type PromotionCandidate, standalone } from './promotion-engine';
 import { type BundleItem } from './promotion-display';
+import {
+  type CartLine,
+  type PromotionBenefit,
+  type PromotionCandidate,
+  standalone,
+} from './promotion-engine';
 
 const D = (v: { toString(): string } | string) => new MoneyDecimal(v.toString());
 /** Priced bundle cards are cached this long per promotion version and language. */
@@ -76,7 +81,7 @@ export class BundlePricingService {
       const vatPct = view.vatRatePct ?? '7';
       const lines = await specLinesFor(this.prisma, type.calculatorKey, configuration, view.dimensions);
       const label = lines ? specLabel(lines, type.calculatorKey) : { th: '', en: '' };
-      const unitCode = CALCULATOR_SALES_UNIT[type.calculatorKey as keyof typeof CALCULATOR_SALES_UNIT] ?? 'piece';
+      const unitCode = CALCULATOR_SALES_UNIT[type.calculatorKey] ?? 'piece';
       const words = UNIT_WORDS[unitCode] ?? { th: unitCode, en: unitCode };
       return {
         productTypeCode: type.code,
@@ -96,8 +101,7 @@ export class BundlePricingService {
   /** Indexes of the presets that do not price today (publish guard `bundle_unpriceable`). */
   async unpriceable(items: readonly BundleItem[]): Promise<number[]> {
     const out: number[] = [];
-    for (const [i, item] of items.entries())
-      if ('error' in (await this.priceItem(item, 'th'))) out.push(i);
+    for (const [i, item] of items.entries()) if ('error' in (await this.priceItem(item, 'th'))) out.push(i);
     return out;
   }
 

@@ -17,14 +17,17 @@ import {
 } from '@generated/prisma/client';
 import { OBJECT_STORAGE, type ObjectStorage } from '@integrations/s3/object-storage.port';
 import { Inject, Injectable } from '@nestjs/common';
-import { Ajv } from 'ajv';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { AuditService } from '@platform/audit/audit.service';
 import { csvCell } from '@platform/audit/audit-query.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { EntitiesService } from '@platform/entities/entities.service';
 import { SettingsService } from '@platform/settings/settings.service';
+import { Ajv } from 'ajv';
 
+import { agentPerformance, linkCookieDays } from './agent-performance';
+import { type Audience, AUDIENCE_TIERS } from './audience';
+import { BundlePricingService } from './bundle-pricing.service';
 import {
   DISPLAY_SCHEMA_VERSION,
   displayErrors,
@@ -32,9 +35,6 @@ import {
   readDisplay,
   storedDisplay,
 } from './promotion-display';
-import { agentPerformance, linkCookieDays } from './agent-performance';
-import { type Audience, AUDIENCE_TIERS } from './audience';
-import { BundlePricingService } from './bundle-pricing.service';
 import { assertPromotionShape, AUDIENCE_SCHEMA } from './promotion-schemas';
 
 export const campaignEtag = (c: Campaign) => etagOf(c.publicId, c.rowVersion);

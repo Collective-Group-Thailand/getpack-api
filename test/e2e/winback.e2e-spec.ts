@@ -55,15 +55,23 @@ describe('win-back (e2e)', () => {
     const other = await silentCustomer(502, false);
     await lifecycle.winback();
     await lifecycle.winback();
-    const lots = await ctx.prisma.pointsEntry.findMany({ where: { userId: user.id, entryType: 'earn_bonus' } });
-    expect(lots).toEqual([expect.objectContaining({ points: 200, status: 'available', expiresAt: expect.any(Date) })]);
+    const lots = await ctx.prisma.pointsEntry.findMany({
+      where: { userId: user.id, entryType: 'earn_bonus' },
+    });
+    expect(lots).toEqual([
+      expect.objectContaining({ points: 200, status: 'available', expiresAt: expect.any(Date) }),
+    ]);
     expect((lots[0]!.meta as { reason: string }).reason).toBe('winback');
     const days = (lots[0]!.expiresAt!.getTime() - Date.now()) / DAY;
     expect(days).toBeGreaterThan(29);
     expect(days).toBeLessThan(32);
-    expect(await ctx.prisma.pointsEntry.count({ where: { userId: other.id, entryType: 'earn_bonus' } })).toBe(0);
+    expect(await ctx.prisma.pointsEntry.count({ where: { userId: other.id, entryType: 'earn_bonus' } })).toBe(
+      0,
+    );
     // 100 days later, still silent: inside 180 days, no second lot.
     await lifecycle.winback(new Date(Date.now() + 100 * DAY));
-    expect(await ctx.prisma.pointsEntry.count({ where: { userId: user.id, entryType: 'earn_bonus' } })).toBe(1);
+    expect(await ctx.prisma.pointsEntry.count({ where: { userId: user.id, entryType: 'earn_bonus' } })).toBe(
+      1,
+    );
   });
 });

@@ -183,10 +183,18 @@ export function crossErrors(input: {
   stackGroup: string | null;
   display?: { listing?: string; bundle?: unknown } | null;
 }): FieldError[] {
-  const c = (input.conditions ?? {}) as { segments?: unknown; audience?: unknown; cartProductTypeCountGte?: number };
+  const c = (input.conditions ?? {}) as {
+    segments?: unknown;
+    audience?: unknown;
+    cartProductTypeCountGte?: number;
+  };
   const errors: FieldError[] = [];
   if (c.segments !== undefined && c.audience !== undefined)
-    errors.push({ path: 'conditions.segments', code: 'exclusive', message: 'use audience instead of segments' });
+    errors.push({
+      path: 'conditions.segments',
+      code: 'exclusive',
+      message: 'use audience instead of segments',
+    });
   const isBundle = (c.cartProductTypeCountGte ?? 0) >= 2;
   if (isBundle && input.stackGroup !== BUNDLE_STACK_GROUP)
     errors.push({ path: 'stackGroup', code: 'bundle_pair', message: "a bundle uses stack group 'bundle'" });
@@ -203,7 +211,11 @@ export function crossErrors(input: {
       message: 'a matching-only deal needs an audience',
     });
   if (input.display?.bundle && !isBundle)
-    errors.push({ path: 'display.bundle', code: 'bundle_pair', message: 'only a bundle promotion has bundle items' });
+    errors.push({
+      path: 'display.bundle',
+      code: 'bundle_pair',
+      message: 'only a bundle promotion has bundle items',
+    });
   return errors;
 }
 

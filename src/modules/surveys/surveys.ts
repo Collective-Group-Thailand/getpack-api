@@ -85,13 +85,21 @@ export function templateErrors(input: { title: unknown; questions: unknown }): F
         const optionKeys = new Set<string>();
         options.forEach((o, j) => {
           if (typeof o?.key !== 'string' || !KEY.test(o.key) || optionKeys.has(o.key))
-            errors.push({ path: `${at}.options[${j}].key`, code: 'unique', message: 'unique lower_snake_case key' });
+            errors.push({
+              path: `${at}.options[${j}].key`,
+              code: 'unique',
+              message: 'unique lower_snake_case key',
+            });
           else optionKeys.add(o.key);
           errors.push(...labelErrors(o?.label, `${at}.options[${j}].label`));
         });
       }
     } else if (q.options !== undefined)
-      errors.push({ path: `${at}.options`, code: 'forbidden', message: 'only single and multi have options' });
+      errors.push({
+        path: `${at}.options`,
+        code: 'forbidden',
+        message: 'only single and multi have options',
+      });
     if (q.kind === 'rating') {
       const min = q.min ?? 1;
       const max = q.max ?? 5;
@@ -141,7 +149,10 @@ export function answerErrors(questions: readonly SurveyQuestion[], answers: unkn
     const v = a[q.key];
     const path = `answers.${q.key}`;
     const empty =
-      v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && !v.length);
+      v === undefined ||
+      v === null ||
+      (typeof v === 'string' && v.trim() === '') ||
+      (Array.isArray(v) && !v.length);
     if (empty) {
       if (q.required) errors.push({ path, code: 'required', message: 'answer this question' });
       continue;
@@ -153,15 +164,24 @@ export function answerErrors(questions: readonly SurveyQuestion[], answers: unkn
           errors.push({ path, code: 'range', message: `${q.min ?? 1}–${q.max ?? 5}` });
         break;
       case 'single':
-        if (typeof v !== 'string' || !keys.has(v)) errors.push({ path, code: 'enum', message: 'one of the options' });
+        if (typeof v !== 'string' || !keys.has(v))
+          errors.push({ path, code: 'enum', message: 'one of the options' });
         break;
       case 'multi':
-        if (!Array.isArray(v) || v.some((x) => typeof x !== 'string' || !keys.has(x)) || new Set(v).size !== v.length)
+        if (
+          !Array.isArray(v) ||
+          v.some((x) => typeof x !== 'string' || !keys.has(x)) ||
+          new Set(v).size !== v.length
+        )
           errors.push({ path, code: 'enum', message: 'distinct options of the question' });
         break;
       case 'text':
         if (typeof v !== 'string' || v.length > (q.maxLength ?? MAX_TEXT_LENGTH))
-          errors.push({ path, code: 'max_length', message: `at most ${q.maxLength ?? MAX_TEXT_LENGTH} characters` });
+          errors.push({
+            path,
+            code: 'max_length',
+            message: `at most ${q.maxLength ?? MAX_TEXT_LENGTH} characters`,
+          });
         break;
     }
   }
@@ -169,7 +189,10 @@ export function answerErrors(questions: readonly SurveyQuestion[], answers: unkn
 }
 
 /** Only the answered questions, texts trimmed. */
-export function cleanAnswers(questions: readonly SurveyQuestion[], answers: Record<string, unknown>): Answers {
+export function cleanAnswers(
+  questions: readonly SurveyQuestion[],
+  answers: Record<string, unknown>,
+): Answers {
   const out: Answers = {};
   for (const q of questions) {
     const v = answers[q.key];
@@ -240,11 +263,13 @@ export function aggregateResults(
       const values = responses.map((r) => r.answers[q.key]).filter((v) => v !== undefined && v !== null);
       const counts =
         q.kind === 'rating'
-          ? Array.from({ length: (q.max ?? 5) - (q.min ?? 1) + 1 }, (_, i) => (q.min ?? 1) + i).map((score) => ({
-              key: String(score),
-              label: String(score),
-              count: values.filter((v) => v === score).length,
-            }))
+          ? Array.from({ length: (q.max ?? 5) - (q.min ?? 1) + 1 }, (_, i) => (q.min ?? 1) + i).map(
+              (score) => ({
+                key: String(score),
+                label: String(score),
+                count: values.filter((v) => v === score).length,
+              }),
+            )
           : (q.options ?? []).map((o) => ({
               key: o.key,
               label: pick(o.label, lang),

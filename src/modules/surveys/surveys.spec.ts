@@ -150,7 +150,9 @@ describe('results (counts only below 10 responses, customers masked)', () => {
   });
 
   it('gives the average and masked texts from 10 responses', () => {
-    const rows = Array.from({ length: RESULTS_MIN_RESPONSES }, (_, i) => row(i % 2 ? 5 : 4, i === 0 ? 'ดีมาก' : undefined));
+    const rows = Array.from({ length: RESULTS_MIN_RESPONSES }, (_, i) =>
+      row(i % 2 ? 5 : 4, i === 0 ? 'ดีมาก' : undefined),
+    );
     const r = aggregateResults(QUESTIONS, rows, 'th', mask);
     expect(r.countsOnly).toBe(false);
     expect(r.questions[0]!.average).toBe('4.50');
@@ -189,7 +191,7 @@ describe('SurveysService.templateAction (one published per trigger)', () => {
       prisma as never,
       {} as never,
       events as never,
-      activity as never,
+      activity,
       {} as never,
       {} as never,
     );
@@ -199,7 +201,7 @@ describe('SurveysService.templateAction (one published per trigger)', () => {
 
   it('publishes a draft when no template of its trigger is published', async () => {
     const h = harness(null);
-    const v = await h.service.templateAction(actor as never, 't-1', 'publish');
+    const v = await h.service.templateAction(actor, 't-1', 'publish');
     expect(v.row.status).toBe('published');
   });
 

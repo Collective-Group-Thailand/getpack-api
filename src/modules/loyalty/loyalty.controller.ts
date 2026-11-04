@@ -3,11 +3,11 @@ import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { resolveLanguage } from '@common/i18n/language';
-import { toBangkokIso } from '@common/time/bangkok';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
 import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
 import { ApiPaginated } from '@common/pagination/api-paginated.decorator';
 import { PageQuery } from '@common/pagination/pagination.dto';
+import { toBangkokIso } from '@common/time/bangkok';
 import { CustomersService } from '@modules/customers/customers.service';
 import { ApiSurface } from '@modules/surfaces/surfaces';
 import {
@@ -52,6 +52,7 @@ import {
   ShowcaseConsentDto,
   ShowcaseListQuery,
 } from './engagement.dto';
+import { LoyaltyLifecycleService } from './lifecycle.service';
 import {
   AddReviewPhotosDto,
   AdjustPointsDto,
@@ -75,6 +76,12 @@ import {
 } from './loyalty.dto';
 import { LoyaltyService } from './loyalty.service';
 import {
+  LOYALTY_ANALYTICS_EXAMPLE,
+  LoyaltyAnalyticsDto,
+  LoyaltyAnalyticsQuery,
+} from './loyalty-analytics.dto';
+import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
+import {
   adminCampaignDto,
   adminReviewDto,
   adminShowcaseDto,
@@ -87,9 +94,6 @@ import {
   summaryDto,
   tasksDto,
 } from './loyalty-views';
-import { LoyaltyLifecycleService } from './lifecycle.service';
-import { LOYALTY_ANALYTICS_EXAMPLE, LoyaltyAnalyticsDto, LoyaltyAnalyticsQuery } from './loyalty-analytics.dto';
-import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
 import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
@@ -122,7 +126,11 @@ export class StoreLoyaltyController {
       'opened (D-492: ×1.5 points on a reorder of that product placed before `endsAt`; static date, no countdown).',
     implements: ['D-492', 'D-495'],
   })
-  @ApiSuccess(200, { description: 'Campaigns', type: LoyaltyCampaignListDto, example: { items: [CAMPAIGN_EXAMPLE] } })
+  @ApiSuccess(200, {
+    description: 'Campaigns',
+    type: LoyaltyCampaignListDto,
+    example: { items: [CAMPAIGN_EXAMPLE] },
+  })
   @ApiStandardErrors('validation.failed')
   async campaigns(
     @CurrentActor() actor: Actor,
@@ -732,7 +740,11 @@ export class AdminLoyaltyAnalyticsController {
       'Cached 5 minutes.',
     implements: ['D-495', 'D-480', 'D-488'],
   })
-  @ApiSuccess(200, { description: 'Analytics', type: LoyaltyAnalyticsDto, example: LOYALTY_ANALYTICS_EXAMPLE })
+  @ApiSuccess(200, {
+    description: 'Analytics',
+    type: LoyaltyAnalyticsDto,
+    example: LOYALTY_ANALYTICS_EXAMPLE,
+  })
   @ApiStandardErrors('validation.failed')
   async get(@Query() q: LoyaltyAnalyticsQuery): Promise<LoyaltyAnalyticsDto> {
     const r = await this.analytics.get(q.from, q.to);

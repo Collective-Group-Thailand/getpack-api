@@ -19,7 +19,11 @@ export function skuKeyOf(input: {
   const owner = input.companyId ? `company:${input.companyId}` : `customer:${input.customerUserId}`;
   return hex(
     sha256(
-      [owner, hex(specificationHash(input.productTypeCode, input.configuration)), hex(input.artworkSha256)].join('|'),
+      [
+        owner,
+        hex(specificationHash(input.productTypeCode, input.configuration)),
+        hex(input.artworkSha256),
+      ].join('|'),
     ),
   );
 }

@@ -151,7 +151,8 @@ export function failedCondition(
     return 'zone';
   const matching = matchingLines(c, lines);
   if (matching.length === 0) return 'product';
-  if (c.cartProductTypeCountGte && productTypeCount(lines) < c.cartProductTypeCountGte) return 'product_type_count';
+  if (c.cartProductTypeCountGte && productTypeCount(lines) < c.cartProductTypeCountGte)
+    return 'product_type_count';
   if (c.minQuantity && !matching.some((l) => l.quantity >= c.minQuantity!)) return 'quantity';
   if (c.minOrderValue) {
     const gross = matching.reduce((a, l) => a.add(D(l.net).mul(D(100).add(l.vatPct)).div(100)), ZERO);

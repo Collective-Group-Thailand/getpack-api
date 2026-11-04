@@ -84,7 +84,10 @@ export class EntryMultipliersDto {
   @ApiProperty({ example: '1.00' })
   promotion!: string;
 
-  @ApiProperty({ example: '2.25', description: 'tier × payment × reorder × promotion, at most ×3.00 (D-495)' })
+  @ApiProperty({
+    example: '2.25',
+    description: 'tier × payment × reorder × promotion, at most ×3.00 (D-495)',
+  })
   combined!: string;
 
   @ApiProperty({ example: false })
@@ -175,7 +178,11 @@ export class LoyaltySummaryDto {
   })
   bonusLots!: BonusLotDto[];
 
-  @ApiProperty({ type: 'integer', example: 1, description: 'My active points campaigns (reorder bonus, D-492)' })
+  @ApiProperty({
+    type: 'integer',
+    example: 1,
+    description: 'My active points campaigns (reorder bonus, D-492)',
+  })
   activeCampaigns!: number;
 
   @ApiProperty({ example: 'THB' })
@@ -260,7 +267,8 @@ export class PointsEntryDto {
   @ApiProperty({
     type: EntryMultipliersDto,
     nullable: true,
-    description: 'The D-495 multipliers of an `earn_order`; null for every other entry and for earlier orders',
+    description:
+      'The D-495 multipliers of an `earn_order`; null for every other entry and for earlier orders',
   })
   multipliers!: EntryMultipliersDto | null;
 
@@ -438,7 +446,10 @@ export class PublicReviewDto {
   @ApiProperty({ type: ReviewReplyDto, nullable: true })
   reply!: ReviewReplyDto | null;
 
-  @ApiProperty({ type: [ReviewPhotoDto], description: 'Scrubbed photos of the published review (D-490, D-442)' })
+  @ApiProperty({
+    type: [ReviewPhotoDto],
+    description: 'Scrubbed photos of the published review (D-490, D-442)',
+  })
   photos!: ReviewPhotoDto[];
 
   @ApiProperty({ format: 'date-time', example: '2026-10-25T10:00:00+07:00' })

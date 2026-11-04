@@ -675,7 +675,7 @@ export const SETTINGS: readonly SettingSeed[] = [
     },
     description:
       'D-493 lifecycle bonuses (`earn_bonus`): the first completed order earns `firstOrderBaht` (THB 300 = 120 points) ' +
-      'once per account, pending and credited with that order\'s points; win-back (worker `loyalty.winback`, daily ' +
+      "once per account, pending and credited with that order's points; win-back (worker `loyalty.winback`, daily " +
       '10:30): a customer whose last placed order is more than `inactiveDays` old, who can receive marketing on e-mail ' +
       'or LINE, gets `bonusBaht` (THB 100 = 40 points) expiring after `expiryDays`, at most once per `minDaysBetween` ' +
       'days, with `loyalty.winback_bonus`. Both under the D-476 cap (refused whole, audited)',
@@ -783,7 +783,7 @@ export const SETTINGS: readonly SettingSeed[] = [
       '`breakageMinMonths` months of data; repeat-order rate over `repeatWindowDays`; conversion windows of the reorder ' +
       'reminder, win-back and quote recovery. The liability itself is valued at `loyalty.expected_redemption_rate_pct`',
     decisions: ['D-495', 'D-480'],
-    ownerRole: 'finance',
+    ownerRole: 'finance_manager',
   },
   {
     key: 'referral.rules',

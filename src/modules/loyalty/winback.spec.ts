@@ -54,7 +54,13 @@ describe('LoyaltyLifecycleService.winback', () => {
       at: jest.fn().mockResolvedValue({
         value: {
           firstOrderBaht: '300.00',
-          winback: { enabled: true, bonusBaht: '100.00', inactiveDays: 90, expiryDays: 30, minDaysBetween: 180 },
+          winback: {
+            enabled: true,
+            bonusBaht: '100.00',
+            inactiveDays: 90,
+            expiryDays: 30,
+            minDaysBetween: 180,
+          },
         },
         versionId: 1n,
       }),

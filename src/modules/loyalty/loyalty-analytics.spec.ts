@@ -72,14 +72,16 @@ describe('loyalty analytics (D-495, D-480)', () => {
       setting: { findFirst: jest.fn().mockResolvedValue({ confirmationStatus: 'pending_cpa' }) },
     };
     const settings = { at: jest.fn().mockResolvedValue({ value: '60', versionId: 418n }) };
-    expect(await pointsLiabilityAt(db as never, settings as never, new Date('2026-11-04T03:00:00Z'))).toEqual({
-      outstandingPoints: 182400,
-      faceValue: '456000.00',
-      expectedRedemptionRatePct: '60',
-      rateConfirmation: 'pending_cpa',
-      rateSettingVersionId: '418',
-      estimatedLiability: '273600.00',
-    });
+    expect(await pointsLiabilityAt(db as never, settings as never, new Date('2026-11-04T03:00:00Z'))).toEqual(
+      {
+        outstandingPoints: 182400,
+        faceValue: '456000.00',
+        expectedRedemptionRatePct: '60',
+        rateConfirmation: 'pending_cpa',
+        rateSettingVersionId: '418',
+        estimatedLiability: '273600.00',
+      },
+    );
     expect(settings.at).toHaveBeenCalledWith(
       'loyalty.expected_redemption_rate_pct',
       expect.objectContaining({ at: new Date('2026-11-04T03:00:00Z') }),

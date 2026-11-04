@@ -8,7 +8,11 @@ export class LoyaltyAnalyticsQuery {
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
   from!: string;
 
-  @ApiProperty({ example: '2026-10', pattern: '^\\d{4}-(0[1-9]|1[0-2])$', description: 'At most 24 months after `from`' })
+  @ApiProperty({
+    example: '2026-10',
+    pattern: '^\\d{4}-(0[1-9]|1[0-2])$',
+    description: 'At most 24 months after `from`',
+  })
   @Matches(/^\d{4}-(0[1-9]|1[0-2])$/)
   to!: string;
 }
@@ -43,7 +47,11 @@ export class EarnedBySourceDto {
   @ApiProperty({ type: 'integer', example: 9800 })
   order!: number;
 
-  @ApiProperty({ type: 'integer', example: 2100, description: 'Sign-up, links, reviews, onboarding and P2 rewards' })
+  @ApiProperty({
+    type: 'integer',
+    example: 2100,
+    description: 'Sign-up, links, reviews, onboarding and P2 rewards',
+  })
   activity!: number;
 
   @ApiProperty({ type: 'integer', example: 400 })
@@ -101,12 +109,19 @@ export class AnalyticsBreakageDto {
   @ApiProperty({ type: 'integer', example: 7 })
   monthsOfData!: number;
 
-  @ApiProperty({ example: false, description: 'True from `loyalty.analytics.breakageMinMonths` (12) months of data' })
+  @ApiProperty({
+    example: false,
+    description: 'True from `loyalty.analytics.breakageMinMonths` (12) months of data',
+  })
   reliable!: boolean;
 }
 
 export class EarnSourceTotalDto {
-  @ApiProperty({ enum: ['order', 'activity', 'referral', 'bonus'], enumName: 'LoyaltyEarnSource', example: 'order' })
+  @ApiProperty({
+    enum: ['order', 'activity', 'referral', 'bonus'],
+    enumName: 'LoyaltyEarnSource',
+    example: 'order',
+  })
   source!: string;
 
   @ApiProperty({ type: 'integer', example: 98000 })

@@ -27,7 +27,12 @@ export class LoyaltyCampaignDto {
   @ApiProperty({ type: String, nullable: true, example: 'corrugated_rsc' })
   productTypeCode!: string | null;
 
-  @ApiProperty({ type: String, nullable: true, example: 'กล่องลูกฟูก', description: 'In the request language' })
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'กล่องลูกฟูก',
+    description: 'In the request language',
+  })
   productTypeName!: string | null;
 
   @ApiProperty({

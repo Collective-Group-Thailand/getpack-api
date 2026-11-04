@@ -10,12 +10,12 @@ import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { type SkuOrder, type SuggestionResult, suggestReorder } from './reorder-suggestion';
-import { skuKeyOf } from './sku-key';
 import {
   type AdminReorderSuggestionDto,
   type ReorderSuggestionDto,
   type StoreReorderSuggestionDto,
 } from './reorder-suggestions.dto';
+import { skuKeyOf } from './sku-key';
 
 const ACTOR = systemActor('reorder.suggestions');
 const date = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -275,7 +275,10 @@ export class ReorderSuggestionsService {
     if (rows.length === 0) return out;
     const reminders = await this.prisma.reorderReminder.findMany({
       where: {
-        OR: rows.map((r) => ({ skuKey: Buffer.from(r.skuSha256).toString('hex'), lastOrderId: r.lastOrderId })),
+        OR: rows.map((r) => ({
+          skuKey: Buffer.from(r.skuSha256).toString('hex'),
+          lastOrderId: r.lastOrderId,
+        })),
       },
       include: { campaign: true },
     });

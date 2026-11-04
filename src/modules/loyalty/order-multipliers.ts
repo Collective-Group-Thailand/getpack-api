@@ -35,7 +35,12 @@ export async function reorderCampaignFor(
   const key = await skuKeyOfOrder(db, order.reorderOfOrderId);
   const c = key ? campaigns.find((x) => x.skuKey === key) : undefined;
   return c
-    ? { id: c.id, publicId: c.publicId, multiplier: c.multiplier.toFixed(2), reorderReminderId: c.reorderReminderId }
+    ? {
+        id: c.id,
+        publicId: c.publicId,
+        multiplier: c.multiplier.toFixed(2),
+        reorderReminderId: c.reorderReminderId,
+      }
     : null;
 }
 
@@ -45,7 +50,7 @@ export async function groupPerks(db: Tx, orderGroupId: bigint): Promise<StoredPe
     where: { orderGroupId, status: { in: ['reserved', 'applied'] } },
     select: { snapshot: true },
   });
-  return rows.flatMap((r) => ((r.snapshot as { perks?: StoredPerk[] } | null)?.perks ?? []) as StoredPerk[]);
+  return rows.flatMap((r) => (r.snapshot as { perks?: StoredPerk[] } | null)?.perks ?? []);
 }
 
 /**
@@ -73,7 +78,10 @@ export async function orderFactors(
   const [setting, payments, campaign, perks] = await Promise.all([
     settings.at('loyalty.order_multipliers', { at, tx: db }),
     db.payment.findMany({
-      where: { orderGroupId: order.orderGroupId, status: { in: ['succeeded', 'partially_refunded', 'refunded'] } },
+      where: {
+        orderGroupId: order.orderGroupId,
+        status: { in: ['succeeded', 'partially_refunded', 'refunded'] },
+      },
       select: { method: true },
     }),
     reorderCampaignFor(db, order),

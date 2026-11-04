@@ -254,7 +254,10 @@ export class LoyaltyLifecycleService {
   async onCampaignStarted(event: DomainEventEnvelope): Promise<void> {
     const customerId = event.payload['customerId'];
     if (typeof customerId !== 'string') return;
-    await this.realtime.publish(`user:${customerId}`, { type: 'loyalty.campaign_started', id: event.aggregateId });
+    await this.realtime.publish(`user:${customerId}`, {
+      type: 'loyalty.campaign_started',
+      id: event.aggregateId,
+    });
   }
 
   /** `store.loyalty.campaigns`: my active campaigns and those of companies where I may order. */
@@ -262,7 +265,8 @@ export class LoyaltyLifecycleService {
     const companies = await this.companies.mine(userId);
     const ordering: bigint[] = [];
     for (const c of companies)
-      if (await this.companies.hasCompanyPermission(userId, c.id, 'company_orders.place')) ordering.push(c.id);
+      if (await this.companies.hasCompanyPermission(userId, c.id, 'company_orders.place'))
+        ordering.push(c.id);
     return this.prisma.loyaltyCampaign.findMany({
       where: {
         status: 'active',

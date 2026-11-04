@@ -1,4 +1,10 @@
-import { type AudienceFacts, audienceFailures, forYouOf, matchesAudience, productTypeCount } from './audience';
+import {
+  type AudienceFacts,
+  audienceFailures,
+  forYouOf,
+  matchesAudience,
+  productTypeCount,
+} from './audience';
 import { evaluatePromotions, failedCondition, type PromotionContext } from './promotion-engine';
 
 const FACTS: AudienceFacts = {
@@ -25,10 +31,9 @@ describe('audience segments (D-494)', () => {
 
   it('needs every key present (AND), any value inside a key (OR)', () => {
     expect(matchesAudience({ tiers: ['silver'], businessTypes: ['food'] }, FACTS)).toBe(true);
-    expect(audienceFailures({ tiers: ['silver'], businessTypes: ['apparel'], inactiveDaysGte: 200 }, FACTS)).toEqual([
-      'businessTypes',
-      'inactiveDaysGte',
-    ]);
+    expect(
+      audienceFailures({ tiers: ['silver'], businessTypes: ['apparel'], inactiveDaysGte: 200 }, FACTS),
+    ).toEqual(['businessTypes', 'inactiveDaysGte']);
   });
 
   it('never matches business types without a packaging profile, nor inactivity without an order', () => {
@@ -64,7 +69,9 @@ describe('audience segments (D-494)', () => {
     };
     expect(failedCondition({ audience: { tiers: ['gold'] } }, [line], ctx)).toBe('audience');
     expect(failedCondition({ audience: { tiers: ['silver'] } }, [line], ctx)).toBeNull();
-    expect(failedCondition({ audience: { tiers: ['silver'] } }, [line], { ...ctx, audience: null })).toBe('audience');
+    expect(failedCondition({ audience: { tiers: ['silver'] } }, [line], { ...ctx, audience: null })).toBe(
+      'audience',
+    );
     const result = evaluatePromotions(
       [
         {
@@ -93,7 +100,10 @@ describe('the "สำหรับคุณ" tab', () => {
       reason: 'ordered_product_type',
     });
     expect(forYouOf({ audience: { tiers: ['silver'] } }, FACTS)).toEqual({ forYou: true, reason: 'tier' });
-    expect(forYouOf({ audience: { businessTypes: ['food'] } }, FACTS)).toEqual({ forYou: true, reason: null });
+    expect(forYouOf({ audience: { businessTypes: ['food'] } }, FACTS)).toEqual({
+      forYou: true,
+      reason: null,
+    });
     expect(forYouOf({ audience: { inactiveDaysGte: 90 } }, FACTS)).toEqual({ forYou: true, reason: null });
     expect(forYouOf({ audience: { tiers: ['gold'] } }, FACTS)).toEqual({ forYou: false, reason: null });
     // No audience: only deals for product types I ordered.
@@ -105,7 +115,10 @@ describe('the "สำหรับคุณ" tab', () => {
   });
 
   it('signed out: new-customer deals and deals with no audience', () => {
-    expect(forYouOf({ audience: { newCustomer: true } }, null)).toEqual({ forYou: true, reason: 'new_customer' });
+    expect(forYouOf({ audience: { newCustomer: true } }, null)).toEqual({
+      forYou: true,
+      reason: 'new_customer',
+    });
     expect(forYouOf({}, null)).toEqual({ forYou: true, reason: null });
     expect(forYouOf({ audience: { tiers: ['silver'] } }, null).forYou).toBe(false);
     expect(forYouOf({ audience: { newCustomer: true, tiers: ['silver'] } }, null).forYou).toBe(false);

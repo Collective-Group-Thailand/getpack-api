@@ -13,12 +13,17 @@ import { countedBefore, countedBetween, pointsLiabilityAt } from './points-liabi
 
 const CACHE_SECONDS = 300;
 const DAY_MS = 86_400_000;
-const D = (v: { toString(): string } | string | number | null | undefined) => new MoneyDecimal((v ?? 0).toString());
+const D = (v: { toString(): string } | string | number | null | undefined) =>
+  new MoneyDecimal((v ?? 0).toString());
 const monthStart = (month: string) => startOfBangkokDay(`${month}-01`);
 const nextMonth = (month: string) => addCalendarDays(`${month}-28`, 4).slice(0, 7);
 
 /** The GL balance of the points liability (account 2330) at an instant, credit positive (a liability). */
-export async function ledgerBalance2330(prisma: PrismaService, entityId: bigint, until: Date): Promise<string> {
+export async function ledgerBalance2330(
+  prisma: PrismaService,
+  entityId: bigint,
+  until: Date,
+): Promise<string> {
   const [row] = await prisma.$queryRaw<{ amount: string | null }[]>`
     SELECT sum(l.credit - l.debit)::text AS amount
       FROM journal_lines l
@@ -48,7 +53,9 @@ export class LoyaltyAnalyticsService {
     const months = monthsBetween(from, to, 24);
     if (!months)
       throw new DomainException('validation.failed', {
-        errors: [{ path: 'from', code: 'range', message: 'from and to are YYYY-MM, from ≤ to, at most 24 months' }],
+        errors: [
+          { path: 'from', code: 'range', message: 'from and to are YYYY-MM, from ≤ to, at most 24 months' },
+        ],
       });
     const key = `getpack:loyalty:analytics:${from}:${to}`;
     const cached = await this.redis.get(key).catch(() => null);
@@ -104,7 +111,9 @@ export class LoyaltyAnalyticsService {
     // --- breakage (trailing window ending `to`)
     const windowMonths = analytics.value.breakageMinMonths;
     const windowStart = monthStart(
-      new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - windowMonths, 1)).toISOString().slice(0, 7),
+      new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - windowMonths, 1))
+        .toISOString()
+        .slice(0, 7),
     );
     const [issued, expired, first] = await Promise.all([
       this.prisma.$queryRaw<{ points: bigint | null }[]>`
@@ -116,7 +125,10 @@ export class LoyaltyAnalyticsService {
       this.prisma.pointsEntry.findFirst({ orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     ]);
     const monthsOfData = first
-      ? Math.max(0, Math.min(windowMonths, Math.ceil((end.getTime() - first.createdAt.getTime()) / (30.4375 * DAY_MS))))
+      ? Math.max(
+          0,
+          Math.min(windowMonths, Math.ceil((end.getTime() - first.createdAt.getTime()) / (30.4375 * DAY_MS))),
+        )
       : 0;
 
     // --- earn vs redeem (period)
@@ -124,7 +136,9 @@ export class LoyaltyAnalyticsService {
       this.prisma.$queryRaw<{ entry_type: string; points: bigint }[]>`
         SELECT entry_type::text AS entry_type, sum(points) AS points FROM points_ledger
          WHERE entry_type::text LIKE 'earn%' AND ${countedBetween(start, end)} GROUP BY 1`,
-      this.prisma.$queryRaw<{ tier: string; members: bigint; earned: bigint | null; redeemed: bigint | null }[]>`
+      this.prisma.$queryRaw<
+        { tier: string; members: bigint; earned: bigint | null; redeemed: bigint | null }[]
+      >`
         SELECT COALESCE(m.tier::text, 'member') AS tier, count(DISTINCT p.user_id) AS members,
                sum(p.points) FILTER (WHERE p.entry_type::text LIKE 'earn%') AS earned,
                -sum(p.points) FILTER (WHERE p.entry_type = 'redeem') AS redeemed
@@ -136,7 +150,9 @@ export class LoyaltyAnalyticsService {
     ]);
     const bySource = EARN_SOURCES.map((source) => ({
       source,
-      earned: bySourceRows.filter((r) => sourceOf(r.entry_type) === source).reduce((a, r) => a + Number(r.points), 0),
+      earned: bySourceRows
+        .filter((r) => sourceOf(r.entry_type) === source)
+        .reduce((a, r) => a + Number(r.points), 0),
     }));
     const byTier = byTierRows.map((r) => ({
       tier: r.tier,
@@ -245,7 +261,11 @@ export class LoyaltyAnalyticsService {
         SELECT count(*) AS sent, count(*) FILTER (WHERE status = 'completed') AS converted FROM survey_instances
          WHERE opened_at >= ${start} AND opened_at < ${end}`,
     ]);
-    const row = (programme: string, r: { sent: bigint; converted: bigint } | undefined, windowDays: number) => {
+    const row = (
+      programme: string,
+      r: { sent: bigint; converted: bigint } | undefined,
+      windowDays: number,
+    ) => {
       const sent = Number(r?.sent ?? 0);
       const converted = Number(r?.converted ?? 0);
       return { programme, sent, converted, ratePct: pct(converted, sent, sent), windowDays };
