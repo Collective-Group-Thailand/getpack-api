@@ -34,6 +34,9 @@ import { type Response } from 'express';
 
 import { campaignDto, couponDto, promotionDto } from './promotion-views';
 import {
+  AGENT_PERFORMANCE_EXAMPLE,
+  AgentPerformanceDto,
+  AgentPerformanceQuery,
   AudienceEstimateDto,
   AudienceEstimateQuery,
   CAMPAIGN_EXAMPLE,
@@ -308,8 +311,9 @@ export class AdminPromotionsController {
     description:
       'Reserved and applied redemptions of a campaign or promotion (or all) in a period: discounts given, ' +
       'amounts capped by the margin guard or budget, order groups, their gross and customers (D-053). P1.5 adds the ' +
-      "deals surface: uses, deal page views, wallet saves and agents' share-link visitors per agent code.",
-    implements: ['D-053', 'D-154', 'D-481'],
+      "deals surface: uses, deal page views, wallet saves and agents' share-link visitors per agent code; P2 (D-495) " +
+      'adds per agent: sign-ups, customers, paid order groups, gross, redemptions and discount of the promotions.',
+    implements: ['D-053', 'D-154', 'D-481', 'D-495'],
   })
   @ApiSuccess(200, { description: 'Report', type: PromotionReportDto, example: REPORT_EXAMPLE })
   @ApiStandardErrors('validation.failed')
@@ -331,6 +335,32 @@ export class AdminPromotionsController {
       ...(q.to && { to: new Date(q.to) }),
     };
     return { ...(await this.promotions.report(where, scope)), currency: 'THB' };
+  }
+
+  @Get('agent-performance')
+  @Can('promotions.read')
+  @ApiEndpoint({
+    id: 'admin.promotions.agentPerformance',
+    summary: 'Agent share-link performance per deal',
+    description:
+      "One row per agent × promotion from the agents' `?ref=` links (D-495): visitors and visits, sign-ups after the " +
+      'visit, customers and paid order groups within `agents.rules.linkCookieDays`, their gross, and the ' +
+      "promotion's redemptions and discount on them. Period = first visit. CSV through `admin.exports.create` " +
+      '(resource `promotion_agent_performance`).',
+    implements: ['D-495', 'D-417'],
+  })
+  @ApiPaginated(AgentPerformanceDto, { example: AGENT_PERFORMANCE_EXAMPLE })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  async agentPerformance(@Query() q: AgentPerformanceQuery) {
+    const { rows, total } = await this.promotions.agentPerformanceList({
+      ...(q.from && { from: new Date(q.from) }),
+      ...(q.to && { to: new Date(q.to) }),
+      agentCode: q.agentCode,
+      promotionPublicId: q.promotionId,
+      page: q.page,
+      perPage: q.perPage,
+    });
+    return { data: rows, meta: { page: q.page, perPage: q.perPage, total } };
   }
 
   @Get(':promotionId/audience-estimate')

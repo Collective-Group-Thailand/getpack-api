@@ -1080,6 +1080,72 @@ export class PromotionRefAgentDto {
 
   @ApiProperty({ type: 'integer', example: 30 })
   visits!: number;
+
+  @ApiProperty({ type: 'integer', example: 3, description: 'P2: visitors whose account was created after the visit' })
+  signups!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 2,
+    description: 'P2: customers with a paid order group after the visit, within `agents.rules.linkCookieDays`',
+  })
+  customers!: number;
+
+  @ApiProperty({ type: 'integer', example: 2, description: 'P2: those paid order groups' })
+  orderGroups!: number;
+
+  @ApiProperty({ example: '38400.00', description: 'P2: their gross (incl. VAT)' })
+  grossAmount!: string;
+
+  @ApiProperty({ example: '1920.00', description: "P2: the promotion's discount on them (before VAT)" })
+  discountAmount!: string;
+
+  @ApiProperty({ type: 'integer', example: 2, description: "P2: the promotion's redemptions on them" })
+  redemptions!: number;
+}
+
+export class AgentPerformanceDto extends PromotionRefAgentDto {
+  @ApiProperty({ format: 'uuid', example: IDS.promotion })
+  promotionId!: string;
+
+  @ApiProperty({ example: 'ลด 10% ลูกค้าใหม่' })
+  promotionName!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: 'นายตัวแทน ทดสอบ' })
+  agentName!: string | null;
+}
+
+export class AgentPerformanceQuery extends PageQuery {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    example: '2026-11-01T00:00:00+07:00',
+    description: 'First visit from',
+  })
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-01T00:00:00+07:00',
+    description: 'First visit before',
+  })
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  @ApiPropertyOptional({ example: 'AGT0042' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  agentCode?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  promotionId?: string;
 }
 
 export const REPORT_EXAMPLE: PromotionReportDto = {
@@ -1093,7 +1159,19 @@ export const REPORT_EXAMPLE: PromotionReportDto = {
   uses: 42,
   views: 1250,
   saves: 64,
-  refAgents: [{ agentCode: 'AGT0042', visitors: 12, visits: 30 }],
+  refAgents: [
+    {
+      agentCode: 'AGT0042',
+      visitors: 12,
+      visits: 30,
+      signups: 3,
+      customers: 2,
+      orderGroups: 2,
+      grossAmount: '38400.00',
+      discountAmount: '1920.00',
+      redemptions: 2,
+    },
+  ],
   currency: 'THB',
 };
 
@@ -1176,3 +1254,10 @@ export class AudienceEstimateDto {
   @ApiProperty({ example: true })
   rounded!: boolean;
 }
+
+export const AGENT_PERFORMANCE_EXAMPLE: AgentPerformanceDto = {
+  ...REPORT_EXAMPLE.refAgents[0]!,
+  promotionId: IDS.promotion,
+  promotionName: 'ลด 10% ลูกค้าใหม่',
+  agentName: 'นายตัวแทน ทดสอบ',
+};

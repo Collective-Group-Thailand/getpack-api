@@ -32,6 +32,7 @@ import {
   readDisplay,
   storedDisplay,
 } from './promotion-display';
+import { agentPerformance, linkCookieDays } from './agent-performance';
 import { type Audience, AUDIENCE_TIERS } from './audience';
 import { BundlePricingService } from './bundle-pricing.service';
 import { assertPromotionShape, AUDIENCE_SCHEMA } from './promotion-schemas';
@@ -910,21 +911,62 @@ export class PromotionsAdminService {
     return out;
   }
 
-  /** `?ref=` attributions per agent code on the promotions in scope (report column `refAgents`). */
+  /**
+   * `?ref=` attributions per agent code on the promotions in scope (report column `refAgents`): visitors and visits
+   * (P1.5) and, P2 (D-495), sign-ups, customers, paid order groups, their gross, and the promotion's redemptions and
+   * discount on them (`agent-performance.ts`).
+   */
   async refAgents(promotionWhere: Prisma.PromotionWhereInput, period: { from?: Date; to?: Date } = {}) {
-    const rows = await this.prisma.promotionRefAttribution.groupBy({
-      by: ['agentCode'],
-      where: {
-        promotion: promotionWhere,
-        ...((period.from || period.to) && {
-          firstSeenAt: { ...(period.from && { gte: period.from }), ...(period.to && { lt: period.to }) },
-        }),
-      },
-      _count: { _all: true },
-      _sum: { hits: true },
-      orderBy: { agentCode: 'asc' },
+    const ids = (await this.prisma.promotion.findMany({ where: promotionWhere, select: { id: true } })).map(
+      (p) => p.id,
+    );
+    const rows = await agentPerformance(this.prisma, {
+      promotionIds: ids,
+      ...period,
+      byPromotion: false,
+      cookieDays: await linkCookieDays(this.prisma),
     });
-    return rows.map((r) => ({ agentCode: r.agentCode, visitors: r._count._all, visits: r._sum.hits ?? 0 }));
+    return rows.map(({ promotionId: _promotionId, ...row }) => row);
+  }
+
+  /** `admin.promotions.agentPerformance`: one row per agent × promotion in the period (D-495). */
+  async agentPerformanceList(filter: {
+    from?: Date;
+    to?: Date;
+    agentCode?: string;
+    promotionPublicId?: string;
+    page: number;
+    perPage: number;
+  }) {
+    const promotions = await this.prisma.promotion.findMany({
+      where: filter.promotionPublicId ? { publicId: filter.promotionPublicId } : {},
+      select: { id: true, publicId: true, name: true },
+    });
+    if (filter.promotionPublicId && promotions.length === 0) throw new DomainException('http.not_found');
+    const rows = await agentPerformance(this.prisma, {
+      promotionIds: promotions.map((p) => p.id),
+      from: filter.from,
+      to: filter.to,
+      agentCode: filter.agentCode,
+      byPromotion: true,
+      cookieDays: await linkCookieDays(this.prisma),
+    });
+    const agents = await this.prisma.salesAgent.findMany({
+      where: { code: { in: [...new Set(rows.map((r) => r.agentCode))] } },
+      select: { code: true, legalName: true },
+    });
+    const byId = new Map(promotions.map((p) => [p.id, p]));
+    const names = new Map(agents.map((a) => [a.code, a.legalName]));
+    const items = rows.map((r) => ({
+      ...r,
+      promotionId: byId.get(r.promotionId!)!.publicId,
+      promotionName: byId.get(r.promotionId!)!.name,
+      agentName: names.get(r.agentCode) ?? null,
+    }));
+    return {
+      rows: items.slice((filter.page - 1) * filter.perPage, filter.page * filter.perPage),
+      total: items.length,
+    };
   }
 
   // --- audience estimate (D-494) -------------------------------------------------------------------------
