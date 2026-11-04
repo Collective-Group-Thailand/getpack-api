@@ -75,3 +75,24 @@ pnpm launch:settings                   # SETTINGS-REVIEW.md should not change
 - UAT bundle presets have empty configurations: Marketing completes them before publishing (`bundle_unpriceable`).
 - `contract/openapi.json` comes from a no-check emit; re-run `pnpm contract:build` on the Mac.
 - The expression indexes and CHECKs of migration 06 are not declared in Prisma (as in P1 / P1.5).
+
+## Integration (2026-11-04)
+
+- **D-496 — Finance reads loyalty analytics; read-only** (owner-delegated). The open issue above was wrong: `finance`
+  and `finance_manager` already held `loyalty.read` (since the IAM catalogue of 2026-09-27) and no loyalty write. The
+  RBAC model gates by resource and `analytics.*` is the B6.1 sales-analytics domain, so no narrower permission was
+  added: `loyalty.read` now says it includes the loyalty analytics (D-496 in its `decisionRefs`), `docs/rbac.md` was
+  updated by hand to the renderer's exact output (`rbac:build` needs `build:fast` — `rbac-doc.spec.ts` compares the
+  committed file with `renderRbacDoc()` and passes), `roles.catalog.spec.ts` pins "loyalty.read and nothing else" for
+  both finance roles, and the analytics e2e signs in as the Finance Manager (analytics + campaigns 200). The contract
+  is unchanged (`x-required-permissions` stays `loyalty.read`; permission descriptions are not in it), so no
+  regeneration or `contract:lint` was needed. D-496 is the same row in both repos' `docs/decisions.md`.
+- **Web adoption.** getpack-web pinned this branch's `contract/openapi.json` (09338241) and moved every P2 call to the
+  generated client; WEB-P2-NOTES §7 lists what it followed. Two web asks stay open as contract requests for the API:
+  `store.reviews.reward-preview` (review / photo reward before a review exists) and `store.orders.reviewable` (an
+  `order.review` next action or `reviewable` flag). Survey template code uniqueness is already served
+  (`validation.failed`, `code` · `taken`).
+- **Gates here** (Linux VM): targeted `tsc` (IAM catalogue + spec; the e2e spec against a stub of
+  `test/support/commerce-e2e.ts`, as P1.5) PASS; ESLint (temporary tsconfig limited to the files — the project service
+  runs out of memory here) PASS; Prettier PASS; unit `src/modules/iam` + `seed-data.spec.ts` (7 suites, 38 tests,
+  Node 24) PASS. e2e not run (no PostgreSQL / Redis): `pnpm test:e2e -- loyalty-analytics` on the Mac.
