@@ -1,5 +1,23 @@
 # API changes — P1.5 Deals surface (contract both sides build against)
 
+> **2026-11-04 — API build notes (deviations the codebase required; the sections below are updated to match):**
+> 1. **Ladder path/id**: every store quotation route lives under `/v1/store/quotes` (`store.quotes.*`), so the ladder is
+>    `GET /v1/store/quotes/{quoteId}/ladder` — **`store.quotes.ladder`** (not `/quotations/…`, `store.quotations.ladder`).
+>    It also accepts `?quantity=` (the option in view) and `?anonymousId=` (configurator before sign-in, like
+>    `store.quotes.get`). No `/pricing/ladder?spec` endpoint: before a quotation exists the configurator already gets every quantity option from `store.quotes.calculate` / `calculateBatch` and can show the same rows.
+> 2. **Ladder rows** always carry `current: boolean` and `savingPct: string | null` (never absent keys).
+> 3. **Error codes** use the existing namespace: `promotions.already_saved`, `promotions.not_saveable` (both 409);
+>    the admin publish guard answers `promotions.not_publishable` (422, `errors[]` lists each failed rule) and a slug
+>    already used by a non-hidden promotion `promotions.slug_taken` (409).
+> 4. **`benefit.kind`** adds `tiered` and `perk` (unit-price override, free design / mock-up / revision rounds, bonus
+>    points) next to `percent | amount | free_shipping | points_multiplier`, so every v1 benefit has a card.
+> 5. **`unlisted`** deals are served by `getPublic` (by their link) but never by `listPublic`; `hidden` is served nowhere.
+> 6. **Slug** is its own column (`promotions.slug`, unique among non-hidden promotions); admin writes it as
+>    `display.slug` and reads it back in `display.slug`. The hero image is `promotions.hero_image_file_id`
+>    (`display.heroImageKey` is not stored; responses give `heroImageUrl`).
+> 7. **applicable-codes** items also carry `stacking` and `onCart`; `notYet` items carry `promotionId`.
+> 8. **Dates** are Bangkok-offset strings like every API date; `saving` is VAT-exclusive (the checkout discount amount).
+
 Source: PLAN §3.5, §7 Phase 1.5, §8 Phase 1.5; D-481 (DEC-9), D-484, D-486. Money as decimal strings; dates +07:00;
 no factory data anywhere (GLOBAL-RULES §1). The API agent may adjust paths or ids where the codebase demands it
 (e.g. operation-id rules), but must then update this file and say why at the top.
@@ -50,8 +68,8 @@ promotion is not shown.
 
 ### POST /v1/store/promotions/{id}/actions/save — `store.promotions.save` (customer)
 
-Writes `customer_saved_coupons`. Returns 201 `{ myStatus: "saved" }`, or 409 `promotion.already_saved` /
-`promotion.not_saveable`.
+Writes `customer_saved_coupons`. Returns 201 `{ myStatus: "saved" }`, or 409 `promotions.already_saved` /
+`promotions.not_saveable`.
 
 ### GET /v1/store/cart/applicable-codes — `store.cart.applicableCodes` (customer)
 
@@ -65,7 +83,7 @@ Codes I hold (saved, plus personally issued) that pass the same `checkCode` as m
 
 The `saving` value must equal what `checkCode` / apply computes (gate 9). `best` marks the highest saving.
 
-### GET /v1/store/quotations/{id}/ladder — `store.quotations.ladder` (customer, own quotation)
+### GET /v1/store/quotes/{quoteId}/ladder — `store.quotes.ladder` (customer or anonymous session, own quotation)
 
 Also `GET /v1/store/pricing/ladder?…spec` if the configurator has no quotation yet (agent decides; reuse the
 existing tier/`tierHint` data, **no new pricing**):

@@ -49,7 +49,7 @@ function offerView(c: CouponRow, reason: string | null): PromotionOffer {
     firstOrderOnly?: boolean;
     paymentMethods?: string[];
   };
-  const ends = [c.promotion.endsAt, c.promotion.campaign?.endsAt].filter((d): d is Date => !!d);
+  const ends = [c.promotion.endsAt, c.promotion.campaign?.endsAt, c.expiresAt].filter((d): d is Date => !!d);
   return {
     code: c.code,
     title: c.promotion.name,
