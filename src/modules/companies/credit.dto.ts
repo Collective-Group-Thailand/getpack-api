@@ -1,4 +1,5 @@
 import { PageQuery } from '@common/pagination/pagination.dto';
+import { B2bCompanyDto } from '@modules/b2b/b2b.dto';
 import { AgingBucketsDto } from '@modules/receivables/receivables.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRefDto } from '@platform/approvals/approvals.dto';
@@ -334,14 +335,6 @@ export class CreditUpliftQuery extends PageQuery {
   aboveCap?: boolean;
 }
 
-export class CreditUpliftCompanyDto {
-  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000c0001' })
-  id!: string;
-
-  @ApiProperty({ example: 'บริษัท ตัวอย่าง จำกัด' })
-  legalName!: string;
-}
-
 export class CreditUpliftPendingDto {
   @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000a9002' })
   approvalId!: string;
@@ -354,8 +347,8 @@ export class CreditUpliftDto {
   @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000b1001' })
   versionId!: string;
 
-  @ApiProperty({ type: CreditUpliftCompanyDto })
-  company!: CreditUpliftCompanyDto;
+  @ApiProperty({ type: B2bCompanyDto })
+  company!: B2bCompanyDto;
 
   @ApiProperty({
     enum: ['member', 'silver', 'gold', 'platinum'],

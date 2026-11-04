@@ -306,7 +306,7 @@ export class AdminRewardCatalogController {
   @HttpCode(200)
   @Can('promotions.manage')
   @itemParam
-  @ApiParam({ name: 'action', enum: ['activate', 'pause', 'archive'] })
+  @ApiParam({ name: 'action', enum: ['activate', 'pause', 'archive'], enumName: 'RewardItemAction' })
   @ApiEndpoint({
     id: 'admin.rewardCatalog.action',
     summary: 'Activate, pause or archive a reward item',

@@ -563,10 +563,5 @@ export class AdminRedemptionQuery extends PageQuery {
   customerId?: string;
 }
 
-export class CancelRedemptionDto {
-  @ApiProperty({ example: 'ลูกค้าขอยกเลิก — แลกผิดรายการ', minLength: 10 })
-  @IsString()
-  @MinLength(10)
-  @MaxLength(500)
-  reason!: string;
-}
+/** A reason of at least 10 characters (the shared reason body; D-498 staff cancel). */
+export { DownloadWithReasonDto as CancelRedemptionDto } from '@platform/files/files.dto';

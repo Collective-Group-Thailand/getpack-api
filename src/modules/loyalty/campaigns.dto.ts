@@ -194,7 +194,7 @@ export class CreateLoyaltyCampaignDto {
   @MaxLength(120)
   name!: string;
 
-  @ApiProperty({ enum: ['admin_rule'], example: 'admin_rule' })
+  @ApiProperty({ enum: ['admin_rule'], enumName: 'LoyaltyCampaignCreateKind', example: 'admin_rule' })
   @IsIn(['admin_rule'])
   kind!: 'admin_rule';
 
@@ -278,13 +278,7 @@ export class UpdateLoyaltyCampaignDto {
   reason?: string;
 }
 
-export class CancelLoyaltyCampaignDto {
-  @ApiPropertyOptional({ example: 'ยกเลิกตามแผนการตลาดใหม่' })
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  reason?: string;
-}
+export { OptionalReasonDto as CancelLoyaltyCampaignDto } from '@common/dto/optional-reason.dto';
 
 export const CREATE_CAMPAIGN_EXAMPLE = {
   name: 'สะสมแต้มกล่องลูกฟูก ×1.5',

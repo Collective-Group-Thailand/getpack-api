@@ -430,7 +430,7 @@ export class CreatePromotionDto {
 
   @ApiPropertyOptional({
     enum: [1, 2],
-    enumName: 'PromotionBenefitSchemaVersion',
+    enumName: 'PromotionConditionsSchemaVersion',
     example: 1,
     description:
       'Benefit schema (D-497): 2 adds `free_sample`, `free_rush`, `free_addon`, `revision_round` and a capped ' +
@@ -666,7 +666,7 @@ export class UpdatePromotionDto {
 
   @ApiPropertyOptional({
     enum: [1, 2],
-    enumName: 'PromotionBenefitSchemaVersion',
+    enumName: 'PromotionConditionsSchemaVersion',
     example: 1,
     description:
       'Benefit schema (D-497): 2 adds `free_sample`, `free_rush`, `free_addon`, `revision_round` and a capped ' +
@@ -870,7 +870,7 @@ export class CapacityDealApprovalRefDto {
 
   @ApiProperty({
     enum: ['pending', 'approved', 'rejected', 'withdrawn', 'expired'],
-    enumName: 'CapacityDealApprovalStatus',
+    enumName: 'ApprovalStatus',
     example: 'pending',
   })
   status!: string;

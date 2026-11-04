@@ -9,7 +9,12 @@ import {
   PutPackagingProfileDto,
   TASKS_EXAMPLE,
 } from '@modules/loyalty/activity-rewards.dto';
-import { CAMPAIGN_EXAMPLE, LoyaltyCampaignDto, LoyaltyCampaignListDto } from '@modules/loyalty/campaigns.dto';
+import {
+  ADMIN_RULE_CAMPAIGN_EXAMPLE,
+  CAMPAIGN_EXAMPLE,
+  LoyaltyCampaignDto,
+  LoyaltyCampaignListDto,
+} from '@modules/loyalty/campaigns.dto';
 import {
   DATA_REFRESH_EXAMPLE,
   DataRefreshAddressDto,
@@ -29,7 +34,20 @@ import {
   ReviewPhotoDto,
   SUMMARY_EXAMPLE,
 } from '@modules/loyalty/loyalty.dto';
+import { ActiveMultiplierDto, EntryRewardDto, LoyaltyPerkDto } from '@modules/loyalty/loyalty.dto';
+import { conditionLines } from '@modules/loyalty/rewards';
+import {
+  REDEMPTION_EXAMPLE,
+  REWARD_ITEM_EXAMPLE,
+  RewardCouponDto,
+  RewardItemDto,
+  RewardItemRefDto,
+  RewardListDto,
+  RewardRedemptionDto,
+} from '@modules/loyalty/rewards.dto';
 import { FOR_YOU_REASONS } from '@modules/promotions/audience';
+import { benefitSummary } from '@modules/promotions/benefit-summary';
+import { capacityDealDisplay } from '@modules/promotions/capacity-outlook';
 import { dealBenefit, dealConditions, NOT_YET_REASONS, notYetText } from '@modules/promotions/deals';
 import {
   APPLICABLE_CODES_EXAMPLE,
@@ -50,6 +68,7 @@ import {
   DealSavedDto,
   NotYetCodeDto,
 } from '@modules/promotions/deals.dto';
+import { DealRewardDto, REWARD_DEAL_EXAMPLE } from '@modules/promotions/deals.dto';
 import {
   LADDER_EXAMPLE,
   LadderPromoHintDto,
@@ -509,6 +528,109 @@ describe('P2 loyalty store responses carry no factory data (D-435, D-481, D-494,
     ).toEqual([]);
     expect([notYetText('audience', 'th'), notYetText('audience', 'en')].join(' ')).not.toMatch(
       /inactive|business|ไม่ได้สั่ง|ประเภทธุรกิจ/i,
+    );
+  });
+});
+
+/**
+ * P3 (API-CHANGES-P3.md, D-497…D-503): the reward catalogue, my coupons, the deals points tab, tier perks and active
+ * multipliers are store responses too; capacity deals are aggregated per product type and their copy never names a
+ * factory or capacity.
+ */
+describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502, GLOBAL-RULES §1)', () => {
+  const P3_OPERATIONS = [
+    'store.rewards.list',
+    'store.rewards.redeem',
+    'store.rewards.listMine',
+    'store.rewards.cancel',
+    'store.promotions.listPublic',
+    'store.loyalty.get',
+    'store.loyalty.campaigns',
+  ];
+  const DTOS = [
+    RewardListDto,
+    RewardItemDto,
+    RewardRedemptionDto,
+    RewardItemRefDto,
+    RewardCouponDto,
+    DealRewardDto,
+    LoyaltyPerkDto,
+    ActiveMultiplierDto,
+    EntryRewardDto,
+    LoyaltySummaryDto,
+    LoyaltyCampaignDto,
+  ];
+  const EXAMPLES = [
+    { balance: 214, items: [REWARD_ITEM_EXAMPLE] },
+    REDEMPTION_EXAMPLE,
+    REWARD_DEAL_EXAMPLE,
+    SUMMARY_EXAMPLE,
+    { items: [ADMIN_RULE_CAMPAIGN_EXAMPLE] },
+  ];
+
+  it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
+    const ids = new Set(storeOperations.map(({ operation }) => operation.operationId));
+    expect(P3_OPERATIONS.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it('declare no factory field and show no factory word in their DTOs and examples', () => {
+    const fields = DTOS.flatMap((dto) =>
+      ((Reflect.getMetadata(SWAGGER_PROPERTIES, dto.prototype) as string[] | undefined) ?? []).map(
+        (name) => `${dto.name}.${name.replace(/^:/, '')}`,
+      ),
+    );
+    expect(fields.length).toBeGreaterThan(50);
+    expect(fields.filter((f) => FORBIDDEN.test(f.split('.').pop()!))).toEqual([]);
+    const texts = exampleStringsOf({ example: EXAMPLES });
+    expect(texts.length).toBeGreaterThan(20);
+    expect(texts.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+    expect(exampleKeysOf({ example: EXAMPLES }).filter((k) => FORBIDDEN.test(k))).toEqual([]);
+  });
+
+  it('words rewards, perks and capacity deals without a factory or capacity word (D-497, D-502)', () => {
+    const words = [
+      ...(['th', 'en'] as const).flatMap((lang) => [
+        ...conditionLines(
+          {
+            kind: 'free_rush',
+            constraints: { minOrderValue: '2000.00', perUserEveryMonths: 3 },
+            tierRequired: 'gold',
+          },
+          lang,
+        ),
+        notYetText('rush_unavailable', lang),
+        notYetText('no_sample_line', lang),
+        notYetText('addon_not_selected', lang),
+        notYetText('no_design_service', lang),
+        notYetText('points_cap', lang),
+      ]),
+      ...[
+        { type: 'free_rush', daysSaved: 2 },
+        { type: 'free_sample', maxAmount: '500.00' },
+        { type: 'free_addon', addonCode: 'spot_uv' },
+        { type: 'revision_round', rounds: 1 },
+      ].flatMap((b) => Object.values(benefitSummary(b))),
+      ...Object.values(
+        capacityDealDisplay(
+          { th: 'กล่องลูกฟูก', en: 'corrugated boxes' },
+          {
+            enabled: true,
+            minFreePct: 30,
+            discountPct: 5,
+            leadTimeDaysSaved: 3,
+            horizonWeeks: 1,
+            minWeeklyCapacityUnits: 1,
+            validityDays: 7,
+          },
+          true,
+        ),
+      )
+        .filter((v): v is Record<string, string> => !!v && typeof v === 'object')
+        .flatMap((v) => Object.values(v)),
+    ];
+    expect(words.length).toBeGreaterThan(20);
+    expect(words.filter((w) => /factory|โรงงาน|capacity|กำลังการผลิต|partner|พาร์ตเนอร์/i.test(w))).toEqual(
+      [],
     );
   });
 });

@@ -9,18 +9,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { CapacityDealsService } from './capacity-deals.service';
-
-class CapacityDealApprovalDto {
-  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000a9001' })
-  id!: string;
-
-  @ApiProperty({
-    enum: ['pending', 'approved', 'rejected', 'withdrawn', 'expired'],
-    enumName: 'CapacityDealApprovalStatus',
-    example: 'pending',
-  })
-  status!: string;
-}
+import { CapacityDealApprovalRefDto } from './promotions.dto';
 
 export class CapacityDealDto {
   @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000f3001' })
@@ -52,11 +41,11 @@ export class CapacityDealDto {
   status!: string;
 
   @ApiProperty({
-    type: CapacityDealApprovalDto,
+    type: CapacityDealApprovalRefDto,
     nullable: true,
     description: 'Null until a person requests publication',
   })
-  approval!: CapacityDealApprovalDto | null;
+  approval!: CapacityDealApprovalRefDto | null;
 
   @ApiProperty({ format: 'date-time', example: '2026-11-04T07:20:00+07:00' })
   createdAt!: string;

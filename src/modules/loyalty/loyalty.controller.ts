@@ -851,13 +851,17 @@ export class AdminLoyaltyCampaignsController {
       'An admin-rule campaign stops counting at once; orders not yet earned do not get it (D-499).',
     implements: ['D-499'],
   })
-  @ApiBody({ type: CancelLoyaltyCampaignDto, required: false })
+  @ApiBody({
+    type: CancelLoyaltyCampaignDto,
+    required: false,
+    examples: { default: { value: { reason: 'ยกเลิกตามแผนการตลาดใหม่' } } },
+  })
   @ApiSuccess(200, {
     description: 'Campaign',
     type: AdminLoyaltyCampaignDto,
     example: { ...ADMIN_RULE_EXAMPLE, status: 'cancelled' },
   })
-  @ApiStandardErrors('http.not_found', 'validation.failed')
+  @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'http.not_found', 'validation.failed')
   async cancel(
     @CurrentActor() actor: Actor,
     @Param('campaignId', ParseUUIDPipe) id: string,
