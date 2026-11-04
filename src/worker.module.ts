@@ -50,6 +50,7 @@ import { SamplesModule } from '@modules/samples/samples.module';
 import { ShippingModule } from '@modules/shipping/shipping.module';
 import { StudioModule } from '@modules/studio/studio.module';
 import { StylesModule, StylesWorkerModule } from '@modules/styles/styles.module';
+import { SurveysModule } from '@modules/surveys/surveys.module';
 import { TaxModule } from '@modules/tax/tax.module';
 import { TimelineModule } from '@modules/timeline/timeline.module';
 import { ToolingModule } from '@modules/tooling/tooling.module';
@@ -116,6 +117,7 @@ import { WorkerLifecycle } from './worker.lifecycle';
     PaymentSchedulesModule,
     PromotionsModule,
     LoyaltyModule,
+    SurveysModule,
     AgentsModule,
     CompaniesModule,
     DiscountMemosModule,

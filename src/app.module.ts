@@ -65,6 +65,7 @@ import { ShippingModule } from '@modules/shipping/shipping.module';
 import { StudioModule } from '@modules/studio/studio.module';
 import { StylesModule } from '@modules/styles/styles.module';
 import { SurfacesModule } from '@modules/surfaces/surfaces.module';
+import { SurveysModule } from '@modules/surveys/surveys.module';
 import { TaxModule } from '@modules/tax/tax.module';
 import { TimelineModule } from '@modules/timeline/timeline.module';
 import { ToolingModule } from '@modules/tooling/tooling.module';
@@ -145,6 +146,7 @@ import { LoggerModule } from 'nestjs-pino';
     PaymentSchedulesModule,
     PromotionsModule,
     LoyaltyModule,
+    SurveysModule,
     AgentsModule,
     CompaniesModule,
     DiscountMemosModule,
