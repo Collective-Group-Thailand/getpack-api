@@ -150,9 +150,59 @@ export interface SettingValues {
     teamInviteBaht?: string;
     packagingProfileBaht?: string;
     lineOaFriendBaht?: string;
+    /** D-490 (P2) engagement rewards; optional for versions written before P2. */
+    reviewPhotoBaht?: string;
+    firstSampleBaht?: string;
+    surveyBaht?: string;
+    showcaseConsentBaht?: string;
+    dataRefreshBaht?: string;
   };
   /** D-476 cap on activity + bonus rewards per account in a rolling 365 days (baht at the point value). */
   'loyalty.activity_cap': { bahtPer12m: string };
+  /** D-490 data refresh: reward at most once per `monthsBetween`; reminder `reminderDaysBefore` days before it is due. */
+  'loyalty.data_refresh': { monthsBetween: number; reminderDaysBefore: number };
+  /**
+   * D-490 / D-495 multipliers on `earn_order`: the payment-method bonus (every non-store-credit payment of the group in
+   * `methods`) and the cap of tier × payment × reorder campaign × promotion.
+   */
+  'loyalty.order_multipliers': {
+    paymentMethod: { multiplier: string; methods: string[] };
+    maxCombined: string;
+  };
+  /** D-493 first-order bonus and win-back lot. */
+  'loyalty.lifecycle_bonuses': {
+    firstOrderBaht: string;
+    winback: {
+      enabled: boolean;
+      bonusBaht: string;
+      inactiveDays: number;
+      expiryDays: number;
+      minDaysBetween: number;
+    };
+  };
+  /** D-492 reorder reminder and its ×bonus window. */
+  'loyalty.reorder_reminder': {
+    enabled: boolean;
+    minOrders: number;
+    floorDays: number;
+    remindDaysBefore: number;
+    bonusMultiplier: string;
+    windowDays: number;
+  };
+  /** D-491 in-app survey rules. */
+  'surveys.rules': {
+    enabled: boolean;
+    postDeliveryDelayDays: number;
+    minDaysBetweenSurveys: number;
+    expiryDays: number;
+    quarterlyActiveWithinDays: number;
+  };
+  /** D-495 / D-480 loyalty analytics windows. */
+  'loyalty.analytics': {
+    breakageMinMonths: number;
+    repeatWindowDays: number;
+    conversionWindowDays: { reorderReminder: number; winback: number; quoteRecovery: number };
+  };
   /** D-120 */
   'b2b.kyc_certificate_max_age_months': number;
   'referral.rules': {

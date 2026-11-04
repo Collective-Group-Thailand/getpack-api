@@ -221,9 +221,15 @@ describe('seed data (B1.2 step 3)', () => {
       teamInviteBaht: '50.00',
       packagingProfileBaht: '100.00',
       lineOaFriendBaht: '20.00',
-      reviewBaht: '10.00',
+      // D-490 (P2): review THB 10 → 25 and the engagement rewards.
+      reviewBaht: '25.00',
+      reviewPhotoBaht: '25.00',
+      firstSampleBaht: '50.00',
+      surveyBaht: '20.00',
+      showcaseConsentBaht: '100.00',
+      dataRefreshBaht: '30.00',
     });
-    expect(rewards.decisions).toEqual(expect.arrayContaining(['D-135', 'D-475']));
+    expect(rewards.decisions).toEqual(expect.arrayContaining(['D-135', 'D-475', 'D-490']));
     expect(byKey('loyalty.activity_cap')).toMatchObject({ value: { bahtPer12m: '1500.00' } });
     expect(byKey('loyalty.activity_cap').decisions).toContain('D-476');
     // Shape: a baht value must be a 2-decimal string; unknown keys are refused.
@@ -231,7 +237,7 @@ describe('seed data (B1.2 step 3)', () => {
       assertSettingValue({ ...rewards, value: { ...(rewards.value as object), taxProfileBaht: 100 } }),
     ).toThrow();
     expect(() =>
-      assertSettingValue({ ...rewards, value: { ...(rewards.value as object), surveyBaht: '20.00' } }),
+      assertSettingValue({ ...rewards, value: { ...(rewards.value as object), quizBaht: '20.00' } }),
     ).toThrow();
     expect(() =>
       assertSettingValue({ ...byKey('loyalty.activity_cap'), value: { bahtPer12m: '1500' } }),
@@ -247,10 +253,56 @@ describe('seed data (B1.2 step 3)', () => {
       identityLinkBaht: '25.00',
     });
     expect(amended['taxProfileBaht']).toBe('100.00');
+    // P2 (D-490): the engagement keys are added and the earlier seed's review THB 10 becomes 25, in the same version.
+    expect(amended).toMatchObject({ reviewBaht: '25.00', surveyBaht: '20.00', dataRefreshBaht: '30.00' });
     expect(() => assertSettingValue({ ...rewards, value: amended })).not.toThrow();
     expect(amend(amended)).toBeUndefined();
     expect(amend(rewards.value)).toBeUndefined();
     expect(amend(null)).toBeUndefined();
+    // A P1 database whose review reward Marketing set to 15.00 keeps it; a later change back to 10.00 is never undone.
+    const p1 = { ...(amend({ signupBaht: '50.00', reviewBaht: '15.00' }) as object) } as Record<string, string>;
+    for (const k of ['reviewPhotoBaht', 'firstSampleBaht', 'surveyBaht', 'showcaseConsentBaht', 'dataRefreshBaht'])
+      expect(p1[k]).toBeDefined();
+    expect(p1['reviewBaht']).toBe('15.00');
+    expect(amend({ ...p1, reviewBaht: '10.00' })).toBeUndefined();
+  });
+
+  it('D-490…D-495: seeds the P2 loyalty settings with owners, decisions and bounded shapes', () => {
+    const byKey = (key: string) => SETTINGS.find((s) => s.key === key)!;
+    expect(byKey('loyalty.data_refresh')).toMatchObject({
+      value: { monthsBetween: 12, reminderDaysBefore: 14 },
+      ownerRole: 'marketing',
+    });
+    expect(byKey('loyalty.order_multipliers')).toMatchObject({
+      value: {
+        paymentMethod: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
+        maxCombined: '3.00',
+      },
+    });
+    expect(byKey('loyalty.lifecycle_bonuses').value).toEqual({
+      firstOrderBaht: '300.00',
+      winback: { enabled: true, bonusBaht: '100.00', inactiveDays: 90, expiryDays: 30, minDaysBetween: 180 },
+    });
+    expect(byKey('loyalty.reorder_reminder').value).toEqual({
+      enabled: true,
+      minOrders: 2,
+      floorDays: 30,
+      remindDaysBefore: 14,
+      bonusMultiplier: '1.50',
+      windowDays: 7,
+    });
+    expect(byKey('surveys.rules').value).toMatchObject({ postDeliveryDelayDays: 3, minDaysBetweenSurveys: 30 });
+    expect(byKey('loyalty.analytics')).toMatchObject({ ownerRole: 'finance', value: { breakageMinMonths: 12 } });
+    const multipliers = byKey('loyalty.order_multipliers');
+    expect(() =>
+      assertSettingValue({ ...multipliers, value: { ...(multipliers.value as object), maxCombined: '9.00' } }),
+    ).toThrow();
+    expect(() =>
+      assertSettingValue({
+        ...multipliers,
+        value: { paymentMethod: { multiplier: '1.20', methods: ['store_credit'] }, maxCombined: '3.00' },
+      }),
+    ).toThrow();
   });
 
   it('does not seed values a decision leaves open', () => {
