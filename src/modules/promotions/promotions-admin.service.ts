@@ -29,6 +29,7 @@ import { Ajv } from 'ajv';
 import { agentPerformance, linkCookieDays } from './agent-performance';
 import { type Audience, AUDIENCE_TIERS } from './audience';
 import { BundlePricingService } from './bundle-pricing.service';
+import { CapacityDealsService } from './capacity-deals.service';
 import {
   DISPLAY_SCHEMA_VERSION,
   displayErrors,
@@ -146,6 +147,7 @@ export class PromotionsAdminService {
     private readonly config: AppConfig,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly bundles: BundlePricingService,
+    private readonly capacityDeals: CapacityDealsService,
   ) {}
 
   // --- campaigns ----------------------------------------------------------------------------------------
@@ -428,6 +430,9 @@ export class PromotionsAdminService {
       );
       if (surface && surface.visibility !== current.visibility)
         await this.visibilityChanged(tx, actor, current, surface.visibility);
+      // D-502: a person's display edit of a capacity deal restarts its approval with that person as requester.
+      if (current.origin === 'capacity_deal' && input.display !== undefined)
+        await this.capacityDeals.displayEdited(tx, actor, current.id);
       return this.promotion(current.publicId, tx);
     });
   }
@@ -439,12 +444,35 @@ export class PromotionsAdminService {
     ifMatch: string | undefined,
     reason?: string,
   ) {
+    // D-502: a capacity deal is sent to Marketing approval by a person (who then cannot approve it).
+    if (action === 'request_publish')
+      return this.prisma.withTx(async (tx) => {
+        const current = await this.promotion(publicId, tx);
+        if (current.origin !== 'capacity_deal')
+          throw new DomainException('promotions.invalid_transition', {
+            params: { from: current.status, action },
+          });
+        await this.capacityDeals.requestPublish(tx, actor, current.id);
+        await this.record(tx, 'promotion', current.publicId, 'promotion.publish_requested', {}, actor);
+        return this.promotion(current.publicId, tx);
+      });
     const rule = PROMOTION_ACTIONS[action];
     if (!rule) throw new DomainException('http.not_found');
     return this.prisma.withTx(async (tx) => {
       const current = await this.promotion(publicId, tx);
       assertIfMatch(ifMatch, promotionEtag(current), { required: false });
       if (current.kind === 'referral') throw new DomainException('promotions.system_managed');
+      // D-502: an unapproved capacity deal never goes live (activation would apply its discount at checkout).
+      if (action === 'activate' && (await this.capacityDeals.approvalMissing(tx, current.id)))
+        throw new DomainException('promotions.not_publishable', {
+          errors: [
+            {
+              path: 'status',
+              code: 'approval_required',
+              message: 'capacity_deal_publish must be approved first',
+            },
+          ],
+        });
       if (!rule.from.includes(current.status))
         throw new DomainException('promotions.invalid_transition', {
           params: { from: current.status, action },
@@ -463,6 +491,7 @@ export class PromotionsAdminService {
           status: 'active',
           kind: current.kind,
           systemKey: current.systemKey,
+          origin: current.origin,
           slug: current.slug,
           display,
           conditions: current.conditions,
@@ -798,6 +827,8 @@ export class PromotionsAdminService {
       status: current.status,
       kind: current.kind,
       systemKey: current.systemKey,
+      origin: current.origin,
+      approvalMissing: visibility !== 'hidden' && (await this.capacityDeals.approvalMissing(tx, current.id)),
       slug,
       display: read,
       conditions,

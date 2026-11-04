@@ -1,5 +1,6 @@
 import { type Type } from '@nestjs/common';
 
+import { AdminCapacityDealsController } from './capacity-deals.controller';
 import { StoreApplicableCodesController, StoreDealsController } from './deals.controller';
 import { AdminCartCodesController, StoreCartCodesController } from './promotion-codes.controller';
 import { AdminCampaignsController, AdminPromotionsController } from './promotions.controller';
@@ -16,6 +17,8 @@ export const PROMOTIONS_STORE_CONTROLLERS: Type<unknown>[] = [
 ];
 export const PROMOTIONS_ADMIN_CONTROLLERS: Type<unknown>[] = [
   AdminCampaignsController,
+  // Before AdminPromotionsController: `GET promotions/capacity-deals` must win over `GET promotions/:promotionId`.
+  AdminCapacityDealsController,
   AdminPromotionsController,
   AdminCartCodesController,
   AdminReferralsController,
