@@ -1,12 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { ScheduledJob } from '@platform/maintenance/scheduled-job.decorator';
 
+import { DataRefreshService } from './data-refresh.service';
 import { LoyaltyService } from './loyalty.service';
 
 /** Loyalty housekeeping in the worker. */
 @Injectable()
 export class LoyaltyJobs {
-  constructor(private readonly loyalty: LoyaltyService) {}
+  constructor(
+    private readonly loyalty: LoyaltyService,
+    private readonly dataRefresh: DataRefreshService,
+  ) {}
 
   /** Earnings past their claim window are credited (D-132). */
   @ScheduledJob({ name: 'loyalty.credit_due', every: 3_600_000 })
@@ -30,5 +34,11 @@ export class LoyaltyJobs {
   @ScheduledJob({ name: 'loyalty.recalculate_tiers', every: 86_400_000 })
   recalculateTiers(): Promise<number> {
     return this.loyalty.recalculateTiers();
+  }
+
+  /** D-490: the yearly data-refresh reminder (marketing), once per cycle. */
+  @ScheduledJob({ name: 'loyalty.data_refresh_remind', cron: '0 11 * * *' })
+  remindDataRefresh(): Promise<number> {
+    return this.dataRefresh.remindDue();
   }
 }

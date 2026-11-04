@@ -803,6 +803,14 @@
     "slug_taken": {
       "title": "This link is taken",
       "detail": "Another promotion uses this slug; choose another one"
+    },
+    "not_bundle": {
+      "title": "This deal is not a bundle",
+      "detail": "This deal has no bundle to add to the cart."
+    },
+    "bundle_unavailable": {
+      "title": "Part of this bundle cannot be ordered now",
+      "detail": "Some items of the bundle cannot be priced right now; try again later or choose the products yourself."
     }
   },
   "referrals": {
@@ -837,6 +845,14 @@
     "exists": {
       "title": "Already reviewed",
       "detail": "This order has already been reviewed"
+    },
+    "photo_limit": {
+      "title": "At most 4 photos",
+      "detail": "This review already has 4 photos; choose fewer."
+    },
+    "photo_window_closed": {
+      "title": "Photos can no longer be added",
+      "detail": "Photos can be added within 30 days of the review."
     }
   },
   "companies": {
@@ -2137,6 +2153,30 @@
     "in_cart": {
       "title": "This file is already in the cart",
       "detail": "Remove the cart line first to change the file or the spec"
+    }
+  },
+  "surveys": {
+    "not_open": {
+      "title": "This survey is closed",
+      "detail": "The survey was answered, dismissed or has expired."
+    },
+    "template_published": {
+      "title": "This survey is published",
+      "detail": "A published survey cannot be edited; create a new version."
+    },
+    "trigger_taken": {
+      "title": "Another survey is published for this trigger",
+      "detail": "Retire the published survey of this trigger first."
+    }
+  },
+  "showcase": {
+    "consent_pending": {
+      "title": "Your request is being reviewed",
+      "detail": "Wait for the review of your showcase request before sending another."
+    },
+    "text_outdated": {
+      "title": "The consent text has changed",
+      "detail": "Reload the page to read the latest consent text and confirm again."
     }
   }
 }

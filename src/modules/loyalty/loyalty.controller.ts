@@ -30,7 +30,20 @@ import {
   TASKS_EXAMPLE,
 } from './activity-rewards.dto';
 import { ActivityRewardsService } from './activity-rewards.service';
+import { DataRefreshService } from './data-refresh.service';
 import {
+  ADMIN_SHOWCASE_EXAMPLE,
+  AdminShowcaseConsentDto,
+  ConfirmDataRefreshDto,
+  DATA_REFRESH_EXAMPLE,
+  DataRefreshDto,
+  PutShowcaseConsentDto,
+  SHOWCASE_CONSENT_EXAMPLE,
+  ShowcaseConsentDto,
+  ShowcaseListQuery,
+} from './engagement.dto';
+import {
+  AddReviewPhotosDto,
   AdjustPointsDto,
   ADMIN_REVIEW_EXAMPLE,
   AdminReviewDto,
@@ -51,9 +64,20 @@ import {
   SUMMARY_EXAMPLE,
 } from './loyalty.dto';
 import { LoyaltyService } from './loyalty.service';
-import { adminReviewDto, entryDto, publicReviewDto, reviewDto, summaryDto, tasksDto } from './loyalty-views';
+import {
+  adminReviewDto,
+  adminShowcaseDto,
+  dataRefreshDto,
+  entryDto,
+  publicReviewDto,
+  reviewDto,
+  showcaseDto,
+  summaryDto,
+  tasksDto,
+} from './loyalty-views';
 import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
+import { ShowcaseConsentService } from './showcase-consent.service';
 
 const DECISIONS = ['D-130', 'D-131', 'D-132', 'D-133', 'D-134'];
 
@@ -69,6 +93,8 @@ export class StoreLoyaltyController {
     private readonly loyalty: LoyaltyService,
     private readonly activityRewards: ActivityRewardsService,
     private readonly packagingProfiles: PackagingProfileService,
+    private readonly dataRefresh: DataRefreshService,
+    private readonly showcase: ShowcaseConsentService,
   ) {}
 
   @Get()
@@ -177,6 +203,111 @@ export class StoreLoyaltyController {
   ): Promise<PackagingProfileDto> {
     return packagingProfileDto(await this.packagingProfiles.put(customer(actor), body));
   }
+
+  @Get('data-refresh')
+  @ApiEndpoint({
+    id: 'store.loyalty.getDataRefresh',
+    summary: 'Get my data refresh',
+    description:
+      'A read-only summary of my company, tax profiles and addresses to confirm once a year (D-490), whether it is ' +
+      'due, and the points confirming earns now (THB 30 = 12 points; 0 when earned within 12 months or the D-476 cap ' +
+      'is reached).',
+    implements: ['D-490', 'D-476'],
+  })
+  @ApiSuccess(200, { description: 'Data refresh', type: DataRefreshDto, example: DATA_REFRESH_EXAMPLE })
+  @ApiStandardErrors('validation.failed')
+  async getDataRefresh(@CurrentActor() actor: Actor): Promise<DataRefreshDto> {
+    return dataRefreshDto(await this.dataRefresh.get(customer(actor).userId));
+  }
+
+  @Post('data-refresh/actions/confirm')
+  @HttpCode(200)
+  @ApiEndpoint({
+    id: 'store.loyalty.confirmDataRefresh',
+    summary: 'Confirm my data is right',
+    description:
+      'Stamps the confirmation, emits `customer.data_refreshed` and earns the data refresh reward when the last one ' +
+      'is more than `loyalty.data_refresh.monthsBetween` (12) months old — under the D-476 cap and the D-477 hold ' +
+      '(D-490). Confirming again early is accepted and stamps the date, but earns nothing.',
+    implements: ['D-490', 'D-476', 'D-477'],
+  })
+  @ApiBody({ type: ConfirmDataRefreshDto, examples: { default: { value: { confirmed: true } } } })
+  @ApiSuccess(200, {
+    description: 'Data refresh after confirming',
+    type: DataRefreshDto,
+    example: {
+      ...DATA_REFRESH_EXAMPLE,
+      due: false,
+      lastConfirmedAt: '2026-11-04T15:00:00+07:00',
+      nextDueAt: '2027-11-04T15:00:00+07:00',
+      rewardPoints: 0,
+    },
+  })
+  @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'http.not_found', 'validation.failed')
+  async confirmDataRefresh(
+    @CurrentActor() actor: Actor,
+    @Body() body: ConfirmDataRefreshDto,
+  ): Promise<DataRefreshDto> {
+    return dataRefreshDto(await this.dataRefresh.confirm(customer(actor), body.confirmed));
+  }
+
+  @Get('showcase-consent')
+  @ApiEndpoint({
+    id: 'store.loyalty.getShowcaseConsent',
+    summary: 'Get my showcase consent',
+    description:
+      'Whether I let getpack show my brand name, logo, packaging photos or review quote (D-490): `none` until I ' +
+      'grant it, `requested` while Marketing reviews it, then `approved` (reward THB 100 = 40 points, once) or ' +
+      '`rejected`; `withdrawn` after I withdraw it.',
+    implements: ['D-490'],
+  })
+  @ApiSuccess(200, {
+    description: 'Showcase consent',
+    type: ShowcaseConsentDto,
+    example: SHOWCASE_CONSENT_EXAMPLE,
+  })
+  @ApiStandardErrors('validation.failed')
+  async getShowcaseConsent(@CurrentActor() actor: Actor): Promise<ShowcaseConsentDto> {
+    return showcaseDto(await this.showcase.get(customer(actor).userId));
+  }
+
+  @Put('showcase-consent')
+  @ApiEndpoint({
+    id: 'store.loyalty.updateShowcaseConsent',
+    summary: 'Grant or withdraw my showcase consent',
+    description:
+      '`granted: true` with a scope and the consent text version shown opens a Marketing review ' +
+      '(`showcase_consent_review`); approval earns the showcase reward once under the D-476 cap. `granted: false` ' +
+      'withdraws it (Marketing sees "ห้ามใช้"); withdrawing never takes the reward back (D-490).',
+    implements: ['D-490', 'D-476'],
+  })
+  @ApiBody({
+    type: PutShowcaseConsentDto,
+    examples: {
+      grant: {
+        value: { granted: true, scope: ['brand_name', 'packaging_photos'], consentTextVersion: '2026-11-v1' },
+      },
+      withdraw: { value: { granted: false } },
+    },
+  })
+  @ApiSuccess(200, {
+    description: 'Showcase consent',
+    type: ShowcaseConsentDto,
+    example: SHOWCASE_CONSENT_EXAMPLE,
+  })
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'validation.failed',
+    'showcase.consent_pending',
+    'showcase.text_outdated',
+  )
+  async putShowcaseConsent(
+    @CurrentActor() actor: Actor,
+    @Body() body: PutShowcaseConsentDto,
+  ): Promise<ShowcaseConsentDto> {
+    return showcaseDto(await this.showcase.put(customer(actor), body));
+  }
 }
 
 const orderParam = ApiParam({ name: 'orderId', format: 'uuid' });
@@ -192,13 +323,22 @@ export class StoreReviewsController {
     id: 'store.reviews.submit',
     summary: 'Review my delivered order',
     description:
-      'Once per order, after delivery; earns the review reward (D-135: THB 10 in points at the point value, ' +
-      'credited at once).',
-    implements: ['D-135', 'D-131'],
+      'Once per order, after delivery; earns the review reward (D-490: THB 25 = 10 points, credited at once) and, ' +
+      'with photos (up to 4, uploaded first with purpose `image`), the photo reward once (THB 25). Both are under the ' +
+      'D-476 cap and refused whole over it; `rewardPoints` shows what was written.',
+    implements: ['D-135', 'D-490', 'D-476', 'D-131'],
   })
   @ApiBody({
     type: SubmitReviewDto,
-    examples: { default: { value: { rating: 5, comment: 'กล่องสวย ส่งตรงเวลา' } } },
+    examples: {
+      default: {
+        value: {
+          rating: 5,
+          comment: 'กล่องสวย ส่งตรงเวลา',
+          photoFileIds: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0301'],
+        },
+      },
+    },
   })
   @ApiSuccess(201, { description: 'Review', type: ReviewDto, example: REVIEW_EXAMPLE })
   @ApiStandardErrors(
@@ -208,6 +348,7 @@ export class StoreReviewsController {
     'validation.failed',
     'reviews.not_delivered',
     'reviews.exists',
+    'reviews.photo_limit',
   )
   async submit(
     @CurrentActor() actor: Actor,
@@ -232,6 +373,37 @@ export class StoreReviewsController {
     @Param('orderId', ParseUUIDPipe) orderId: string,
   ): Promise<ReviewDto> {
     return reviewDto(await this.reviews.forOrder(customer(actor).userId, orderId));
+  }
+
+  @Post('photos')
+  @orderParam
+  @ApiEndpoint({
+    id: 'store.reviews.addPhotos',
+    summary: 'Add photos to my review',
+    description:
+      'Within 30 days of the review, up to 4 photos in total (purpose `image`, mine, metadata stripped). The first ' +
+      'photo of a review earns the photo reward once (D-490: THB 25 = 10 points, under the D-476 cap).',
+    implements: ['D-490', 'D-476', 'D-442'],
+  })
+  @ApiBody({
+    type: AddReviewPhotosDto,
+    examples: { default: { value: { photoFileIds: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0302'] } } },
+  })
+  @ApiSuccess(201, { description: 'Review', type: ReviewDto, example: REVIEW_EXAMPLE })
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'http.not_found',
+    'validation.failed',
+    'reviews.photo_limit',
+    'reviews.photo_window_closed',
+  )
+  async addPhotos(
+    @CurrentActor() actor: Actor,
+    @Param('orderId', ParseUUIDPipe) orderId: string,
+    @Body() body: AddReviewPhotosDto,
+  ): Promise<ReviewDto> {
+    return reviewDto(await this.reviews.addPhotos(customer(actor), orderId, body.photoFileIds));
   }
 }
 
@@ -447,5 +619,29 @@ export class StorePublicReviewsController {
   @ApiStandardErrors('validation.failed')
   summary(@Query() q: PublicReviewQuery): Promise<ReviewSummaryDto> {
     return this.reviews.summary(q.productTypeCode);
+  }
+}
+
+@ApiSurface('admin', 'showcaseConsents')
+@Controller('showcase-consents')
+export class AdminShowcaseConsentsController {
+  constructor(private readonly showcase: ShowcaseConsentService) {}
+
+  @Get()
+  @Can('promotions.read')
+  @ApiEndpoint({
+    id: 'admin.showcaseConsents.list',
+    summary: 'List showcase consents',
+    description:
+      'Approved and withdrawn customer consents with their scope, for Marketing before it uses any material (D-490). ' +
+      'A withdrawn consent is flagged `doNotUse` ("ห้ามใช้"). Requests waiting for review are in the approvals inbox ' +
+      '(`showcase_consent_review`).',
+    implements: ['D-490'],
+  })
+  @ApiPaginated(AdminShowcaseConsentDto, { example: ADMIN_SHOWCASE_EXAMPLE })
+  @ApiStandardErrors('validation.failed')
+  async list(@Query() q: ShowcaseListQuery) {
+    const [rows, total] = await this.showcase.list(q.page, q.perPage, q.status);
+    return { data: rows.map(adminShowcaseDto), meta: { page: q.page, perPage: q.perPage, total } };
   }
 }

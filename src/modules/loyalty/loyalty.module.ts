@@ -1,12 +1,14 @@
 import { Global, Module } from '@nestjs/common';
 
 import { ActivityRewardsService } from './activity-rewards.service';
+import { DataRefreshService } from './data-refresh.service';
 import { LoyaltyJobs } from './loyalty.jobs';
 import { LoyaltyService } from './loyalty.service';
 import { PackagingProfileService } from './packaging-profile.service';
 import { PointsCheckout } from './points-checkout.extension';
 import { PointsPreviewCheckout } from './points-preview.extension';
 import { ReviewsService } from './reviews.service';
+import { ShowcaseConsentService } from './showcase-consent.service';
 
 /** Loyalty points and tiers (D-130…D-135): earning, crediting, redemption at checkout, expiry. */
 @Global()
@@ -16,10 +18,19 @@ import { ReviewsService } from './reviews.service';
     ActivityRewardsService,
     PackagingProfileService,
     ReviewsService,
+    DataRefreshService,
+    ShowcaseConsentService,
     PointsCheckout,
     PointsPreviewCheckout,
     LoyaltyJobs,
   ],
-  exports: [LoyaltyService, ActivityRewardsService, PackagingProfileService, ReviewsService],
+  exports: [
+    LoyaltyService,
+    ActivityRewardsService,
+    PackagingProfileService,
+    ReviewsService,
+    DataRefreshService,
+    ShowcaseConsentService,
+  ],
 })
 export class LoyaltyModule {}

@@ -75,6 +75,15 @@ export class EarnTaskDto {
     description: 'Exactly one todo task, the one with the most points (ties in `code` order), or none',
   })
   recommended!: boolean;
+
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    example: null,
+    description: 'P2: when the yearly `data_refresh` is due again once it is done (D-490); null for every other task',
+  })
+  nextDueAt!: string | null;
 }
 
 export class EarnTasksDto {
@@ -118,6 +127,7 @@ export const TASKS_EXAMPLE: EarnTasksDto = {
       doneAt: null,
       heldReason: null,
       recommended: true,
+      nextDueAt: null,
     },
     {
       code: 'address',
@@ -126,6 +136,7 @@ export const TASKS_EXAMPLE: EarnTasksDto = {
       doneAt: null,
       heldReason: 'duplicate_identity',
       recommended: false,
+      nextDueAt: null,
     },
     {
       code: 'phone_verified',
@@ -134,9 +145,19 @@ export const TASKS_EXAMPLE: EarnTasksDto = {
       doneAt: '2026-11-02T10:10:00+07:00',
       heldReason: null,
       recommended: false,
+      nextDueAt: null,
+    },
+    {
+      code: 'data_refresh',
+      points: 12,
+      status: 'done',
+      doneAt: '2026-11-01T09:00:00+07:00',
+      heldReason: null,
+      recommended: false,
+      nextDueAt: '2027-11-01T09:00:00+07:00',
     },
   ],
-  earnedPoints: 56,
+  earnedPoints: 68,
   remainingPoints: 136,
   capPoints: 600,
   capRemainingPoints: 564,

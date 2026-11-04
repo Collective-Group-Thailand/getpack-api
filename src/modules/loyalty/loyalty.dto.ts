@@ -3,10 +3,15 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRefDto } from '@platform/approvals/approvals.dto';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -34,6 +39,11 @@ export const POINTS_ENTRY_TYPES = [
   'earn_team_invite',
   'earn_packaging_profile',
   'earn_line_oa_friend',
+  'earn_review_photo',
+  'earn_first_sample',
+  'earn_survey',
+  'earn_showcase_consent',
+  'earn_data_refresh',
   'redeem',
   'redeem_reversal',
   'reversal_claim_refund',
@@ -230,6 +240,49 @@ export class SubmitReviewDto {
   @IsString()
   @MaxLength(2000)
   comment?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: 4,
+    example: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0301'],
+    description:
+      'Up to 4 photos uploaded first through presign/complete (purpose `image`, mine, metadata stripped — else 422 ' +
+      '`file_not_ready` at `photoFileIds[i]`); the first earns the photo reward once (D-490)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  photoFileIds?: string[];
+}
+
+export class AddReviewPhotosDto {
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    minItems: 1,
+    maxItems: 4,
+    example: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0302'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(4)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  photoFileIds!: string[];
+}
+
+export class ReviewPhotoDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301' })
+  id!: string;
+
+  @ApiProperty({
+    example: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    description: 'Served only while the review is published',
+  })
+  url!: string;
 }
 
 export class ReviewDto {
@@ -251,8 +304,20 @@ export class ReviewDto {
   @ApiProperty({ enum: ['pending', 'published', 'hidden'], enumName: 'ReviewStatus', example: 'published' })
   status!: string;
 
-  @ApiProperty({ type: 'integer', example: 4, description: 'Points the review earned (D-135)' })
+  @ApiProperty({
+    type: 'integer',
+    example: 20,
+    description:
+      'Points the review earned: review + photo reward (D-490: THB 25 each = 10 points); what was written when the ' +
+      'D-476 cap refused one',
+  })
   rewardPoints!: number;
+
+  @ApiProperty({ type: 'integer', example: 10, description: 'Of which the photo reward (0 without one)' })
+  photoRewardPoints!: number;
+
+  @ApiProperty({ type: [ReviewPhotoDto], description: 'Up to 4 (D-490)' })
+  photos!: ReviewPhotoDto[];
 
   @ApiProperty({ example: 'folding_carton', description: 'The product type reviewed (D-202)' })
   productTypeCode!: string;
@@ -305,6 +370,9 @@ export class PublicReviewDto {
 
   @ApiProperty({ type: ReviewReplyDto, nullable: true })
   reply!: ReviewReplyDto | null;
+
+  @ApiProperty({ type: [ReviewPhotoDto], description: 'Scrubbed photos of the published review (D-490, D-442)' })
+  photos!: ReviewPhotoDto[];
 
   @ApiProperty({ format: 'date-time', example: '2026-10-25T10:00:00+07:00' })
   createdAt!: string;
@@ -363,7 +431,14 @@ export const REVIEW_EXAMPLE: ReviewDto = {
   rating: 5,
   comment: 'กล่องสวย ส่งตรงเวลา',
   status: 'published',
-  rewardPoints: 4,
+  rewardPoints: 20,
+  photoRewardPoints: 10,
+  photos: [
+    {
+      id: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+      url: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    },
+  ],
   productTypeCode: 'folding_carton',
   reply: null,
   createdAt: '2026-10-25T10:00:00+07:00',
@@ -378,6 +453,12 @@ export const PUBLIC_REVIEW_EXAMPLE: PublicReviewDto = {
   productTypeNameTh: 'กล่องกระดาษพับ',
   productTypeNameEn: 'Folding carton',
   reply: { body: 'ขอบคุณที่ไว้วางใจ getpack ครับ', repliedAt: '2026-10-26T10:00:00+07:00' },
+  photos: [
+    {
+      id: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+      url: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    },
+  ],
   createdAt: '2026-10-25T10:00:00+07:00',
 };
 

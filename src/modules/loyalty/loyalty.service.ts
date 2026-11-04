@@ -31,8 +31,10 @@ interface Links {
   reversesEntryId?: bigint | null;
   reason?: string | null;
   createdById?: bigint | null;
-  /** D-475 `points_ledger.meta` (identity-link provider). */
+  /** D-475 `points_ledger.meta` (identity-link provider; P2 survey instance, bonus reason and cycle). */
   meta?: Record<string, unknown> | null;
+  /** P2: the lot's own expiry (the 30-day win-back lot, D-493) instead of `loyalty.points_expiry`. */
+  expiresAt?: Date | null;
 }
 
 /** What the 12-month tier spend counts (`recalculateTiers`), in the customer's words. */
@@ -228,6 +230,28 @@ export class LoyaltyService {
     if (entry.status !== 'pending') return false;
     // A reward held for Marketing (D-477) is credited by the review, never by the schedule.
     if ((entry.meta as { reason?: string } | null)?.reason === 'held_duplicate_identity') return false;
+    // D-493: a first-order bonus is not credited when its order was cancelled or refunded before the credit date.
+    if (entry.entryType === 'earn_bonus' && entry.orderId !== null) {
+      const order = await tx.order.findUniqueOrThrow({ where: { id: entry.orderId } });
+      const refunded = await tx.refund.count({
+        where: {
+          status: 'succeeded',
+          OR: [{ orderId: entry.orderId }, { orderId: null, payment: { orderGroupId: order.orderGroupId } }],
+        },
+      });
+      if (order.status === 'cancelled' || refunded > 0) {
+        await tx.pointsEntry.update({ where: { id: entry.id }, data: { status: 'reversed' } });
+        await this.record(
+          tx,
+          entry.userId,
+          entry,
+          'points.earning_cancelled',
+          { points: entry.points, entryType: entry.entryType, reason: order.status === 'cancelled' ? 'cancelled' : 'refunded' },
+          systemActor('loyalty.credit'),
+        );
+        return true;
+      }
+    }
     if (entry.orderGroupId !== null) {
       const unpaid = await tx.instalment.count({
         where: { schedule: { orderGroupId: entry.orderGroupId }, status: { in: [...OPEN_INSTALMENTS] } },
@@ -277,7 +301,7 @@ export class LoyaltyService {
     const points = pointsForBaht(baht, String(value.value));
     if (points <= 0) return null;
     const expiry = await this.settings.at('loyalty.points_expiry', { at: now, tx });
-    const expiresAt = addMonths(now, expiry.value.monthsPerEarning);
+    const expiresAt = links.expiresAt ?? addMonths(now, expiry.value.monthsPerEarning);
     const entry = await tx.pointsEntry.create({
       data: {
         userId,
@@ -291,6 +315,7 @@ export class LoyaltyService {
         availableAt: now,
         expiresAt,
         orderId: links.orderId ?? null,
+        orderGroupId: links.orderGroupId ?? null,
         reviewId: links.reviewId ?? null,
         referralAttributionId: links.referralAttributionId ?? null,
         reason: links.reason ?? null,
@@ -303,6 +328,51 @@ export class LoyaltyService {
       data: { earnEntryId: entry.id, userId, points, remaining: points, expiresAt },
     });
     await this.issued(tx, entry, points, actor);
+    return entry;
+  }
+
+  /**
+   * A reward written **pending** and credited by the hourly job at `availableAt` (P2 first-order bonus, D-493: credited
+   * with the first order's points; reversed instead when that order is cancelled or refunded before then). Nothing
+   * posts until it is credited (P10 runs on `points.issued`).
+   */
+  async rewardPending(
+    tx: Tx,
+    userId: bigint,
+    type: PointsEntryType,
+    baht: string,
+    links: Links,
+    availableAt: Date,
+    actor: Actor,
+    now = new Date(),
+  ): Promise<PointsEntry | null> {
+    const value = await this.settings.at('loyalty.point_value', { at: now, tx });
+    const points = pointsForBaht(baht, String(value.value));
+    if (points <= 0) return null;
+    const entry = await tx.pointsEntry.create({
+      data: {
+        userId,
+        entryType: type,
+        points,
+        pointValue: D(value.value).toFixed(6),
+        pointValueSettingVersionId: value.versionId,
+        bahtValue: formatMoney(D(points).mul(value.value)),
+        status: 'pending',
+        availableAt,
+        orderId: links.orderId ?? null,
+        orderGroupId: links.orderGroupId ?? null,
+        ...(links.meta &&
+          Object.keys(links.meta).length > 0 && { meta: links.meta as Prisma.InputJsonValue }),
+      },
+    });
+    await this.record(
+      tx,
+      userId,
+      entry,
+      'points.earned',
+      { points, entryType: type, availableAt: availableAt.toISOString(), ...(links.meta ?? {}) },
+      actor,
+    );
     return entry;
   }
 

@@ -326,6 +326,15 @@ export const APPROVAL_POLICIES: readonly PolicySeed[] = [
     steps: [{ name: 'Marketing review', role: 'marketing' }],
   },
   {
+    key: 'showcase_consent_review',
+    subjectType: 'showcase_consent',
+    description:
+      'A customer consent to show their brand, logo, packaging photos or review quote, reviewed by Marketing before any material is used (D-490): approve earns the showcase reward, reject does not',
+    decisions: ['D-490'],
+    reason: 'Seed from D-490 — Marketing reviews showcase consents (PLAN §2.2)',
+    steps: [{ name: 'Marketing review', role: 'marketing' }],
+  },
+  {
     key: 'style_library_change',
     subjectType: 'style_import_run',
     description:

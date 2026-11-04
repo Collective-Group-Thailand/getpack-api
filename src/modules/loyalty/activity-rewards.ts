@@ -12,6 +12,13 @@ import { pointsForBaht } from './points-math';
 export type ActivityRewards = SettingValues['loyalty.activity_rewards'];
 export type BahtKey = Exclude<keyof ActivityRewards, 'lineLinkingBaht'>;
 
+/** Calendar months later (UTC), as `LoyaltyService` counts lot expiry and the data-refresh period. */
+export function monthsAfter(at: Date, months: number): Date {
+  const d = new Date(at.getTime());
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d;
+}
+
 /** Identity providers that earn a link reward, by `customer.identity_linked` payload provider. */
 export const IDENTITY_PROVIDERS = {
   line: 'line',
@@ -35,6 +42,10 @@ export const TASK_CODES = [
   'team_invite',
   'packaging_profile',
   'line_oa_friend',
+  // P2 (D-490): yearly data refresh, showcase consent and the first sample.
+  'data_refresh',
+  'showcase_consent',
+  'first_sample',
 ] as const;
 export type TaskCode = (typeof TASK_CODES)[number];
 
@@ -112,6 +123,74 @@ export const ACTIVITY_RULES: readonly ActivityRule[] = [
   },
 ];
 
+/**
+ * P2 engagement rewards (D-490, API-CHANGES-P2.md "Earn rules"): the entry type, what triggers it, its baht key, what
+ * "once" means, and whether the D-477 duplicate-identity hold applies (it does for the P2 activity types; the review
+ * reward keeps its pre-P2 behaviour and a showcase reward was already reviewed by Marketing). All are under the D-476
+ * cap. The handlers live in `ActivityRewardsService` (events) and the reviews / surveys / showcase services.
+ */
+export interface EngagementRule {
+  entryType: PointsEntryType;
+  trigger: string;
+  bahtKey: BahtKey;
+  oncePer: 'review' | 'account' | 'instance' | 'period';
+  hold: boolean;
+}
+
+export const ENGAGEMENT_RULES: readonly EngagementRule[] = [
+  { entryType: 'earn_review', trigger: 'store.reviews.submit', bahtKey: 'reviewBaht', oncePer: 'review', hold: false },
+  {
+    entryType: 'earn_review_photo',
+    trigger: 'review.photos_added',
+    bahtKey: 'reviewPhotoBaht',
+    oncePer: 'review',
+    hold: true,
+  },
+  {
+    entryType: 'earn_first_sample',
+    trigger: 'sample.delivered',
+    bahtKey: 'firstSampleBaht',
+    oncePer: 'account',
+    hold: true,
+  },
+  { entryType: 'earn_survey', trigger: 'survey.completed', bahtKey: 'surveyBaht', oncePer: 'instance', hold: true },
+  {
+    entryType: 'earn_showcase_consent',
+    trigger: 'approval.approved',
+    bahtKey: 'showcaseConsentBaht',
+    oncePer: 'account',
+    hold: false,
+  },
+  {
+    entryType: 'earn_data_refresh',
+    // Earned in the transaction of `store.loyalty.confirmDataRefresh`, which emits `customer.data_refreshed`.
+    trigger: 'customer.data_refreshed',
+    bahtKey: 'dataRefreshBaht',
+    oncePer: 'period',
+    hold: true,
+  },
+];
+
+/** The baht setting key of every reward written through `ActivityRewardsService.earn` (P1 rules + P2 engagement). */
+export function bahtKeyOf(entryType: PointsEntryType): BahtKey | null {
+  return (
+    ACTIVITY_RULES.find((r) => r.entryType === entryType)?.bahtKey ??
+    ENGAGEMENT_RULES.find((r) => r.entryType === entryType)?.bahtKey ??
+    null
+  );
+}
+
+/** Whether the D-477 hold applies to a reward of this type (every P1 activity type and the P2 ones marked `hold`). */
+export function holdApplies(entryType: PointsEntryType): boolean {
+  if (ACTIVITY_RULES.some((r) => r.entryType === entryType)) return true;
+  return ENGAGEMENT_RULES.find((r) => r.entryType === entryType)?.hold ?? false;
+}
+
+/** Reasons of an `earn_bonus` (meta.reason): `first_order` and `winback` are capped (D-476), `promotion` is not (D-495). */
+export const BONUS_REASONS = ['first_order', 'winback', 'promotion'] as const;
+export type BonusReason = (typeof BONUS_REASONS)[number];
+export const CAPPED_BONUS_REASONS: readonly BonusReason[] = ['first_order', 'winback'];
+
 /** Every event the activity handler subscribes to. */
 export const ACTIVITY_EVENTS: readonly string[] = [
   ...new Set(ACTIVITY_RULES.flatMap((r) => r.events).filter((e) => e !== 'customer.identity_linked')),
@@ -121,21 +200,30 @@ export function rulesFor(eventType: string): ActivityRule[] {
   return ACTIVITY_RULES.filter((r) => r.events.includes(eventType));
 }
 
-/** One-off entry types (the partial unique index of migration 20261104000001 covers the same list). */
+/**
+ * One-off entry types (the partial unique index `ux_points_ledger__one_off_rewards`, last recreated by migration
+ * 20270101000006, covers the same list): the P1 onboarding rewards, the first sample and the showcase consent.
+ */
 export const ONE_OFF_ENTRY_TYPES: readonly PointsEntryType[] = [
   'earn_signup',
   'earn_line_link',
   ...ACTIVITY_RULES.map((r) => r.entryType),
+  ...ENGAGEMENT_RULES.filter((r) => r.oncePer === 'account').map((r) => r.entryType),
 ];
 
 /**
- * D-476: entry types the 12-month activity cap counts — activity rewards (sign-up, links, review, the P1 onboarding
- * rewards) and bonuses. Order and referral earnings are never counted.
+ * D-476 / D-495: entry types the 12-month activity cap counts — activity rewards (sign-up, links, review, the P1
+ * onboarding rewards, every P2 engagement reward) and the `first_order` / `winback` bonuses (`CAPPED_BONUS_REASONS`;
+ * a promotion's bonus points are order-linked and not capped). Order and referral earnings and the order multipliers
+ * are never counted.
  */
 export const CAPPED_ENTRY_TYPES: readonly PointsEntryType[] = [
-  ...ONE_OFF_ENTRY_TYPES,
-  'earn_review',
-  'earn_bonus',
+  ...new Set<PointsEntryType>([
+    ...ONE_OFF_ENTRY_TYPES,
+    'earn_review',
+    ...ENGAGEMENT_RULES.map((r) => r.entryType),
+    'earn_bonus',
+  ]),
 ];
 
 /** Meta reason of a reward held for Marketing review (D-477). */
@@ -175,6 +263,12 @@ export function taskCodeOf(entryType: PointsEntryType, provider?: string | null)
       return 'packaging_profile';
     case 'earn_line_oa_friend':
       return 'line_oa_friend';
+    case 'earn_data_refresh':
+      return 'data_refresh';
+    case 'earn_showcase_consent':
+      return 'showcase_consent';
+    case 'earn_first_sample':
+      return 'first_sample';
     default:
       return null;
   }
@@ -194,6 +288,9 @@ const TASK_BAHT: Record<TaskCode, BahtKey | 'signupBaht'> = {
   team_invite: 'teamInviteBaht',
   packaging_profile: 'packagingProfileBaht',
   line_oa_friend: 'lineOaFriendBaht',
+  data_refresh: 'dataRefreshBaht',
+  showcase_consent: 'showcaseConsentBaht',
+  first_sample: 'firstSampleBaht',
 };
 
 export type TaskStatus = 'todo' | 'held' | 'done';
@@ -213,6 +310,8 @@ export interface EarnTask {
   doneAt: Date | null;
   heldReason: 'duplicate_identity' | null;
   recommended: boolean;
+  /** P2: when the yearly data refresh is due again (only for `data_refresh` once done). */
+  nextDueAt: Date | null;
 }
 
 export interface EarnChecklist {
@@ -240,11 +339,19 @@ export function buildChecklist(input: {
   capPoints: number;
   capUsedPoints: number;
   lineOaConfigured: boolean;
+  /** P2 data refresh (D-490): a confirmation counts as done for this many months (`loyalty.data_refresh`). */
+  dataRefreshMonths?: number;
+  now?: Date;
 }): EarnChecklist {
+  const now = input.now ?? new Date();
+  const refreshMonths = input.dataRefreshMonths ?? 12;
   const byCode = new Map<TaskCode, TaskEntry>();
   for (const e of input.entries) {
     const code = taskCodeOf(e.entryType, metaOf(e.meta).provider);
     if (!code) continue;
+    // The data refresh repeats: only a reward within the period makes the task done (or held) now.
+    if (code === 'data_refresh' && e.status !== 'pending' && monthsAfter(e.createdAt, refreshMonths) <= now)
+      continue;
     const seen = byCode.get(code);
     // A credited entry wins over a held one, a held one over a reversed one.
     const rank = (x: TaskEntry) => (x.status === 'reversed' ? 0 : x.status === 'pending' ? 1 : 2);
@@ -264,6 +371,7 @@ export function buildChecklist(input: {
         doneAt: entry.createdAt,
         heldReason: null,
         recommended: false,
+        nextDueAt: code === 'data_refresh' ? monthsAfter(entry.createdAt, refreshMonths) : null,
       });
       continue;
     }
@@ -276,6 +384,7 @@ export function buildChecklist(input: {
       doneAt: null,
       heldReason: held ? 'duplicate_identity' : null,
       recommended: false,
+      nextDueAt: null,
     });
   }
   const order = (c: TaskCode) => TASK_CODES.indexOf(c);

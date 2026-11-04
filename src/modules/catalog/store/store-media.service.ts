@@ -78,6 +78,9 @@ export class StoreMediaService {
         OR EXISTS (SELECT 1 FROM seo_pages s WHERE s.og_image_file_id = fo.id)
         OR EXISTS (SELECT 1 FROM promotions pr WHERE pr.hero_image_file_id = fo.id
                     AND pr.visibility <> 'hidden' AND pr.status = 'active')
+        -- D-490: a review photo while its review is published, once its metadata was stripped (D-442).
+        OR EXISTS (SELECT 1 FROM order_review_photos rp JOIN order_reviews r ON r.id = rp.review_id
+                    WHERE rp.file_id = fo.id AND r.status = 'published' AND fo.metadata_stripped_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM materials o WHERE o.image_file_id = fo.id AND o.status = 'active')
         OR EXISTS (SELECT 1 FROM finishes o WHERE o.image_file_id = fo.id AND o.status = 'active')
         OR EXISTS (SELECT 1 FROM ink_colours o WHERE o.image_file_id = fo.id AND o.status = 'active')
