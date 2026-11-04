@@ -6,6 +6,7 @@ import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyJobs } from './loyalty.jobs';
 import { LoyaltyService } from './loyalty.service';
 import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
+import { LoyaltyCampaignsService } from './loyalty-campaigns.service';
 import { PackagingProfileService } from './packaging-profile.service';
 import { PointsCheckout } from './points-checkout.extension';
 import { PointsPreviewCheckout } from './points-preview.extension';
@@ -28,6 +29,7 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     ReorderRemindersService,
     LoyaltyAnalyticsService,
     RewardsService,
+    LoyaltyCampaignsService,
     PointsCheckout,
     PointsPreviewCheckout,
     LoyaltyJobs,
@@ -43,6 +45,7 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     ReorderRemindersService,
     LoyaltyAnalyticsService,
     RewardsService,
+    LoyaltyCampaignsService,
   ],
 })
 export class LoyaltyModule {}

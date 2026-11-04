@@ -84,9 +84,24 @@ export class EntryMultipliersDto {
   @ApiProperty({ example: '1.00' })
   promotion!: string;
 
+  @ApiProperty({ example: '1.00', description: 'Best admin campaign (D-499); 1.00 for entries before P3' })
+  campaign!: string;
+
+  @ApiProperty({ example: '1.00', description: 'Anniversary month (D-499)' })
+  anniversary!: string;
+
+  @ApiProperty({
+    example: '1.00',
+    description:
+      'Early pay (D-499): known when the earning is credited, so 1.00 on `earn_order` and the preview; the extra points ' +
+      'are an `earn_bonus` with `bonusReason: early_pay` whose multipliers carry it',
+  })
+  earlyPay!: string;
+
   @ApiProperty({
     example: '2.25',
-    description: 'tier × payment × reorder × promotion, at most ×3.00 (D-495)',
+    description:
+      'tier × payment × reorder × promotion × campaign × anniversary × early pay, at most ×3.00 (D-495, D-499)',
   })
   combined!: string;
 
@@ -256,7 +271,7 @@ export class PointsEntryDto {
   reason!: string | null;
 
   @ApiProperty({
-    enum: ['first_order', 'winback', 'promotion'],
+    enum: ['first_order', 'winback', 'promotion', 'early_pay'],
     enumName: 'PointsBonusReason',
     nullable: true,
     example: null,
@@ -312,6 +327,9 @@ export const ENTRY_EXAMPLE: PointsEntryDto = {
     paymentMethod: '1.20',
     reorderCampaign: '1.50',
     promotion: '1.00',
+    campaign: '1.00',
+    anniversary: '1.00',
+    earlyPay: '1.00',
     combined: '2.25',
     capped: false,
   },

@@ -44,7 +44,7 @@ describe('conditions v2 schema (D-494)', () => {
   it('refuses unknown audience values and an empty audience', () => {
     const errs = errorsOf(() =>
       assertPromotionShape(
-        { audience: { tiers: ['platinum'], businessTypes: ['toys'] } },
+        { audience: { tiers: ['diamond'], businessTypes: ['toys'] } },
         { type: 'percent', pct: '5' },
       ),
     );

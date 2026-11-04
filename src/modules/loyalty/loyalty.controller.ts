@@ -2,6 +2,7 @@ import { CurrentActor, Public } from '@common/auth/auth.decorators';
 import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
+import { IfMatch } from '@common/etag/etag.interceptor';
 import { resolveLanguage } from '@common/i18n/language';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
 import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
@@ -19,11 +20,14 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiBody, ApiParam } from '@nestjs/swagger';
+import { type Response } from 'express';
 
 import {
   EarnTasksDto,
@@ -35,10 +39,16 @@ import {
 import { ActivityRewardsService } from './activity-rewards.service';
 import {
   ADMIN_CAMPAIGN_EXAMPLE,
+  ADMIN_RULE_CAMPAIGN_EXAMPLE,
+  ADMIN_RULE_EXAMPLE,
   AdminLoyaltyCampaignDto,
   CAMPAIGN_EXAMPLE,
+  CancelLoyaltyCampaignDto,
+  CREATE_CAMPAIGN_EXAMPLE,
+  CreateLoyaltyCampaignDto,
   LoyaltyCampaignListDto,
   LoyaltyCampaignQuery,
+  UpdateLoyaltyCampaignDto,
 } from './campaigns.dto';
 import { DataRefreshService } from './data-refresh.service';
 import {
@@ -81,16 +91,17 @@ import {
   LoyaltyAnalyticsQuery,
 } from './loyalty-analytics.dto';
 import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
+import { campaignEtag, LoyaltyCampaignsService } from './loyalty-campaigns.service';
 import {
   adminCampaignDto,
   adminReviewDto,
   adminShowcaseDto,
-  campaignDto,
   dataRefreshDto,
   entryDto,
   publicReviewDto,
   reviewDto,
   showcaseDto,
+  storeCampaignDto,
   summaryDto,
   tasksDto,
 } from './loyalty-views';
@@ -115,6 +126,7 @@ export class StoreLoyaltyController {
     private readonly dataRefresh: DataRefreshService,
     private readonly showcase: ShowcaseConsentService,
     private readonly lifecycle: LoyaltyLifecycleService,
+    private readonly campaignsP3: LoyaltyCampaignsService,
   ) {}
 
   @Get('campaigns')
@@ -123,13 +135,16 @@ export class StoreLoyaltyController {
     summary: 'List my active points campaigns',
     description:
       'Campaigns running now for me (and for companies where I may order): the reorder bonus the reorder reminder ' +
-      'opened (D-492: ×1.5 points on a reorder of that product placed before `endsAt`; static date, no countdown).',
-    implements: ['D-492', 'D-495'],
+      'opened (D-492: ×1.5 points on a reorder of that product placed before `endsAt`; static date, no countdown); ' +
+      'Marketing campaigns (`admin_rule`, D-499) whose audience I match — the audience itself is never disclosed — and ' +
+      'my anniversary month as a virtual `anniversary` item. Only the best single admin campaign counts on an order; ' +
+      'every factor is capped at ×3.00 together.',
+    implements: ['D-492', 'D-495', 'D-499'],
   })
   @ApiSuccess(200, {
     description: 'Campaigns',
     type: LoyaltyCampaignListDto,
-    example: { items: [CAMPAIGN_EXAMPLE] },
+    example: { items: [CAMPAIGN_EXAMPLE, ADMIN_RULE_CAMPAIGN_EXAMPLE] },
   })
   @ApiStandardErrors('validation.failed')
   async campaigns(
@@ -137,7 +152,11 @@ export class StoreLoyaltyController {
     @Headers('accept-language') acceptLanguage: string | undefined,
   ): Promise<LoyaltyCampaignListDto> {
     const lang = resolveLanguage(acceptLanguage);
-    return { items: (await this.lifecycle.mine(customer(actor).userId)).map((c) => campaignDto(c, lang)) };
+    return {
+      items: (await this.campaignsP3.storeCampaigns(customer(actor).userId)).map((c) =>
+        storeCampaignDto(c, lang),
+      ),
+    };
   }
 
   @Get()
@@ -701,6 +720,7 @@ export class AdminLoyaltyCampaignsController {
   constructor(
     private readonly lifecycle: LoyaltyLifecycleService,
     private readonly customers: CustomersService,
+    private readonly campaigns: LoyaltyCampaignsService,
   ) {}
 
   @Get()
@@ -710,7 +730,7 @@ export class AdminLoyaltyCampaignsController {
     summary: 'List points campaigns',
     description:
       'The ×1.5 reorder campaigns the reorder reminder opened (D-492), with their customer, window and the reorder ' +
-      'that converted them. Read-only in P2 (campaign editing is P3).',
+      'that converted them, and Marketing admin-rule campaigns (D-499) with name, product types, audience and author.',
     implements: ['D-492', 'D-495'],
   })
   @ApiPaginated(AdminLoyaltyCampaignDto, { example: ADMIN_CAMPAIGN_EXAMPLE })
@@ -724,6 +744,108 @@ export class AdminLoyaltyCampaignsController {
       customerUserId: q.customerId ? await this.customers.customerIdOf(q.customerId) : undefined,
     });
     return { data: rows.map(adminCampaignDto), meta: { page: q.page, perPage: q.perPage, total } };
+  }
+
+  @Post()
+  @Can('promotions.manage')
+  @ApiEndpoint({
+    id: 'admin.loyaltyCampaigns.create',
+    summary: 'Create a points campaign',
+    description:
+      'An `admin_rule` campaign (D-499): ×`multiplier` (1.01–5.00) on order points placed inside the window (≤ 92 ' +
+      'days) for the product types (null = all) and the audience (conditions v2, D-494). Only the best single campaign ' +
+      'counts on an order and the ×3.00 combined cap holds (D-495).',
+    implements: ['D-499', 'D-495', 'D-494'],
+  })
+  @ApiBody({ type: CreateLoyaltyCampaignDto, examples: { default: { value: CREATE_CAMPAIGN_EXAMPLE } } })
+  @ApiSuccess(201, { description: 'Campaign', type: AdminLoyaltyCampaignDto, example: ADMIN_RULE_EXAMPLE })
+  @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'validation.failed')
+  async create(
+    @CurrentActor() actor: Actor,
+    @Body() body: CreateLoyaltyCampaignDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminLoyaltyCampaignDto> {
+    const row = await this.campaigns.create(staff(actor), body);
+    res.setHeader('ETag', campaignEtag(row));
+    return adminCampaignDto(row);
+  }
+
+  @Get(':campaignId')
+  @Can('loyalty.read')
+  @ApiParam({ name: 'campaignId', format: 'uuid' })
+  @ApiEndpoint({
+    id: 'admin.loyaltyCampaigns.get',
+    summary: 'Get a points campaign',
+    description: 'One campaign with its `ETag` (D-492, D-499).',
+    implements: ['D-499'],
+  })
+  @ApiSuccess(200, { description: 'Campaign', type: AdminLoyaltyCampaignDto, example: ADMIN_RULE_EXAMPLE })
+  @ApiStandardErrors('http.not_found')
+  async get(
+    @Param('campaignId', ParseUUIDPipe) id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminLoyaltyCampaignDto> {
+    const row = await this.campaigns.get(id);
+    res.setHeader('ETag', campaignEtag(row));
+    return adminCampaignDto(row);
+  }
+
+  @Patch(':campaignId')
+  @Can('promotions.manage')
+  @ApiParam({ name: 'campaignId', format: 'uuid' })
+  @ApiEndpoint({
+    id: 'admin.loyaltyCampaigns.update',
+    summary: 'Edit a points campaign before it starts',
+    description:
+      '`If-Match` required; an admin-rule campaign that has started is refused (`loyalty.campaign_started`, D-499).',
+    implements: ['D-499'],
+  })
+  @ApiBody({ type: UpdateLoyaltyCampaignDto, examples: { default: { value: { multiplier: '1.30' } } } })
+  @ApiSuccess(200, { description: 'Campaign', type: AdminLoyaltyCampaignDto, example: ADMIN_RULE_EXAMPLE })
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'http.not_found',
+    'validation.failed',
+    'loyalty.campaign_started',
+    'concurrency.stale',
+  )
+  async update(
+    @CurrentActor() actor: Actor,
+    @Param('campaignId', ParseUUIDPipe) id: string,
+    @IfMatch() ifMatch: string | undefined,
+    @Body() body: UpdateLoyaltyCampaignDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AdminLoyaltyCampaignDto> {
+    const row = await this.campaigns.update(staff(actor), id, ifMatch, body);
+    res.setHeader('ETag', campaignEtag(row));
+    return adminCampaignDto(row);
+  }
+
+  @Post(':campaignId/actions/cancel')
+  @HttpCode(200)
+  @Can('promotions.manage')
+  @ApiParam({ name: 'campaignId', format: 'uuid' })
+  @ApiEndpoint({
+    id: 'admin.loyaltyCampaigns.cancel',
+    summary: 'Cancel a points campaign',
+    description:
+      'An admin-rule campaign stops counting at once; orders not yet earned do not get it (D-499).',
+    implements: ['D-499'],
+  })
+  @ApiBody({ type: CancelLoyaltyCampaignDto, required: false })
+  @ApiSuccess(200, {
+    description: 'Campaign',
+    type: AdminLoyaltyCampaignDto,
+    example: { ...ADMIN_RULE_EXAMPLE, status: 'cancelled' },
+  })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  async cancel(
+    @CurrentActor() actor: Actor,
+    @Param('campaignId', ParseUUIDPipe) id: string,
+    @Body() body: CancelLoyaltyCampaignDto,
+  ): Promise<AdminLoyaltyCampaignDto> {
+    return adminCampaignDto(await this.campaigns.cancel(staff(actor), id, body?.reason ?? null));
   }
 }
 

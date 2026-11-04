@@ -380,6 +380,19 @@ export class PointsPreviewDto {
     description: 'Points when every payment uses one of `paymentBonus.methods` (= `toEarn` without a bonus)',
   })
   toEarnWithPaymentBonus!: number;
+
+  @ApiProperty({
+    type: () => EarlyPayBonusDto,
+    nullable: true,
+    description:
+      'D-499: on a credit-term checkout, the bonus for paying in full early (credited with the points)',
+  })
+  earlyPayBonus!: EarlyPayBonusDto | null;
+}
+
+export class EarlyPayBonusDto {
+  @ApiProperty({ example: '1.20' })
+  multiplier!: string;
 }
 
 export class CompanyPreviewDto {
@@ -587,11 +600,15 @@ export const PREVIEW_EXAMPLE: CheckoutPreviewDto = {
       paymentMethod: '1.00',
       reorderCampaign: '1.50',
       promotion: '1.00',
+      campaign: '1.00',
+      anniversary: '1.00',
+      earlyPay: '1.00',
       combined: '1.88',
       capped: false,
     },
     paymentBonus: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
     toEarnWithPaymentBonus: 27,
+    earlyPayBonus: null,
   },
   company: null,
 };

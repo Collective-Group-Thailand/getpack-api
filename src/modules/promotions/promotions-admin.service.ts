@@ -1128,7 +1128,7 @@ export class PromotionsAdminService {
 const validateAudience = new Ajv({ allErrors: true, strict: false }).compile(AUDIENCE_SCHEMA);
 
 /** Shape errors of an unsaved audience (the editor's live estimate). */
-function audienceShapeErrors(audience: unknown): { path: string; code: string; message: string }[] {
+export function audienceShapeErrors(audience: unknown): { path: string; code: string; message: string }[] {
   if (validateAudience(audience)) return [];
   return (validateAudience.errors ?? []).map((e) => ({
     path: `audience${e.instancePath.replace(/\//g, '.')}`,

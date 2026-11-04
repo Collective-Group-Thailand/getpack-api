@@ -12,7 +12,15 @@ import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { orderFactors } from './order-multipliers';
-import { earnOrderPoints, pointsAfterRefund, pointsForBaht, tierFor } from './points-math';
+import {
+  combineMultipliers,
+  earlyPayMultiplier,
+  earnOrderPoints,
+  type OrderMultipliers,
+  pointsAfterRefund,
+  pointsForBaht,
+  tierFor,
+} from './points-math';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 const DAY_MS = 86_400_000;
@@ -223,7 +231,10 @@ export class LoyaltyService {
         meta: {
           multipliers,
           multipliersSettingVersionId: String(resolved.settingVersionId),
+          // D-499: the earning units (⌊base ÷ baht per point⌋), so early pay can be priced when the entry is credited.
+          units: base.div(rate.value.bahtPerPoint).floor().toNumber(),
           ...(resolved.campaign && { campaignId: resolved.campaign.publicId }),
+          ...(resolved.adminCampaign && { adminCampaignId: resolved.adminCampaign.publicId }),
         } as unknown as Prisma.InputJsonValue,
       },
     });
@@ -365,7 +376,84 @@ export class LoyaltyService {
       },
     });
     await this.issued(tx, entry, creditable, actor);
+    if (entry.entryType === 'earn_order') await this.earlyPayBonus(tx, entry, creditable, expiresAt, now);
     return true;
+  }
+
+  /**
+   * D-499 early pay: when the order's credit-term group was settled in full by one receipt at least `minDaysBeforeDue`
+   * days early, the earning gets ×`earlyPay` under the same ×3.00 cap. The ledger is append-only, so the extra points
+   * are a credited `earn_bonus` (reason `early_pay`, order-linked, not under the D-476 cap) beside the `earn_order`.
+   */
+  private async earlyPayBonus(tx: Tx, entry: PointsEntry, credited: number, expiresAt: Date, now: Date) {
+    if (entry.orderGroupId === null || entry.orderId === null) return;
+    const meta = (entry.meta ?? {}) as { units?: number; multipliers?: OrderMultipliers };
+    if (typeof meta.units !== 'number' || !meta.multipliers) return;
+    const setting = await this.settings.at('loyalty.order_multipliers', { at: now, tx });
+    const instalments = await tx.instalment.findMany({
+      where: { schedule: { orderGroupId: entry.orderGroupId } },
+      select: {
+        dueTrigger: true,
+        dueAt: true,
+        status: true,
+        payments: { select: { payment: { select: { paidAt: true, status: true } } } },
+      },
+    });
+    const factor = earlyPayMultiplier(
+      instalments.map((i) => ({
+        ...i,
+        payments: i.payments.map((a) => a.payment).filter((p) => p.status === 'succeeded'),
+      })),
+      setting.value.earlyPay,
+    );
+    if (D(factor).lte(1)) return;
+    if (
+      await tx.pointsEntry.findFirst({
+        where: {
+          orderId: entry.orderId,
+          entryType: 'earn_bonus',
+          meta: { path: ['reason'], equals: 'early_pay' },
+        },
+        select: { id: true },
+      })
+    )
+      return;
+    const before = combineMultipliers(meta.multipliers, setting.value.maxCombined);
+    const after = combineMultipliers({ ...meta.multipliers, earlyPay: factor }, setting.value.maxCombined);
+    // Refunds already reduced the earning: the bonus is scaled by what was credited of it.
+    const share = entry.points > 0 ? D(credited).div(entry.points) : D(0);
+    const extra = D(meta.units)
+      .mul(after.exact)
+      .floor()
+      .sub(D(meta.units).mul(before.exact).floor())
+      .mul(share)
+      .floor();
+    const points = extra.toNumber();
+    if (points <= 0) return;
+    const bonus = await tx.pointsEntry.create({
+      data: {
+        userId: entry.userId,
+        entryType: 'earn_bonus',
+        points,
+        pointValue: entry.pointValue,
+        pointValueSettingVersionId: entry.pointValueSettingVersionId,
+        bahtValue: formatMoney(D(points).mul(entry.pointValue.toString())),
+        status: 'available',
+        availableAt: now,
+        expiresAt,
+        orderId: entry.orderId,
+        orderGroupId: entry.orderGroupId,
+        meta: {
+          reason: 'early_pay',
+          earnEntryId: entry.publicId,
+          multipliers: after.multipliers,
+        } as unknown as Prisma.InputJsonValue,
+      },
+    });
+    await tx.pointsLot.create({
+      data: { earnEntryId: bonus.id, userId: entry.userId, points, remaining: points, expiresAt },
+    });
+    await this.issued(tx, bonus, points, systemActor('loyalty.early_pay'));
   }
 
   // --- activity and referral rewards (D-135, D-136) ----------------------------------------------------

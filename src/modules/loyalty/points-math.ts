@@ -105,21 +105,34 @@ export interface OrderMultiplierFactors {
   paymentMethod: string;
   reorderCampaign: string;
   promotion: string;
+  /** D-499 (P3): the best admin-rule campaign, the anniversary month and early pay; 1 when absent. */
+  campaign?: string;
+  anniversary?: string;
+  earlyPay?: string;
 }
 
-export interface OrderMultipliers extends OrderMultiplierFactors {
+export interface OrderMultipliers extends Required<OrderMultiplierFactors> {
   /** The multiplier applied: the product, at most `maxCombined` (2 decimals, half up, for display). */
   combined: string;
   /** True when the product was above `maxCombined` and was cut to it. */
   capped: boolean;
 }
 
-/** tier × payment × reorder campaign × promotion, never above `maxCombined` (exact value + display form). */
+/**
+ * tier × payment × reorder campaign × promotion × campaign × anniversary × early pay, never above `maxCombined` (D-495,
+ * D-499: the ×3.00 cap holds over every factor; exact value + display form).
+ */
 export function combineMultipliers(
   f: OrderMultiplierFactors,
   maxCombined: string,
 ): { exact: MoneyValue; multipliers: OrderMultipliers } {
-  const product = D(f.tier).mul(f.paymentMethod).mul(f.reorderCampaign).mul(f.promotion);
+  const product = D(f.tier)
+    .mul(f.paymentMethod)
+    .mul(f.reorderCampaign)
+    .mul(f.promotion)
+    .mul(f.campaign ?? '1')
+    .mul(f.anniversary ?? '1')
+    .mul(f.earlyPay ?? '1');
   const capped = product.gt(maxCombined);
   const exact = capped ? D(maxCombined) : product;
   const two = (v: string) => D(v).toFixed(2);
@@ -130,6 +143,9 @@ export function combineMultipliers(
       paymentMethod: two(f.paymentMethod),
       reorderCampaign: two(f.reorderCampaign),
       promotion: two(f.promotion),
+      campaign: two(f.campaign ?? '1'),
+      anniversary: two(f.anniversary ?? '1'),
+      earlyPay: two(f.earlyPay ?? '1'),
       combined: exact.toDecimalPlaces(2, MoneyDecimal.ROUND_HALF_UP).toFixed(2),
       capped,
     },
@@ -168,4 +184,84 @@ export function bestPromotionMultiplier(perks: readonly { type: string; value: u
   return perks
     .filter((p) => p.type === 'points_multiplier' && typeof p.value === 'string')
     .reduce((best, p) => (D(p.value as string).gt(best) ? (p.value as string) : best), '1');
+}
+
+/** D-499: an admin-rule campaign as `earnForOrder` sees it. */
+export interface CampaignRule {
+  id: string;
+  multiplier: string;
+  startsAt: Date;
+  endsAt: Date;
+  /** Null / empty = every product type. */
+  productTypeCodes: readonly string[] | null;
+  /** Whether the customer matches the campaign audience (conditions v2 semantics, evaluated by the caller). */
+  audienceMatches: boolean;
+}
+
+/**
+ * D-499: the best single campaign — the highest multiplier among those whose window contains the order's creation, whose
+ * product types include the order's and whose audience the customer matches; null without one.
+ */
+export function bestCampaign(
+  campaigns: readonly CampaignRule[],
+  order: { createdAt: Date; productTypeCode: string },
+): CampaignRule | null {
+  return campaigns
+    .filter(
+      (c) =>
+        c.startsAt <= order.createdAt &&
+        order.createdAt < c.endsAt &&
+        (!c.productTypeCodes?.length || c.productTypeCodes.includes(order.productTypeCode)) &&
+        c.audienceMatches,
+    )
+    .reduce<CampaignRule | null>(
+      (best, c) => (!best || D(c.multiplier).gt(best.multiplier) ? c : best),
+      null,
+    );
+}
+
+const bangkokYearMonth = (at: Date) => {
+  const b = new Date(at.getTime() + 7 * 3_600_000);
+  return { year: b.getUTCFullYear(), month: b.getUTCMonth() + 1 };
+};
+
+/**
+ * D-499 anniversary: an order placed in the Bangkok calendar month the account was created, from the first anniversary
+ * on, earns `setting.multiplier`; 1 otherwise or without the setting (versions before P3).
+ */
+export function anniversaryMultiplier(
+  accountCreatedAt: Date,
+  orderCreatedAt: Date,
+  setting: { multiplier: string } | undefined,
+): string {
+  if (!setting) return '1';
+  const a = bangkokYearMonth(accountCreatedAt);
+  const o = bangkokYearMonth(orderCreatedAt);
+  return a.month === o.month && o.year > a.year ? setting.multiplier : '1';
+}
+
+/** The Bangkok calendar month (1–12) of the account's anniversary. */
+export function anniversaryMonthOf(accountCreatedAt: Date): number {
+  return bangkokYearMonth(accountCreatedAt).month;
+}
+
+/**
+ * D-499 early pay: a credit-term group (one instalment due a number of days after delivery) settled in full by one
+ * receipt at least `minDaysBeforeDue` days before it was due earns `setting.multiplier`; 1 otherwise.
+ */
+export function earlyPayMultiplier(
+  instalments: readonly {
+    dueTrigger: string;
+    dueAt: Date | null;
+    status: string;
+    payments: readonly { paidAt: Date | null }[];
+  }[],
+  setting: { multiplier: string; minDaysBeforeDue: number } | undefined,
+): string {
+  if (!setting || instalments.length !== 1) return '1';
+  const i = instalments[0]!;
+  if (i.dueTrigger !== 'days_after_delivery' || i.status !== 'paid' || !i.dueAt) return '1';
+  if (i.payments.length !== 1 || !i.payments[0]!.paidAt) return '1';
+  const latest = i.dueAt.getTime() - setting.minDaysBeforeDue * 86_400_000;
+  return i.payments[0]!.paidAt.getTime() <= latest ? setting.multiplier : '1';
 }
