@@ -28,6 +28,11 @@
 >     `corrugated_rsc`). `promotions.free_rush` is owned by `partner_manager` (no operations role exists).
 > 11. **Added (owner, D-504):** the checkout refuses a discount stack that breaches the margin floor with
 >     `promotions.margin_floor` (422); reorders use the produced job's actual buy cost.
+> 12. **Added at integration (2026-11-05, web asks WEB-P3-NOTES §3.2 / §3.3):** `store.rewards.preview`
+>     (`GET /v1/store/rewards/{itemId}/preview` → `{ costPoints, balanceAfter, eligible, reason }`) so the confirm sheet
+>     never subtracts, and `cancelWindowDays` on every `RewardItemDto` of `store.rewards.list`.
+> 13. **Added at integration (owner, D-505):** a reward coupon used on an order cancelled before production comes back
+>     (`issued`, same expiry); past its end the redemption is reversed (`redeem_reversal`) instead. No shape change.
 
 
 Source: PLAN §2.3 (Phase 3 rows), §3.5.6, §4, §5, §7 Phase 3, §9.7; decisions D-478, D-479, D-485 and

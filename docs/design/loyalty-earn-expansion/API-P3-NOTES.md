@@ -80,12 +80,47 @@ pnpm launch:settings                       # SETTINGS-REVIEW.md should not chang
 
 - e2e debt (D-503): redeem → coupon at checkout → P09; cancel → P11R; expiry → P12C; perk grant on the nightly run;
   uplift run on UAT; capacity draft → request → approve → publish; points tab; margin-guard refusal.
-- A reward coupon is marked `used` when the order is placed; cancelling that order does not give the coupon back (the
-  redemption status is final by trigger). CS can re-issue through `admin.loyalty.adjust` + a new redemption.
+- ~~A reward coupon is marked `used` when the order is placed; cancelling that order does not give the coupon back.~~
+  Resolved at integration by D-505 (below).
 - The uplift reads the company's completed orders; the UAT company has none, so the nightly run keeps it at its base
   until orders exist (the rehearsal shows the mode switch and the list; seed orders to see an uplift).
 - The quarterly perks need catalogue items `free_shipping` and `free_rush` in production (seeded on UAT only).
 - `contract/openapi.json` is a no-check emit; re-run `pnpm contract:build` on the Mac.
 - Migration 08's CHECKs, the partial unique on active `sort_order`, the ledger expression index and the trigger are not
   declared in Prisma (as P1 / P1.5 / P2).
-- D-504 is recorded in this repo's `docs/decisions.md`; copy the same row to getpack-web's.
+- ~~D-504 is recorded in this repo's `docs/decisions.md`; copy the same row to getpack-web's.~~ Done at integration.
+
+## Integration (2026-11-05)
+
+- **`store.rewards.preview`** (`GET /v1/store/rewards/{itemId}/preview`, customer): `{ costPoints, balanceAfter,
+  eligible, reason }` from the same rules as `redeem` (`customerContext` + `blocked`), writing nothing; the pure
+  `rewardPreviewOf` in `rewards.ts`. getpack-web's confirm sheet asked for the balance after a redeem
+  (WEB-P3-NOTES §3.3) so that it no longer subtracts the cost from the balance: it now shows this `balanceAfter`.
+- **`cancelWindowDays`** on every `RewardItemDto` of `store.rewards.list` (`loyalty.rewards`, read once per list;
+  WEB-P3-NOTES §3.2). API-CHANGES-P3 note 12 records both additions.
+- **D-505 — a reward coupon comes back when its order is cancelled before production** (owner). Consumer
+  `rewards.coupon_return` on `order.cancelled`: for each `used` redemption of the order (by `used_order_id` or by the
+  coupon on its discounts) that no live order of the group still carries — unexpired: `issued` again, same
+  `expires_at`, `used_at` / `used_order_id` cleared, the coupon code `active` with `used_count` 0, event
+  `reward.coupon_returned`; past its end (`couponReturnOf`): a catalogue redemption is reversed — `redeem_reversal` to
+  the unexpired lots (P11R), any lapsed share P12C, `cancelled` with reason `order_cancelled`,
+  `reward.redemption_cancelled` — and a tier perk (or a redemption whose every lot expired) becomes `expired` with
+  `reward.coupon_expired` (P12C at its value; 0 for a perk). An order whose production started is left alone.
+  `promotions.reverse` (same event) still releases the budget, the usage counters and the coupon's `used_count`; both
+  orders of the two consumers leave the same coupon state. `cancel` and the return share `writeReversal`. Migration
+  `20270101000009_loyalty_p3_coupon_return` replaces `reward_redemptions_guard` so `used` may move to `issued`,
+  `cancelled` or `expired` (nothing else changes; DOWN in the file). D-505 is the same row in both repos'
+  `docs/decisions.md`.
+- **Fixed on the way:** the P3 capacity-deal walker in `storefront-factory-confidentiality.spec.ts` did not
+  type-check (a type predicate over `Object.values` of a mixed record); it filters `unknown[]` now.
+- **Web adoption.** getpack-web pinned this branch's `contract/openapi.json` (2f0248f9) and moved every P3 call to the
+  generated client (WEB-P3-NOTES §7). No P3 contract request remains open.
+- **Gates here** (Linux VM, Node 24): targeted `tsc` (rewards controller / service / spec, the confidentiality spec and
+  their import graph; temporary config, removed) PASS; ESLint (temporary tsconfig) PASS; Prettier PASS; unit
+  `rewards.spec.ts` (7 new tests: preview ×2, cancel window, return / reverse / keep, the outcome rule),
+  `storefront-factory-confidentiality.spec.ts`, `tier-perks.spec.ts`, `uat-p3-seed.spec.ts`, `subscriber-registry.spec.ts`,
+  `spectral-ruleset.spec.ts`, `status-words`, `terminology`, `storefront-truthfulness`, partner identity / price
+  protection, `dieline-vendor` — PASS. Contract: no-check emit in two time-boxed chunks + `contract-build.js` (1516
+  paths) and spectral `contract:lint` PASS (no warnings); `dist/` removed. e2e: none (D-503). Migration 09 on a
+  database: SKIPPED (no PostgreSQL) — `pnpm db:migrate` on the Mac.
+
