@@ -12,6 +12,7 @@ import {
   ORDER_CANCEL_REASONS,
   PAYMENT_FEATURE_FLAGS,
   PAYMENT_SCHEDULE_TEMPLATES,
+  QUOTE_RECOVERY_PROMOTION,
   REFERRAL_PROMOTION,
 } from './data/commerce';
 import { ALL_DIMENSIONS, CHART_OF_ACCOUNTS, VENDOR_WHT_RATES } from './data/finance-accounts';
@@ -102,6 +103,7 @@ export async function seedReference(prisma: PrismaClient, entity: EntitySeedInpu
       await ensurePaymentFeatureFlags(tx, count);
       await ensureMilestoneRoutes(tx, count);
       await ensureReferralPromotion(tx, count);
+      await ensureQuoteRecoveryPromotion(tx, count);
       await ensureLedger(tx, entityId, count);
 
       if (Object.keys(report).length > 0) {
@@ -913,6 +915,30 @@ async function ensureReferralPromotion(tx: Tx, count: (what: string) => void): P
       conditions: REFERRAL_PROMOTION.conditions,
       benefit: REFERRAL_PROMOTION.benefit,
       usageLimitPerCustomer: REFERRAL_PROMOTION.usageLimitPerCustomer,
+      status: 'active',
+    },
+  });
+  count('promotions');
+}
+
+/** D-484: the hidden system promotion of the saved-quotation recovery coupon (P1.5). */
+async function ensureQuoteRecoveryPromotion(tx: Tx, count: (what: string) => void): Promise<void> {
+  if (await tx.promotion.findUnique({ where: { systemKey: QUOTE_RECOVERY_PROMOTION.systemKey } })) return;
+  const entity = await tx.entity.findFirstOrThrow({ where: { isDefault: true } });
+  await tx.promotion.create({
+    data: {
+      entityId: entity.id,
+      systemKey: QUOTE_RECOVERY_PROMOTION.systemKey,
+      name: QUOTE_RECOVERY_PROMOTION.name,
+      description: QUOTE_RECOVERY_PROMOTION.description,
+      kind: 'coupon',
+      priority: QUOTE_RECOVERY_PROMOTION.priority,
+      stacking: QUOTE_RECOVERY_PROMOTION.stacking,
+      stackGroup: QUOTE_RECOVERY_PROMOTION.stackGroup,
+      startsAt: SEED_EFFECTIVE_FROM,
+      conditions: QUOTE_RECOVERY_PROMOTION.conditions,
+      benefit: QUOTE_RECOVERY_PROMOTION.benefit,
+      visibility: 'hidden',
       status: 'active',
     },
   });

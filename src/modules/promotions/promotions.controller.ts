@@ -50,6 +50,7 @@ import {
   GenerateCouponsDto,
   PROMOTION_EXAMPLE,
   PromotionDto,
+  PromotionHeroImageDto,
   PromotionListQuery,
   PromotionPriorityDto,
   PromotionPriorityResultDto,
@@ -304,8 +305,9 @@ export class AdminPromotionsController {
     summary: 'Redemption and cost report',
     description:
       'Reserved and applied redemptions of a campaign or promotion (or all) in a period: discounts given, ' +
-      'amounts capped by the margin guard or budget, order groups, their gross and customers (D-053).',
-    implements: ['D-053', 'D-154'],
+      'amounts capped by the margin guard or budget, order groups, their gross and customers (D-053). P1.5 adds the ' +
+      "deals surface: uses, deal page views, wallet saves and agents' share-link visitors per agent code.",
+    implements: ['D-053', 'D-154', 'D-481'],
   })
   @ApiSuccess(200, { description: 'Report', type: PromotionReportDto, example: REPORT_EXAMPLE })
   @ApiStandardErrors('validation.failed')
@@ -317,7 +319,16 @@ export class AdminPromotionsController {
         reservedAt: { ...(q.from && { gte: new Date(q.from) }), ...(q.to && { lt: new Date(q.to) }) },
       }),
     };
-    return { ...(await this.promotions.report(where)), currency: 'THB' };
+    const promotionWhere: Prisma.PromotionWhereInput = {
+      ...(q.campaignId && { campaign: { publicId: q.campaignId } }),
+      ...(q.promotionId && { publicId: q.promotionId }),
+    };
+    const scope = {
+      promotionWhere,
+      ...(q.from && { from: new Date(q.from) }),
+      ...(q.to && { to: new Date(q.to) }),
+    };
+    return { ...(await this.promotions.report(where, scope)), currency: 'THB' };
   }
 
   @Post()
@@ -373,16 +384,42 @@ export class AdminPromotionsController {
     summary: 'Update a promotion',
     description:
       'Anything but its kind and campaign, until it ends; orders already placed keep the redemption they ' +
-      'reserved (D-053). Guarded by `If-Match`.',
-    implements: ['D-053'],
+      'reserved (D-053). Guarded by `If-Match`. P1.5 deals surface: `display` (deal copy th/en, featured, slug) and ' +
+      '`visibility`. Making a promotion public or unlisted — or keeping it so — needs it active, a slug, a Thai ' +
+      'headline and Thai terms and no blocked word (factory, margin, countdown or "ทันที" wording, D-481), else 422 ' +
+      '`promotions.not_publishable` listing each rule in `errors`; a slug used by another visible promotion is 409 ' +
+      '`promotions.slug_taken`. Every visibility change writes an audit row and `promotion.visibility_changed`.',
+    implements: ['D-053', 'D-481'],
   })
   @ApiConcurrency()
   @ApiBody({
     type: UpdatePromotionDto,
-    examples: { default: { value: { priority: 50, usageLimitTotal: 2000 } } },
+    examples: {
+      default: { value: { priority: 50, usageLimitTotal: 2000 } },
+      publish: {
+        value: {
+          visibility: 'public',
+          display: {
+            headline: { th: 'กล่องลูกฟูก 1,000 ใบขึ้นไป ลด 10%', en: '10% off 1,000+ corrugated boxes' },
+            terms: {
+              th: 'ใช้ได้ 1 ครั้งต่อบัญชี ราคารวม VAT แล้ว',
+              en: 'Once per account; prices include VAT',
+            },
+            featured: true,
+            slug: 'box10-corrugated',
+          },
+        },
+      },
+    },
   })
   @ApiSuccess(200, { description: 'Promotion', type: PromotionDto, example: PROMOTION_EXAMPLE })
-  @ApiStandardErrors(...WRITE, 'promotions.ended')
+  @ApiStandardErrors(
+    ...WRITE,
+    'promotions.ended',
+    'promotions.system_managed',
+    'promotions.not_publishable',
+    'promotions.slug_taken',
+  )
   async update(
     @CurrentActor() actor: Actor,
     @Param('promotionId', ParseUUIDPipe) id: string,
@@ -420,6 +457,7 @@ export class AdminPromotionsController {
     'promotions.invalid_transition',
     'promotions.no_codes',
     'promotions.system_managed',
+    'promotions.not_publishable',
   )
   async action(
     @CurrentActor() actor: Actor,
@@ -430,6 +468,39 @@ export class AdminPromotionsController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const row = await this.promotions.promotionAction(staff(actor), id, action, ifMatch, body.reason);
+    res.setHeader('ETag', promotionEtag(row));
+    return this.promotionView(row);
+  }
+
+  @Post(':promotionId/hero-image')
+  @HttpCode(200)
+  @Can('promotions.manage')
+  @promotionParam
+  @ApiEndpoint({
+    id: 'admin.promotions.setHeroImage',
+    summary: "Set a deal's hero image",
+    description:
+      'P1.5: an image uploaded through the files pipeline (presign / complete, purpose `image`); the store serves it ' +
+      'at `/v1/store/catalog/images/{id}` only while the deal is public or unlisted and active, after a clean scan. ' +
+      '`heroImageFileId: null` removes it. Recorded as `promotion.updated` (D-481: no factory imagery — Marketing checks the ' +
+      'picture, its metadata is stripped like every published image).',
+    implements: ['D-481', 'D-053'],
+  })
+  @ApiConcurrency({ optional: true })
+  @ApiBody({
+    type: PromotionHeroImageDto,
+    examples: { default: { value: { heroImageFileId: '0192f3a0-7c1e-7d2a-9b1f-00000000f501' } } },
+  })
+  @ApiSuccess(200, { description: 'Promotion', type: PromotionDto, example: PROMOTION_EXAMPLE })
+  @ApiStandardErrors(...WRITE, 'promotions.ended', 'promotions.system_managed')
+  async setHeroImage(
+    @CurrentActor() actor: Actor,
+    @Param('promotionId', ParseUUIDPipe) id: string,
+    @IfMatch() ifMatch: string | undefined,
+    @Body() body: PromotionHeroImageDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const row = await this.promotions.setHeroImage(staff(actor), id, ifMatch, body.heroImageFileId ?? null);
     res.setHeader('ETag', promotionEtag(row));
     return this.promotionView(row);
   }

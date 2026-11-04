@@ -41,6 +41,13 @@ interface PromotionState {
   applied: AppliedPromotion[];
 }
 
+/**
+ * `CheckoutDraft.state` key of the coupon ids `store.cart.applicableCodes` evaluates as if they were on the cart
+ * (P1.5): the same candidates, code checks, usage limits and engine as manual entry, so the saving shown equals the
+ * discount the code gives once entered. Set only by `CheckoutService.price(…, { probeCouponCodeIds })`.
+ */
+export const PROMOTION_PROBE_STATE = 'promotions.probe';
+
 /** Promotions live at `at`: active, inside their window, and inside an active campaign's window. */
 export function livePromotionWhere(at: Date): Prisma.PromotionWhereInput {
   return {
@@ -268,6 +275,22 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
         });
       }
     }
+    // P1.5 `store.cart.applicableCodes`: codes the customer holds, evaluated as if entered on the cart (never saved).
+    const probe = (draft.state[PROMOTION_PROBE_STATE] as bigint[] | undefined) ?? [];
+    if (probe.length) {
+      const known = new Set(codes.map((cc) => cc.couponCodeId));
+      const extra = await db.couponCode.findMany({
+        where: { id: { in: probe.filter((id) => !known.has(id)) } },
+        include: { promotion: { include: PROMOTION_WITH } },
+        orderBy: { id: 'asc' },
+      });
+      for (const coupon of extra)
+        codes.push({
+          code: coupon.code,
+          couponCodeId: coupon.id,
+          couponCode: coupon,
+        } as (typeof codes)[number]);
+    }
     const seen = new Set<bigint>();
     for (const cc of codes) {
       const coupon = cc.couponCode!;
@@ -410,6 +433,8 @@ export function couponReason(
     assignedUserId: bigint | null;
     usageLimit: number | null;
     usedCount: number;
+    /** P1.5: a code's own end of validity (the D-484 recovery coupon); absent/null = the promotion's window. */
+    expiresAt?: Date | null;
     promotion: {
       kind: string;
       status: string;
@@ -428,7 +453,12 @@ export function couponReason(
   if (coupon.assignedUserId !== null && coupon.assignedUserId !== customer) return 'not_yours';
   if (p.kind !== 'coupon' || p.status !== 'active') return 'inactive';
   if (p.startsAt > at || (p.campaign && p.campaign.startsAt > at)) return 'not_started';
-  if ((p.endsAt && p.endsAt <= at) || (p.campaign?.endsAt && p.campaign.endsAt <= at)) return 'expired';
+  if (
+    (p.endsAt && p.endsAt <= at) ||
+    (p.campaign?.endsAt && p.campaign.endsAt <= at) ||
+    (coupon.expiresAt && coupon.expiresAt <= at)
+  )
+    return 'expired';
   if (p.campaign && p.campaign.status !== 'active')
     return p.campaign.status === 'exhausted' ? 'budget_exhausted' : 'inactive';
   return null;

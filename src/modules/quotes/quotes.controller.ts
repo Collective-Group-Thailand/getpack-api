@@ -57,7 +57,7 @@ const PDF_EXAMPLE = {
 };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function ownerOf(actor: Actor | undefined, anonymousId?: string): QuoteOwner {
+export function ownerOf(actor: Actor | undefined, anonymousId?: string): QuoteOwner {
   if (actor?.type === 'user' && actor.audience === 'customer')
     return { kind: 'customer', userId: actor.userId };
   if (anonymousId && UUID.test(anonymousId)) return { kind: 'anonymous', anonymousId };

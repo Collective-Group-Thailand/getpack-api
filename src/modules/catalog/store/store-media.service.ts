@@ -36,7 +36,7 @@ const xml = (value: string) =>
  * published row references it, and only after its malware scan is clean (contract §3 "Files").
  * Of the home sections only `home-photos` counts: other `custom` configs may hold photos not yet cleared
  * for publication. A customer story's photo (D-311) is public only while the story is approved with the
- * customer's written permission on file. C1e (DECISIONS-STAGE-A §13.3): a picture the style library page's content in
+ * customer's written permission on file. P1.5: a deal's hero image while the deal is public or unlisted and active. C1e (DECISIONS-STAGE-A §13.3): a picture the style library page's content in
  * force publishes (`storefront.style_library`: production photos, permitted customer logos, material swatches).
  */
 @Injectable()
@@ -76,6 +76,8 @@ export class StoreMediaService {
         OR EXISTS (SELECT 1 FROM articles a WHERE a.cover_file_id = fo.id
                     AND a.status = 'published' AND a.audience = 'public' AND a.deleted_at IS NULL)
         OR EXISTS (SELECT 1 FROM seo_pages s WHERE s.og_image_file_id = fo.id)
+        OR EXISTS (SELECT 1 FROM promotions pr WHERE pr.hero_image_file_id = fo.id
+                    AND pr.visibility <> 'hidden' AND pr.status = 'active')
         OR EXISTS (SELECT 1 FROM materials o WHERE o.image_file_id = fo.id AND o.status = 'active')
         OR EXISTS (SELECT 1 FROM finishes o WHERE o.image_file_id = fo.id AND o.status = 'active')
         OR EXISTS (SELECT 1 FROM ink_colours o WHERE o.image_file_id = fo.id AND o.status = 'active')

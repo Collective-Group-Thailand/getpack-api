@@ -184,6 +184,22 @@ export const PAYMENT_FEATURE_FLAGS = [
  * The system promotion behind the referee discount (D-136). Its benefit is informational: checkout takes
  * the percentage and cap from the `referral.rules` setting in force; Marketing cannot edit it.
  */
+/**
+ * D-484 / PLAN §3.5.4: the system promotion the saved-quotation recovery issues its day-6 coupon from — free shipping,
+ * one single-use code per customer (`coupon_codes.usage_limit` 1, `expires_at` from `promotions.quote_recovery`).
+ * Always hidden (it is never a deal); found by `system_key`.
+ */
+export const QUOTE_RECOVERY_PROMOTION = {
+  systemKey: 'quote_recovery.free_shipping',
+  name: 'ส่งฟรี — ติดตามใบเสนอราคาที่บันทึกไว้ (ระบบ)',
+  description: 'D-484 saved-quotation recovery coupon; codes issued by the promotions.quote_recovery worker',
+  priority: 60,
+  stacking: 'stackable',
+  stackGroup: 'shipping',
+  conditions: {},
+  benefit: { type: 'free_shipping' },
+} as const;
+
 export const REFERRAL_PROMOTION = {
   name: 'แนะนำเพื่อน — ส่วนลดคำสั่งซื้อแรก',
   description: 'D-136 referee discount on the first order; values from the referral.rules setting',

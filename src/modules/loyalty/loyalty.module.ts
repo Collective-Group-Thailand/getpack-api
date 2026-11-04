@@ -20,6 +20,6 @@ import { ReviewsService } from './reviews.service';
     PointsPreviewCheckout,
     LoyaltyJobs,
   ],
-  exports: [LoyaltyService, ActivityRewardsService, ReviewsService],
+  exports: [LoyaltyService, ActivityRewardsService, PackagingProfileService, ReviewsService],
 })
 export class LoyaltyModule {}

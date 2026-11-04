@@ -6,6 +6,7 @@ import { QuoteClosingService } from './levers/quote-closing.service';
 import { QuoteLeversService } from './levers/quote-levers.service';
 import { QuoteOutcomesService } from './levers/quote-outcomes.service';
 import { QuoteConversionService } from './quote-conversion.service';
+import { QuoteLadderService } from './quote-ladder.service';
 import { QuotePdfService } from './quote-pdf.service';
 import { QuotesJobs } from './quotes.jobs';
 import { SavedQuotesRepricer } from './saved-quotes.repricer';
@@ -19,6 +20,7 @@ const SERVICES = [
   QuoteOutcomesService,
   QuoteLeversService,
   QuoteClosingService,
+  QuoteLadderService,
 ];
 
 /**

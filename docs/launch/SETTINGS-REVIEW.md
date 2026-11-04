@@ -5,7 +5,7 @@
 > (a new effective-dated version, audited — D-063) and signs item 5 of `docs/LAUNCH-CHECKLIST.md`. A *proposed* or
 > *pending* value is not a decision: it goes live only once its owner confirms it.
 
-**133 settings** — 79 confirmed · 22 proposed · 4 pending the CPA (⚖) · 3 pending the business · 25 defined without a value (not set until their owner sets them).
+**134 settings** — 80 confirmed · 22 proposed · 4 pending the CPA (⚖) · 3 pending the business · 25 defined without a value (not set until their owner sets them).
 
 ## Settings
 
@@ -106,6 +106,7 @@
 | `production.factory_acceptance_sla_business_days` | `1` | confirmed | superadmin | D-074 | D-074 time a factory has to accept a released job (business days) |
 | `promotions.code_attempt_limits` | `{"perCustomerPerHour":10,"perIpPerHour":30,"perDevicePerHour":10}` | proposed | superadmin | D-053 | D-053 abuse control: coupon code attempts allowed per customer, IP and device each hour |
 | `promotions.max_codes_per_cart` | `3` | confirmed | marketing | D-452, D-053 | D-452 coupon codes a cart may hold at once (D-053); the cart refuses one more with `promotions.code_invalid` (reason `too_many_codes`) and the storefront shows the limit from `CartDto.maxCodes` (owner C5 prompt: max 3) |
+| `promotions.quote_recovery` | `{"day1":3,"day2":6,"coupon":"free_shipping","couponValidityDays":7,"enabled":false}` | confirmed | marketing | D-484, D-051 | D-484 / PLAN §3.5.4 saved-quotation recovery (worker `promotions.quote_recovery`, daily): a locked quotation (D-051) not ordered gets `quotation.recovery_1` on day `day1` and `quotation.recovery_2` with a single-use free-shipping coupon (valid `couponValidityDays`) on day `day2`; at most 2 messages, none after an order, the quotation expiring or a marketing opt-out. Disabled by default; the UAT rehearsal seed enables it |
 | `qc.inspection_sampling` | `{"fullInspectionFromValue":"300000.00","sampledBandFromValue":"100000.00","sampledBandRatePct":"20","trialFactoryJobs":3,"trialFactoryRatePct":"100","highDefectRateThresholdPct":"3","highDefectWindowDays":90,"highDefectRatePct":"50","specialFinishOrFoodUpliftPp":"20","isoInspectionLevel":"II","aql":{"critical":"0","major":"2.5","minor":"4.0"}}` | confirmed | superadmin | D-076 | D-076 getpack risk-based inspection sampling (ISO 2859-1) |
 | `quotes.lever_quantity_multipliers` | `[2,5]` | proposed | superadmin | D-248 | D-248 quantity levers when the catalogue product has no preset quantity above the quoted: the largest quoted quantity × each multiplier |
 | `quotes.validity_days` | `15` | confirmed | superadmin | D-051 | D-051 quotation validity with price lock (days) |

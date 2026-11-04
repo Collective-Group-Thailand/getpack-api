@@ -29,6 +29,7 @@ export const STACKING_MODES = ['exclusive', 'stackable', 'best_of'] as const;
 export const PROMOTION_STATUSES = ['draft', 'active', 'paused', 'ended'] as const;
 export const COUPON_KINDS = ['single', 'bulk_unique', 'per_customer'] as const;
 export const COUPON_STATUSES = ['active', 'used_up', 'disabled'] as const;
+export const PROMOTION_VISIBILITIES = ['public', 'unlisted', 'hidden'] as const;
 export const BENEFIT_TYPES = [
   'percent',
   'fixed',
@@ -384,7 +385,105 @@ export class CreatePromotionDto {
   budgetAmount?: string | null;
 }
 
+export class LocalTextDto {
+  @ApiProperty({ example: 'กล่องลูกฟูก 1,000 ใบขึ้นไป ลด 10%' })
+  th!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: '10% off 1,000+ corrugated boxes' })
+  en!: string | null;
+}
+
+/**
+ * The deal copy of a promotion (P1.5, `display_schema_version` 1). Thai is required to publish; English falls back
+ * to Thai. `slug` is the deal page's address (unique among promotions that are not hidden).
+ */
+export class PromotionDisplayDto {
+  @ApiProperty({ type: LocalTextDto, nullable: true })
+  headline!: LocalTextDto | null;
+
+  @ApiProperty({ type: LocalTextDto, nullable: true })
+  subline!: LocalTextDto | null;
+
+  @ApiProperty({ type: LocalTextDto, nullable: true, description: 'Short label, e.g. "ดีลเด่น"' })
+  badge!: LocalTextDto | null;
+
+  @ApiProperty({ type: LocalTextDto, nullable: true })
+  terms!: LocalTextDto | null;
+
+  @ApiProperty({ example: true, description: 'Hero card on /deals' })
+  featured!: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: 'box10-corrugated',
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+  })
+  slug!: string | null;
+}
+
+export class PromotionHeroImageDto {
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    example: '0192f3a0-7c1e-7d2a-9b1f-00000000f501',
+    description: 'An uploaded image (files presign / complete, purpose `image`); null removes the hero image',
+  })
+  @IsOptional()
+  @IsUUID()
+  heroImageFileId!: string | null;
+}
+
+/** `display` of a PATCH: every key optional; keys given replace the stored ones. */
+export class PromotionDisplayInputDto {
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  headline?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  subline?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  badge?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  terms?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ example: true })
+  featured?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'box10-corrugated',
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+  })
+  slug?: string | null;
+}
+
 export class UpdatePromotionDto {
+  @ApiPropertyOptional({
+    enum: PROMOTION_VISIBILITIES,
+    enumName: 'PromotionVisibility',
+    example: 'public',
+    description:
+      'P1.5: `public` lists the deal on the store, `unlisted` serves it by its link only, `hidden` nowhere. Making it ' +
+      'public or unlisted needs an active promotion, a slug, a Thai headline and Thai terms and no blocked word ' +
+      '(`promotions.not_publishable`); every change is audited',
+  })
+  @IsOptional()
+  @IsIn(PROMOTION_VISIBILITIES)
+  visibility?: (typeof PROMOTION_VISIBILITIES)[number];
+
+  @ApiPropertyOptional({
+    type: PromotionDisplayInputDto,
+    description:
+      'Keys given replace the stored ones (`{ headline, subline, badge, terms: {th, en}, featured, slug }`)',
+  })
+  @IsOptional()
+  @IsObject()
+  display?: Record<string, unknown>;
+
   @ApiPropertyOptional({ example: 'ลด 10% ลูกค้าใหม่' })
   @IsOptional()
   @IsString()
@@ -466,6 +565,12 @@ export class PromotionUsageDto {
 
   @ApiProperty({ example: '800.00', description: 'Removed by the margin guard or the budget' })
   cappedAmount!: string;
+
+  @ApiProperty({ type: 'integer', example: 1250, description: 'Deal page views (P1.5)' })
+  views!: number;
+
+  @ApiProperty({ type: 'integer', example: 64, description: 'Codes saved to wallets from the deal (P1.5)' })
+  saves!: number;
 }
 
 export class PromotionPriorityDto {
@@ -565,6 +670,30 @@ export class PromotionDto {
   @ApiProperty({ type: () => CodedRefDto, nullable: true })
   campaign!: CodedRefDto | null;
 
+  @ApiProperty({ enum: PROMOTION_VISIBILITIES, enumName: 'PromotionVisibility', example: 'hidden' })
+  visibility!: string;
+
+  @ApiProperty({ type: () => PromotionDisplayDto })
+  display!: PromotionDisplayDto;
+
+  @ApiProperty({ type: 'integer', example: 1 })
+  displaySchemaVersion!: number;
+
+  @ApiProperty({ type: String, format: 'uuid', nullable: true, example: null })
+  heroImageFileId!: string | null;
+
+  @ApiProperty({ type: String, nullable: true, example: null })
+  heroImageUrl!: string | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: null,
+    description:
+      'Set on promotions the system owns (always hidden), e.g. `quote_recovery.free_shipping` (D-484)',
+  })
+  systemKey!: string | null;
+
   @ApiProperty({ format: 'date-time', example: '2026-10-20T10:00:00+07:00' })
   updatedAt!: string;
 }
@@ -589,8 +718,21 @@ export const PROMOTION_EXAMPLE: PromotionDto = {
   spentAmount: '0.00',
   benefitSummaryTh: 'ลด 10% สูงสุด 500.00 บาท',
   benefitSummaryEn: '10% off, up to THB 500.00',
-  usage: { redemptions: 0, discountAmount: '0.00', cappedAmount: '0.00' },
+  usage: { redemptions: 0, discountAmount: '0.00', cappedAmount: '0.00', views: 0, saves: 0 },
   campaign: { id: IDS.campaign, code: 'launch-2026', name: 'เปิดตัว getpack' },
+  visibility: 'hidden',
+  display: {
+    headline: { th: 'ลด 10% ลูกค้าใหม่', en: '10% off for new customers' },
+    subline: null,
+    badge: null,
+    terms: { th: 'ใช้ได้ 1 ครั้งต่อบัญชี ราคารวม VAT แล้ว', en: 'Once per account; prices include VAT' },
+    featured: false,
+    slug: 'welcome10',
+  },
+  displaySchemaVersion: 1,
+  heroImageFileId: null,
+  heroImageUrl: null,
+  systemKey: null,
   updatedAt: '2026-10-20T10:00:00+07:00',
 };
 
@@ -799,8 +941,42 @@ export class PromotionReportDto {
   @ApiProperty({ type: 'integer', example: 38 })
   customers!: number;
 
+  @ApiProperty({
+    type: 'integer',
+    example: 42,
+    description: 'P1.5: uses (= reserved and applied redemptions)',
+  })
+  uses!: number;
+
+  @ApiProperty({ type: 'integer', example: 1250, description: 'P1.5: deal page views in the period' })
+  views!: number;
+
+  @ApiProperty({ type: 'integer', example: 64, description: 'P1.5: codes saved to wallets in the period' })
+  saves!: number;
+
+  @ApiProperty({
+    type: () => [PromotionRefAgentDto],
+    description: "P1.5: agents' share links seen in the period",
+  })
+  refAgents!: PromotionRefAgentDto[];
+
   @ApiProperty({ example: 'THB' })
   currency!: string;
+}
+
+export class PromotionRefAgentDto {
+  @ApiProperty({ example: 'AGT0042' })
+  agentCode!: string;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 12,
+    description: 'Distinct visitors (customers or device sessions)',
+  })
+  visitors!: number;
+
+  @ApiProperty({ type: 'integer', example: 30 })
+  visits!: number;
 }
 
 export const REPORT_EXAMPLE: PromotionReportDto = {
@@ -811,6 +987,10 @@ export const REPORT_EXAMPLE: PromotionReportDto = {
   orderGroups: 40,
   grossAmount: '420000.00',
   customers: 38,
+  uses: 42,
+  views: 1250,
+  saves: 64,
+  refAgents: [{ agentCode: 'AGT0042', visitors: 12, visits: 30 }],
   currency: 'THB',
 };
 

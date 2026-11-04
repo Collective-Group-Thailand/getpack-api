@@ -1,8 +1,10 @@
 import { MoneyDecimal } from '@common/money/money';
 import { toBangkokIso } from '@common/time/bangkok';
 import { type Campaign, type CouponCode, type User } from '@generated/prisma/client';
+import { imageUrl } from '@modules/catalog/store/store-catalog.service';
 
 import { benefitSummary } from './benefit-summary';
+import { readDisplay } from './promotion-display';
 import { type CampaignDto, type CouponCodeDto, type PromotionDto } from './promotions.dto';
 import { type PromotionRow } from './promotions-admin.service';
 
@@ -36,7 +38,13 @@ export function campaignDto(
 
 export function promotionDto(
   p: PromotionRow,
-  usage?: { redemptions: number; discountAmount: string; cappedAmount: string },
+  usage?: {
+    redemptions: number;
+    discountAmount: string;
+    cappedAmount: string;
+    views: number;
+    saves: number;
+  },
 ): PromotionDto {
   const summary = benefitSummary(p.benefit);
   return {
@@ -59,8 +67,14 @@ export function promotionDto(
     spentAmount: p.spentAmount.toFixed(2),
     benefitSummaryTh: summary.th,
     benefitSummaryEn: summary.en,
-    usage: usage ?? { redemptions: 0, discountAmount: '0.00', cappedAmount: '0.00' },
+    usage: usage ?? { redemptions: 0, discountAmount: '0.00', cappedAmount: '0.00', views: 0, saves: 0 },
     campaign: p.campaign ? { id: p.campaign.publicId, code: p.campaign.code, name: p.campaign.name } : null,
+    visibility: p.visibility,
+    display: { ...readDisplay(p.display), slug: p.slug },
+    displaySchemaVersion: p.displaySchemaVersion,
+    heroImageFileId: p.heroImage?.publicId ?? null,
+    heroImageUrl: imageUrl(p.heroImage?.publicId),
+    systemKey: p.systemKey,
     updatedAt: toBangkokIso(p.updatedAt),
   };
 }

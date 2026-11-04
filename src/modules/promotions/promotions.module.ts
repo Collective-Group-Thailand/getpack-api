@@ -1,12 +1,14 @@
 import { LookupHasher } from '@common/crypto/lookup-hasher';
 import { Global, Module } from '@nestjs/common';
 
+import { DealsService } from './deals.service';
 import { IdentityFingerprints } from './identity-fingerprints.service';
 import { PromotionCheckout } from './promotion-checkout.extension';
 import { PromotionCodes } from './promotion-codes.service';
 import { PromotionRedemptions } from './promotion-redemptions.service';
 import { PromotionsJobs } from './promotions.jobs';
 import { PromotionsAdminService } from './promotions-admin.service';
+import { QuoteRecoveryService } from './quote-recovery.service';
 import { ReferralsService } from './referrals.service';
 
 /**
@@ -24,8 +26,12 @@ import { ReferralsService } from './referrals.service';
     PromotionCheckout,
     ReferralsService,
     PromotionsJobs,
+    DealsService,
+    QuoteRecoveryService,
   ],
   exports: [
+    QuoteRecoveryService,
+    DealsService,
     PromotionsAdminService,
     PromotionCodes,
     PromotionRedemptions,

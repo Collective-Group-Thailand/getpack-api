@@ -787,6 +787,22 @@
     "system_managed": {
       "title": "Managed by the system",
       "detail": "This promotion is managed by the system; its values are the referral settings"
+    },
+    "already_saved": {
+      "title": "Code already saved",
+      "detail": "This deal's code is already in your account; pick it in your cart"
+    },
+    "not_saveable": {
+      "title": "This code cannot be saved",
+      "detail": "This deal has no code to save, or you cannot use it right now"
+    },
+    "not_publishable": {
+      "title": "This promotion cannot be published yet",
+      "detail": "Check its status, link, Thai headline and terms and the blocked words listed in errors"
+    },
+    "slug_taken": {
+      "title": "This link is taken",
+      "detail": "Another promotion uses this slug; choose another one"
     }
   },
   "referrals": {

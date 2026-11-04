@@ -1461,6 +1461,16 @@ enum PromotionStatus {
   @@map("promotion_status")
 }
 
+/// Where a promotion may be seen (P1.5, PLAN §3.5.1): `public` on /deals and every store surface, `unlisted` only by
+/// its link (`/deals/{slug}`), `hidden` nowhere on the store (the default — existing promotions are unaffected).
+enum PromotionVisibility {
+  public
+  unlisted
+  hidden
+
+  @@map("promotion_visibility")
+}
+
 enum CouponKind {
   single
   bulk_unique
@@ -1548,53 +1558,70 @@ model Campaign {
 
 /// A promotion (D-053): conditions and benefit as versioned JSON; redemptions snapshot what was used.
 model Promotion {
-  id                      BigInt          @id(map: "pk_promotions") @default(autoincrement())
-  publicId                String          @unique(map: "ux_promotions__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
-  entityId                BigInt          @map("entity_id")
-  campaignId              BigInt?         @map("campaign_id")
+  id                      BigInt              @id(map: "pk_promotions") @default(autoincrement())
+  publicId                String              @unique(map: "ux_promotions__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  entityId                BigInt              @map("entity_id")
+  campaignId              BigInt?             @map("campaign_id")
   name                    String
   description             String?
   kind                    PromotionKind
-  priority                Int             @db.SmallInt
+  priority                Int                 @db.SmallInt
   stacking                StackingMode
-  stackGroup              String?         @map("stack_group")
-  startsAt                DateTime        @map("starts_at") @db.Timestamptz(6)
-  endsAt                  DateTime?       @map("ends_at") @db.Timestamptz(6)
+  stackGroup              String?             @map("stack_group")
+  startsAt                DateTime            @map("starts_at") @db.Timestamptz(6)
+  endsAt                  DateTime?           @map("ends_at") @db.Timestamptz(6)
   conditions              Json
-  conditionsSchemaVersion Int             @default(1) @map("conditions_schema_version") @db.SmallInt
+  conditionsSchemaVersion Int                 @default(1) @map("conditions_schema_version") @db.SmallInt
   benefit                 Json
-  benefitSchemaVersion    Int             @default(1) @map("benefit_schema_version") @db.SmallInt
-  usageLimitTotal         Int?            @map("usage_limit_total")
-  usageLimitPerCustomer   Int?            @map("usage_limit_per_customer")
-  budgetAmount            Decimal?        @map("budget_amount") @db.Decimal(14, 2)
-  spentAmount             Decimal         @default(0) @map("spent_amount") @db.Decimal(14, 2)
-  status                  PromotionStatus @default(draft)
-  createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdById             BigInt?         @map("created_by")
-  updatedAt               DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedById             BigInt?         @map("updated_by")
-  rowVersion              Int             @default(1) @map("row_version")
+  benefitSchemaVersion    Int                 @default(1) @map("benefit_schema_version") @db.SmallInt
+  usageLimitTotal         Int?                @map("usage_limit_total")
+  usageLimitPerCustomer   Int?                @map("usage_limit_per_customer")
+  budgetAmount            Decimal?            @map("budget_amount") @db.Decimal(14, 2)
+  spentAmount             Decimal             @default(0) @map("spent_amount") @db.Decimal(14, 2)
+  status                  PromotionStatus     @default(draft)
+  /// P1.5 deals surface (PLAN §3.5.1): shown on the store only when `public` (or by link when `unlisted`), active and in window.
+  visibility              PromotionVisibility @default(hidden)
+  /// `{ headline, subline, badge, terms: {th, en}, featured }` (schema `display_schema_version`, promotion-display.ts).
+  display                 Json                @default("{}")
+  displaySchemaVersion    Int                 @default(1) @map("display_schema_version") @db.SmallInt
+  /// The deal page's address (`/deals/{slug}`); unique among promotions that are not hidden.
+  slug                    String?
+  /// Published hero image (files pipeline, purpose `image`).
+  heroImageFileId         BigInt?             @map("hero_image_file_id")
+  /// Promotions the system owns (e.g. `quote_recovery.free_shipping`, D-484); always hidden.
+  systemKey               String?             @unique(map: "ux_promotions__system_key") @map("system_key")
+  createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById             BigInt?             @map("created_by")
+  updatedAt               DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById             BigInt?             @map("updated_by")
+  rowVersion              Int                 @default(1) @map("row_version")
 
-  entity      Entity                  @relation("PromotionEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__entity_id")
-  campaign    Campaign?               @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__campaign_id")
-  createdBy   User?                   @relation("PromotionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__created_by")
-  updatedBy   User?                   @relation("PromotionUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__updated_by")
-  batches     CouponBatch[]
-  codes       CouponCode[]
-  counters    PromotionUsageCounter[]
-  redemptions PromotionRedemption[]
-  cartCodes   CartCode[]              @relation("CartCodePromotion")
-  discounts   OrderDiscount[]         @relation("OrderDiscountPromotion")
+  entity          Entity                    @relation("PromotionEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__entity_id")
+  campaign        Campaign?                 @relation(fields: [campaignId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__campaign_id")
+  createdBy       User?                     @relation("PromotionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__created_by")
+  updatedBy       User?                     @relation("PromotionUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__updated_by")
+  batches         CouponBatch[]
+  codes           CouponCode[]
+  counters        PromotionUsageCounter[]
+  redemptions     PromotionRedemption[]
+  cartCodes       CartCode[]                @relation("CartCodePromotion")
+  discounts       OrderDiscount[]           @relation("OrderDiscountPromotion")
+  heroImage       FileObject?               @relation("PromotionHeroImage", fields: [heroImageFileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotions__hero_image_file_id")
+  refAttributions PromotionRefAttribution[]
+  dailyStats      PromotionDailyStat[]
 
   // --- Finance B5.1 (generated back-relations)
   journalLines JournalLine[] @relation("JournalLinePromotion")
   // --- end Finance B5.1
 
+  @@unique([slug], map: "ux_promotions__slug__shown", where: raw("(visibility <> 'hidden'::promotion_visibility)"))
   @@index([status, kind, startsAt], map: "ix_promotions__status__kind__starts_at")
   @@index([entityId], map: "ix_promotions__entity_id")
   @@index([campaignId], map: "ix_promotions__campaign_id")
   @@index([createdById], map: "ix_promotions__created_by")
   @@index([updatedById], map: "ix_promotions__updated_by")
+  @@index([visibility, status], map: "ix_promotions__visibility__status")
+  @@index([heroImageFileId], map: "ix_promotions__hero_image_file_id")
   @@map("promotions")
 }
 
@@ -1629,15 +1656,18 @@ model CouponCode {
   usageLimit     Int?         @map("usage_limit")
   usedCount      Int          @default(0) @map("used_count")
   status         CouponStatus @default(active)
+  /// The code's own end of validity (P1.5: the D-484 quote-recovery coupon is valid 7 days); null = the promotion's window.
+  expiresAt      DateTime?    @map("expires_at") @db.Timestamptz(6)
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  promotion    Promotion             @relation(fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__promotion_id")
-  batch        CouponBatch?          @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__batch_id")
-  assignedUser User?                 @relation("CouponCodeAssignedUser", fields: [assignedUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__assigned_user_id")
-  redemptions  PromotionRedemption[]
-  savedBy      CustomerSavedCoupon[]
-  cartCodes    CartCode[]            @relation("CartCodeCoupon")
-  discounts    OrderDiscount[]       @relation("OrderDiscountCoupon")
+  promotion       Promotion             @relation(fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__promotion_id")
+  batch           CouponBatch?          @relation(fields: [batchId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__batch_id")
+  assignedUser    User?                 @relation("CouponCodeAssignedUser", fields: [assignedUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_coupon_codes__assigned_user_id")
+  redemptions     PromotionRedemption[]
+  savedBy         CustomerSavedCoupon[]
+  quoteRecoveries QuoteRecoveryState[]
+  cartCodes       CartCode[]            @relation("CartCodeCoupon")
+  discounts       OrderDiscount[]       @relation("OrderDiscountCoupon")
 
   @@index([promotionId], map: "ix_coupon_codes__promotion_id")
   @@index([batchId], map: "ix_coupon_codes__batch_id")
@@ -1703,6 +1733,70 @@ model CustomerSavedCoupon {
   @@id([userId, couponCodeId], map: "pk_customer_saved_coupons")
   @@index([couponCodeId], map: "ix_customer_saved_coupons__coupon_code_id")
   @@map("customer_saved_coupons")
+}
+
+/// An agent's `?ref=` code seen on the deals surface (P1.5, PLAN §3.5.3 "Agent"): one row per agent × deal × visitor
+/// (signed-in customer or hashed device session), upserted on a hand-written expression index
+/// (`ux_promotion_ref_attributions__visitor`). Evidence for the agent's lead; the agent link itself stays D-417's.
+model PromotionRefAttribution {
+  id             BigInt   @id(map: "pk_promotion_ref_attributions") @default(autoincrement())
+  publicId       String   @unique(map: "ux_promotion_ref_attributions__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  /// Null when the ref was seen on the deals list, not on one deal.
+  promotionId    BigInt?  @map("promotion_id")
+  agentId        BigInt   @map("agent_id")
+  /// The code as shared (snapshot).
+  agentCode      String   @map("agent_code")
+  customerUserId BigInt?  @map("customer_user_id")
+  /// SHA-256 of the device id (no raw identifier stored, PDPA).
+  sessionHash    Bytes?   @map("session_hash")
+  hits           Int      @default(1)
+  firstSeenAt    DateTime @default(now()) @map("first_seen_at") @db.Timestamptz(6)
+  lastSeenAt     DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(6)
+
+  promotion Promotion? @relation(fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotion_ref_attributions__promotion_id")
+  agent     SalesAgent @relation("PromotionRefAttributionAgent", fields: [agentId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotion_ref_attributions__agent_id")
+  customer  User?      @relation("PromotionRefAttributionCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotion_ref_attributions__customer_user_id")
+
+  @@index([promotionId], map: "ix_promotion_ref_attributions__promotion_id")
+  @@index([agentId], map: "ix_promotion_ref_attributions__agent_id")
+  @@index([customerUserId], map: "ix_promotion_ref_attributions__customer_user_id")
+  @@map("promotion_ref_attributions")
+}
+
+/// Views of a deal page per Bangkok day (P1.5 report column `views`).
+model PromotionDailyStat {
+  promotionId BigInt   @map("promotion_id")
+  day         DateTime @db.Date
+  views       Int      @default(0)
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_promotion_daily_stats__promotion_id")
+
+  @@id([promotionId, day], map: "pk_promotion_daily_stats")
+  @@map("promotion_daily_stats")
+}
+
+/// Saved-quotation recovery (PLAN §3.5.4, D-484): per locked quotation not ordered, the reminders sent (at most 2,
+/// day 3 and day 6 of `promotions.quote_recovery`), the single-use free-shipping coupon of the second, and why it
+/// stopped (`ordered`, `expired`, `closed`, `opted_out`, `completed`).
+model QuoteRecoveryState {
+  quoteId        BigInt    @id(map: "pk_quote_recovery_states") @map("quote_id")
+  customerUserId BigInt    @map("customer_user_id")
+  sends          Int       @default(0) @db.SmallInt
+  firstSentAt    DateTime? @map("first_sent_at") @db.Timestamptz(6)
+  secondSentAt   DateTime? @map("second_sent_at") @db.Timestamptz(6)
+  couponCodeId   BigInt?   @map("coupon_code_id")
+  stoppedAt      DateTime? @map("stopped_at") @db.Timestamptz(6)
+  stoppedReason  String?   @map("stopped_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  quote      Quote       @relation("QuoteRecoveryStateQuote", fields: [quoteId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quote_recovery_states__quote_id")
+  customer   User        @relation("QuoteRecoveryStateCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quote_recovery_states__customer_user_id")
+  couponCode CouponCode? @relation(fields: [couponCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quote_recovery_states__coupon_code_id")
+
+  @@index([customerUserId], map: "ix_quote_recovery_states__customer_user_id")
+  @@index([couponCodeId], map: "ix_quote_recovery_states__coupon_code_id")
+  @@map("quote_recovery_states")
 }
 
 /// Hashed identity traits for abuse controls (D-053, D-136): phone, delivery address, card token, device.

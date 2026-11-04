@@ -38,6 +38,8 @@ import {
   totalsOf,
 } from './order-pricing';
 
+/** = `PROMOTION_PROBE_STATE` of the promotions extension (kept literal: checkout does not import promotions). */
+const PROMOTION_PROBE_KEY = 'promotions.probe';
 const D = (v: string | number | MoneyValue | Prisma.Decimal | null | undefined) =>
   new MoneyDecimal(v?.toString() ?? '0');
 const DAY_MS = 86_400_000;
@@ -98,8 +100,16 @@ export class CheckoutService {
     private readonly activity: ActivityLogService,
   ) {}
 
-  /** Prices the active cart for checkout (no writes). */
-  async price(who: CartActor, input: CheckoutInput, at = new Date()): Promise<CheckoutDraft> {
+  /**
+   * Prices the active cart for checkout (no writes). `probe.couponCodeIds` (P1.5 `store.cart.applicableCodes`, never
+   * from a request body) adds coupon codes the customer holds as if they had been entered on the cart.
+   */
+  async price(
+    who: CartActor,
+    input: CheckoutInput,
+    at = new Date(),
+    probe?: { couponCodeIds: bigint[] },
+  ): Promise<CheckoutDraft> {
     const cart = await this.carts.get(who);
     if (cart.items.length === 0) throw new DomainException('checkout.cart_empty');
     this.checkItems(cart, at);
@@ -140,7 +150,7 @@ export class CheckoutService {
       orders,
       totals: addTotals(orders.map((o) => o.totals)),
       notices: [],
-      state: {},
+      state: probe?.couponCodeIds.length ? { [PROMOTION_PROBE_KEY]: probe.couponCodeIds } : {},
       preview: {},
       initialStatus: 'waiting_payment',
       settingVersionIds: {
