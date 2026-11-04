@@ -6,6 +6,7 @@ import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyService } from './loyalty.service';
 import { ReorderRemindersService } from './reorder-reminders.service';
 import { RewardsService } from './rewards.service';
+import { TierPerksService } from './tier-perks.service';
 
 /** Loyalty housekeeping in the worker. */
 @Injectable()
@@ -16,6 +17,7 @@ export class LoyaltyJobs {
     private readonly lifecycle: LoyaltyLifecycleService,
     private readonly reminders: ReorderRemindersService,
     private readonly rewards: RewardsService,
+    private readonly perks: TierPerksService,
   ) {}
 
   /** Earnings past their claim window are credited (D-132). */
@@ -39,7 +41,11 @@ export class LoyaltyJobs {
   /** Tiers from 12-month spend, nightly (D-134). */
   @ScheduledJob({ name: 'loyalty.recalculate_tiers', every: 86_400_000 })
   recalculateTiers(): Promise<number> {
-    return this.loyalty.recalculateTiers();
+    const now = new Date();
+    // D-500: Platinum and the quarterly perk coupons (idempotent per user × tier × quarter × perk).
+    return this.loyalty.recalculateTiers(now, (tx, userId, tier, changed) =>
+      this.perks.grantFor(tx, userId, tier, changed, now),
+    );
   }
 
   /** D-492: predict every SKU's stock-out, send due reorder reminders and open their ×1.5 campaigns (before D-288). */

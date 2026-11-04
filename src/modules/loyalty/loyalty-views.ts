@@ -16,9 +16,48 @@ import { type StoreCampaign } from './loyalty-campaigns.service';
 import { type ReviewRow } from './reviews.service';
 import { type ShowcaseConsentRow, type ShowcaseConsentView } from './showcase-consent.service';
 
-export function summaryDto(s: Awaited<ReturnType<LoyaltyService['summary']>>): LoyaltySummaryDto {
+export interface SummaryExtras {
+  perks: {
+    code: string;
+    status: string;
+    period: string | null;
+    redemptionId: string | null;
+    couponExpiresAt: Date | null;
+  }[];
+  nextTierPerks: string[];
+  activeMultipliers: {
+    source: string;
+    multiplier: string;
+    name?: string | null;
+    endsOn?: string;
+    endsAt?: Date;
+  }[];
+  maxCombinedMultiplier: string;
+  anniversaryMonth: number;
+  rewardCoupons: number;
+}
+
+export function summaryDto(
+  s: Awaited<ReturnType<LoyaltyService['summary']>>,
+  x: SummaryExtras,
+): LoyaltySummaryDto {
   return {
     ...s,
+    perks: x.perks.map((p) => ({
+      ...p,
+      couponExpiresAt: p.couponExpiresAt ? toBangkokIso(p.couponExpiresAt) : null,
+    })),
+    nextTierPerks: x.nextTierPerks,
+    activeMultipliers: x.activeMultipliers.map((m) => ({
+      source: m.source,
+      multiplier: m.multiplier,
+      ...(m.name !== undefined && { name: m.name }),
+      ...(m.endsOn && { endsOn: m.endsOn }),
+      ...(m.endsAt && { endsAt: toBangkokIso(m.endsAt) }),
+    })),
+    maxCombinedMultiplier: x.maxCombinedMultiplier,
+    anniversaryMonth: x.anniversaryMonth,
+    rewardCoupons: x.rewardCoupons,
     expiringSoon: s.expiringSoon.map((e) => ({ points: e.points, expiresAt: toBangkokIso(e.expiresAt) })),
     bonusLots: s.bonusLots.map((l) => ({ ...l, expiresAt: toBangkokIso(l.expiresAt) })),
     currency: 'THB',
@@ -240,6 +279,6 @@ function withP3Factors(m: unknown): PointsEntryDto['multipliers'] {
     campaign: '1.00',
     anniversary: '1.00',
     earlyPay: '1.00',
-    ...(m),
+    ...m,
   } as PointsEntryDto['multipliers'];
 }

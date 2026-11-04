@@ -226,6 +226,13 @@ export class RewardsService {
     });
   }
 
+  /** Unused, valid reward coupons I hold (`store.loyalty.get` `rewardCoupons`). */
+  openCount(userId: bigint, now = new Date()): Promise<number> {
+    return this.prisma.rewardRedemption.count({
+      where: { userId, status: 'issued', expiresAt: { gt: now } },
+    });
+  }
+
   balance(userId: bigint): Promise<number> {
     return this.loyalty.availableBalance(this.prisma, userId);
   }

@@ -200,6 +200,21 @@ export const QUOTE_RECOVERY_PROMOTION = {
   benefit: { type: 'free_shipping' },
 } as const;
 
+/**
+ * D-500: Gold and Platinum free shipping on every order — an automatic, hidden system promotion whose audience is the
+ * tiers with the perk (conditions v2). Stack group `shipping`, so a free-shipping coupon never doubles it.
+ */
+export const TIER_FREE_SHIPPING_PROMOTION = {
+  systemKey: 'tier.free_shipping',
+  name: 'ส่งฟรีทุกคำสั่งซื้อ — สมาชิก Gold และ Platinum (ระบบ)',
+  description: 'D-500 tier perk: free shipping on every order for Gold and Platinum members',
+  priority: 55,
+  stacking: 'stackable',
+  stackGroup: 'shipping',
+  conditions: { audience: { tiers: ['gold', 'platinum'] } },
+  benefit: { type: 'free_shipping' },
+} as const;
+
 export const REFERRAL_PROMOTION = {
   name: 'แนะนำเพื่อน — ส่วนลดคำสั่งซื้อแรก',
   description: 'D-136 referee discount on the first order; values from the referral.rules setting',

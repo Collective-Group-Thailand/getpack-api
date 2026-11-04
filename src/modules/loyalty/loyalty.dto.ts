@@ -202,6 +202,110 @@ export class LoyaltySummaryDto {
 
   @ApiProperty({ example: 'THB' })
   currency!: string;
+
+  @ApiProperty({ type: () => [LoyaltyPerkDto], description: 'Perks of my tier (D-500)' })
+  perks!: LoyaltyPerkDto[];
+
+  @ApiProperty({
+    type: [String],
+    example: ['free_shipping_every_order', 'priority_support'],
+    description: 'Perk codes of the next tier (D-500); empty at the top tier',
+  })
+  nextTierPerks!: string[];
+
+  @ApiProperty({
+    type: () => [ActiveMultiplierDto],
+    description: 'Informational: the web never multiplies (the preview carries the numbers, D-499)',
+  })
+  activeMultipliers!: ActiveMultiplierDto[];
+
+  @ApiProperty({ example: '3.00', description: 'The combined cap over every factor (D-495)' })
+  maxCombinedMultiplier!: string;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 11,
+    description: 'Bangkok calendar month of my anniversary (D-499)',
+  })
+  anniversaryMonth!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 2,
+    description: 'Reward coupons I hold, unused and valid (D-498)',
+  })
+  rewardCoupons!: number;
+}
+
+export class LoyaltyPerkDto {
+  @ApiProperty({
+    enum: [
+      'quarterly_free_shipping',
+      'free_shipping_every_order',
+      'priority_support',
+      'quarterly_free_rush',
+      'priority_production_slot',
+    ],
+    enumName: 'LoyaltyPerkCode',
+    example: 'quarterly_free_rush',
+    description: 'Customer copy of `priority_production_slot`: "คิวผลิตลำดับพิเศษ" (no date promise)',
+  })
+  code!: string;
+
+  @ApiProperty({
+    enum: ['active', 'granted', 'used', 'next_quarter'],
+    enumName: 'LoyaltyPerkStatus',
+    example: 'granted',
+  })
+  status!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: '2026-Q4', description: 'Quarterly perks' })
+  period!: string | null;
+
+  @ApiProperty({
+    type: String,
+    format: 'uuid',
+    nullable: true,
+    example: '0192f3a0-7c1e-7d2a-9b1f-0000000e1002',
+  })
+  redemptionId!: string | null;
+
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, example: '2027-01-31T23:59:59+07:00' })
+  couponExpiresAt!: string | null;
+}
+
+export class ActiveMultiplierDto {
+  @ApiProperty({
+    enum: ['tier', 'anniversary', 'campaign', 'reorder'],
+    enumName: 'ActiveMultiplierSource',
+    example: 'anniversary',
+  })
+  source!: string;
+
+  @ApiProperty({ example: '2.00' })
+  multiplier!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'สะสมแต้มกล่องลูกฟูก',
+    description: 'Campaigns',
+  })
+  name?: string | null;
+
+  @ApiPropertyOptional({
+    format: 'date',
+    example: '2026-11-30',
+    description: 'Anniversary month: its last day',
+  })
+  endsOn?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    example: '2026-11-30T23:59:59+07:00',
+    description: 'Campaigns',
+  })
+  endsAt?: string;
 }
 
 export const SUMMARY_EXAMPLE: LoyaltySummaryDto = {
@@ -224,6 +328,28 @@ export const SUMMARY_EXAMPLE: LoyaltySummaryDto = {
   bonusLots: [{ points: 40, reason: 'winback', expiresAt: '2026-12-04T23:59:59+07:00' }],
   activeCampaigns: 1,
   currency: 'THB',
+  perks: [
+    {
+      code: 'quarterly_free_shipping',
+      status: 'granted',
+      period: '2026-Q4',
+      redemptionId: '0192f3a0-7c1e-7d2a-9b1f-0000000e1002',
+      couponExpiresAt: '2026-12-31T23:59:59+07:00',
+    },
+  ],
+  nextTierPerks: ['free_shipping_every_order', 'priority_support'],
+  activeMultipliers: [
+    { source: 'tier', multiplier: '1.25' },
+    {
+      source: 'campaign',
+      multiplier: '1.50',
+      name: 'สะสมแต้มกล่องลูกฟูก',
+      endsAt: '2026-11-30T23:59:59+07:00',
+    },
+  ],
+  maxCombinedMultiplier: '3.00',
+  anniversaryMonth: 11,
+  rewardCoupons: 2,
 };
 
 export class PointsEntryDto {

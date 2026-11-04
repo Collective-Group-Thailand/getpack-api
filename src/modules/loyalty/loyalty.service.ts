@@ -897,7 +897,11 @@ export class LoyaltyService {
    * Nightly: every customer's tier from the spend of the last 12 months — completed orders, net before VAT,
    * excluding shipping, after discounts (the earning basis). Tier changes publish `loyalty.tier_changed`.
    */
-  async recalculateTiers(now = new Date()): Promise<number> {
+  async recalculateTiers(
+    now = new Date(),
+    /** D-500: called in each customer's transaction with the tier and whether it changed in this run (perk grants). */
+    onEvaluated?: (tx: Tx, userId: bigint, tier: string, changed: boolean) => Promise<unknown>,
+  ): Promise<number> {
     const since = addMonths(now, -12);
     const tiers = await this.settings.at('loyalty.tiers', { at: now });
     const spends = await this.prisma.$queryRaw<{ user_id: bigint; spend: string }[]>`
@@ -927,7 +931,9 @@ export class LoyaltyService {
           create: { userId, ...data },
           update: { ...data, rowVersion: { increment: 1 } },
         });
-        if ((before?.tier ?? 'member') === rule.tier) return;
+        const changedTier = (before?.tier ?? 'member') !== rule.tier;
+        if (onEvaluated) await onEvaluated(tx, userId, rule.tier, changedTier);
+        if (!changedTier) return;
         const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { publicId: true } });
         const payload = {
           from: before?.tier ?? 'member',

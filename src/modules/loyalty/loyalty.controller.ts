@@ -107,7 +107,9 @@ import {
 } from './loyalty-views';
 import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
+import { RewardsService } from './rewards.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
+import { TierPerksService } from './tier-perks.service';
 
 const DECISIONS = ['D-130', 'D-131', 'D-132', 'D-133', 'D-134'];
 
@@ -127,7 +129,16 @@ export class StoreLoyaltyController {
     private readonly showcase: ShowcaseConsentService,
     private readonly lifecycle: LoyaltyLifecycleService,
     private readonly campaignsP3: LoyaltyCampaignsService,
+    private readonly perks: TierPerksService,
+    private readonly rewards: RewardsService,
   ) {}
+
+  private summaryOf(userId: bigint): Promise<LoyaltySummaryDto> {
+    return summaryWithExtras(
+      { loyalty: this.loyalty, perks: this.perks, campaigns: this.campaignsP3, rewards: this.rewards },
+      userId,
+    );
+  }
 
   @Get('campaigns')
   @ApiEndpoint({
@@ -166,13 +177,14 @@ export class StoreLoyaltyController {
     description:
       'Available points (redeemable at checkout with `redeemPoints`, D-133), pending points from completed ' +
       'orders (credited after the claim window, D-132), points expiring within 30 days, the point value ' +
-      '(D-131) and my tier from 12-month spend (D-134).',
+      "(D-131) and my tier from 12-month spend (D-134; Platinum D-478); my tier perks and the next tier's (D-500), the " +
+      'multipliers active now (informational, D-499), my anniversary month and the reward coupons I hold (D-498).',
     implements: DECISIONS,
   })
   @ApiSuccess(200, { description: 'Points and tier', type: LoyaltySummaryDto, example: SUMMARY_EXAMPLE })
   @ApiStandardErrors('validation.failed')
   async summary(@CurrentActor() actor: Actor): Promise<LoyaltySummaryDto> {
-    return summaryDto(await this.loyalty.summary(customer(actor).userId));
+    return this.summaryOf(customer(actor).userId);
   }
 
   @Get('ledger')
@@ -482,6 +494,9 @@ export class AdminLoyaltyController {
   constructor(
     private readonly loyalty: LoyaltyService,
     private readonly customers: CustomersService,
+    private readonly perks: TierPerksService,
+    private readonly campaignsP3: LoyaltyCampaignsService,
+    private readonly rewards: RewardsService,
   ) {}
 
   @Get()
@@ -496,7 +511,10 @@ export class AdminLoyaltyController {
   @ApiSuccess(200, { description: 'Points and tier', type: LoyaltySummaryDto, example: SUMMARY_EXAMPLE })
   @ApiStandardErrors('http.not_found', 'validation.failed')
   async summary(@Param('customerId', ParseUUIDPipe) customerId: string): Promise<LoyaltySummaryDto> {
-    return summaryDto(await this.loyalty.summary(await this.customers.customerIdOf(customerId)));
+    return summaryWithExtras(
+      { loyalty: this.loyalty, perks: this.perks, campaigns: this.campaignsP3, rewards: this.rewards },
+      await this.customers.customerIdOf(customerId),
+    );
   }
 
   @Get('ledger')
@@ -878,4 +896,23 @@ export class AdminLoyaltyAnalyticsController {
     const r = await this.analytics.get(q.from, q.to);
     return { ...r, asOf: toBangkokIso(new Date(r.asOf)) };
   }
+}
+
+/** The summary with the P3 blocks (perks, active multipliers, anniversary month, reward coupons). */
+async function summaryWithExtras(
+  s: {
+    loyalty: LoyaltyService;
+    perks: TierPerksService;
+    campaigns: LoyaltyCampaignsService;
+    rewards: RewardsService;
+  },
+  userId: bigint,
+): Promise<LoyaltySummaryDto> {
+  const summary = await s.loyalty.summary(userId);
+  const [perks, multipliers, rewardCoupons] = await Promise.all([
+    s.perks.view(userId, summary.tier, summary.nextTier),
+    s.campaigns.activeMultipliers(userId, summary.multiplier),
+    s.rewards.openCount(userId),
+  ]);
+  return summaryDto(summary, { ...perks, ...multipliers, rewardCoupons });
 }

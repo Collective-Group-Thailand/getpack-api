@@ -362,6 +362,13 @@ export class ConversationDto extends StoreConversationDto {
     description: 'A LINE thread merged into the customer’s support thread',
   })
   mergedIntoId!: string | null;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'The customer’s tier has the priority-support perk (Gold and above, `loyalty.tier_perks`, D-500)',
+  })
+  prioritySupport!: boolean;
 }
 
 export const MESSAGE_EXAMPLE = {
@@ -415,6 +422,7 @@ export const CONVERSATION_EXAMPLE = {
     },
   ],
   mergedIntoId: null,
+  prioritySupport: false,
 };
 export const RICH_MENU_EXAMPLE = {
   key: 'member_2026',

@@ -14,6 +14,7 @@ import {
   PAYMENT_SCHEDULE_TEMPLATES,
   QUOTE_RECOVERY_PROMOTION,
   REFERRAL_PROMOTION,
+  TIER_FREE_SHIPPING_PROMOTION,
 } from './data/commerce';
 import { ALL_DIMENSIONS, CHART_OF_ACCOUNTS, VENDOR_WHT_RATES } from './data/finance-accounts';
 import {
@@ -104,6 +105,7 @@ export async function seedReference(prisma: PrismaClient, entity: EntitySeedInpu
       await ensureMilestoneRoutes(tx, count);
       await ensureReferralPromotion(tx, count);
       await ensureQuoteRecoveryPromotion(tx, count);
+      await ensureTierFreeShippingPromotion(tx, count);
       await ensureLedger(tx, entityId, count);
 
       if (Object.keys(report).length > 0) {
@@ -929,6 +931,7 @@ async function ensureQuoteRecoveryPromotion(tx: Tx, count: (what: string) => voi
     data: {
       entityId: entity.id,
       systemKey: QUOTE_RECOVERY_PROMOTION.systemKey,
+      origin: 'system',
       name: QUOTE_RECOVERY_PROMOTION.name,
       description: QUOTE_RECOVERY_PROMOTION.description,
       kind: 'coupon',
@@ -938,6 +941,33 @@ async function ensureQuoteRecoveryPromotion(tx: Tx, count: (what: string) => voi
       startsAt: SEED_EFFECTIVE_FROM,
       conditions: QUOTE_RECOVERY_PROMOTION.conditions,
       benefit: QUOTE_RECOVERY_PROMOTION.benefit,
+      visibility: 'hidden',
+      status: 'active',
+    },
+  });
+  count('promotions');
+}
+
+/** D-500: the hidden automatic promotion behind Gold / Platinum free shipping on every order. */
+async function ensureTierFreeShippingPromotion(tx: Tx, count: (what: string) => void): Promise<void> {
+  const p = TIER_FREE_SHIPPING_PROMOTION;
+  if (await tx.promotion.findUnique({ where: { systemKey: p.systemKey } })) return;
+  const entity = await tx.entity.findFirstOrThrow({ where: { isDefault: true } });
+  await tx.promotion.create({
+    data: {
+      entityId: entity.id,
+      systemKey: p.systemKey,
+      origin: 'system',
+      name: p.name,
+      description: p.description,
+      kind: 'automatic',
+      priority: p.priority,
+      stacking: p.stacking,
+      stackGroup: p.stackGroup,
+      startsAt: SEED_EFFECTIVE_FROM,
+      conditions: p.conditions,
+      conditionsSchemaVersion: 2,
+      benefit: p.benefit,
       visibility: 'hidden',
       status: 'active',
     },

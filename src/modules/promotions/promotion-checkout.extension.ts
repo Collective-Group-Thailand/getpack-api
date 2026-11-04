@@ -164,11 +164,27 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     const limits = (await this.settings.at('loyalty.redemption_limits', { at })).value;
     const pctCap = D(draft.totals.grossAmount).mul(limits.maxPctOfOrder).div(100);
     let rewardUsed = D(0);
+    // D-500: tier-perk coupons share the reward promotions but spent no points: a normal promotion (4910), no cap.
+    const rewardCoupons = usable
+      .filter((c) => isReward(c.row) && c.couponCodeId !== null)
+      .map((c) => c.couponCodeId!);
+    const perkCoupons = new Set(
+      rewardCoupons.length
+        ? (
+            await db.rewardRedemption.findMany({
+              where: { couponCodeId: { in: rewardCoupons }, source: 'tier_perk' },
+              select: { couponCodeId: true },
+            })
+          ).map((r) => r.couponCodeId)
+        : [],
+    );
+    const paidWithPoints = (c: Candidate) =>
+      isReward(c.row) && !(c.couponCodeId !== null && perkCoupons.has(c.couponCodeId));
     const applied: AppliedPromotion[] = [];
     for (const promotionId of result.applied) {
       const c = byId.get(promotionId)!;
       const mine = result.discounts.filter((d) => d.promotionId === promotionId);
-      if (isReward(c.row)) {
+      if (paidWithPoints(c)) {
         const gross = mine.reduce((a, d) => a.add(d.amount), D(0));
         if (rewardUsed.add(gross).gt(pctCap)) {
           if (c.code)
@@ -191,7 +207,7 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
         order.discounts.push({
           lineIndex: d.line,
           // D-498: a reward-catalogue coupon was paid for with points (P09 → 4930).
-          source: isReward(c.row)
+          source: paidWithPoints(c)
             ? 'points_reward'
             : c.row.kind === 'coupon'
               ? 'coupon'
@@ -265,7 +281,7 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
           campaignId: c.row.campaign?.publicId ?? null,
           perks,
           // D-497 perks the order keeps: the order public ids are known only at placement (`placed`).
-          reward: isReward(c.row),
+          reward: paidWithPoints(c),
           marginFloorPct: String(floor.value),
           marginFloorVersionId: String(floor.versionId),
         },
@@ -444,11 +460,11 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
         for (const code of codes) {
           const hit = finishes.filter((f) => f.code === code || f.finishKind === code).map((f) => f.publicId);
           if (hit.length === 0) continue;
-          const view = await this.quoteEngine.price(
-            key,
-            withoutFinishes(quote.input, new Set(hit)),
-            { channel: draft.channel, at: draft.at, log: false },
-          );
+          const view = await this.quoteEngine.price(key, withoutFinishes(quote.input, new Set(hit)), {
+            channel: draft.channel,
+            at: draft.at,
+            log: false,
+          });
           const step = view.steps.find((x) => x.quantity === o.quantity && x.instant && x.productAmount);
           if (!step) continue;
           const without = D(step.productAmount!).mul(100).div(D(100).add(product.vatRatePct));

@@ -129,6 +129,45 @@ export class LoyaltyCampaignsService {
     return out;
   }
 
+  /**
+   * `store.loyalty.get` `activeMultipliers` (informational, D-499): the tier, the anniversary month, the admin campaigns I
+   * match and my reorder campaigns; plus the ×3.00 cap and my anniversary month.
+   */
+  async activeMultipliers(userId: bigint, tierMultiplier: string, now = new Date()) {
+    const [campaigns, setting, month] = await Promise.all([
+      this.storeCampaigns(userId, now),
+      this.settings.at('loyalty.order_multipliers', { at: now }),
+      this.anniversaryMonth(userId),
+    ]);
+    const items: {
+      source: string;
+      multiplier: string;
+      name?: string | null;
+      endsOn?: string;
+      endsAt?: Date;
+    }[] = [{ source: 'tier', multiplier: new MoneyDecimal(tierMultiplier).toFixed(2) }];
+    for (const c of campaigns) {
+      if (c.kind === 'anniversary')
+        items.push({
+          source: 'anniversary',
+          multiplier: c.multiplier,
+          endsOn: new Date(c.endsAt.getTime() + 7 * 3_600_000).toISOString().slice(0, 10),
+        });
+      else
+        items.push({
+          source: c.kind === 'admin_rule' ? 'campaign' : 'reorder',
+          multiplier: c.multiplier,
+          name: c.name,
+          endsAt: c.endsAt,
+        });
+    }
+    return {
+      activeMultipliers: items,
+      maxCombinedMultiplier: new MoneyDecimal(setting.value.maxCombined).toFixed(2),
+      anniversaryMonth: month,
+    };
+  }
+
   /** The anniversary month (1–12) of the account (shown on `/account/points`). */
   async anniversaryMonth(userId: bigint): Promise<number> {
     const user = await this.prisma.user.findUniqueOrThrow({

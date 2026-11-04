@@ -9,6 +9,7 @@ import { ApiCursorPaginated, ApiPaginated } from '@common/pagination/api-paginat
 import { toBangkokIso } from '@common/time/bangkok';
 import { PrismaService } from '@database/prisma.service';
 import { type Prisma } from '@generated/prisma/client';
+import { TierPerksService } from '@modules/loyalty/tier-perks.service';
 import { ApiSurface } from '@modules/surfaces/surfaces';
 import {
   Body,
@@ -209,10 +210,19 @@ export class AdminConversationsController {
     private readonly conversations: ConversationsService,
     private readonly prisma: PrismaService,
     private readonly stats_: ConversationStatsService,
+    private readonly perks: TierPerksService,
   ) {}
 
-  private view(c: ConversationRow) {
-    return conversationView(this.prisma, c, this.conversations.effectiveReplyChannel(c));
+  private async view(c: ConversationRow) {
+    // D-500: Gold and Platinum customers' threads carry the priority-support tag in the CS inbox.
+    const priority = await this.perks.prioritySupport(c.customerUserId);
+    return conversationView(
+      this.prisma,
+      c,
+      this.conversations.effectiveReplyChannel(c),
+      new Date(),
+      priority,
+    );
   }
 
   @Get()
