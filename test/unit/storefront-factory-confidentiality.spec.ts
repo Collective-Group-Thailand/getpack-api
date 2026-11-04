@@ -43,6 +43,7 @@ import {
   RewardItemDto,
   RewardItemRefDto,
   RewardListDto,
+  RewardPreviewDto,
   RewardRedemptionDto,
 } from '@modules/loyalty/rewards.dto';
 import { FOR_YOU_REASONS } from '@modules/promotions/audience';
@@ -540,6 +541,7 @@ describe('P2 loyalty store responses carry no factory data (D-435, D-481, D-494,
 describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502, GLOBAL-RULES §1)', () => {
   const P3_OPERATIONS = [
     'store.rewards.list',
+    'store.rewards.preview',
     'store.rewards.redeem',
     'store.rewards.listMine',
     'store.rewards.cancel',
@@ -550,6 +552,7 @@ describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502,
   const DTOS = [
     RewardListDto,
     RewardItemDto,
+    RewardPreviewDto,
     RewardRedemptionDto,
     RewardItemRefDto,
     RewardCouponDto,
@@ -610,20 +613,22 @@ describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502,
         { type: 'free_addon', addonCode: 'spot_uv' },
         { type: 'revision_round', rounds: 1 },
       ].flatMap((b) => Object.values(benefitSummary(b))),
-      ...Object.values(
-        capacityDealDisplay(
-          { th: 'กล่องลูกฟูก', en: 'corrugated boxes' },
-          {
-            enabled: true,
-            minFreePct: 30,
-            discountPct: 5,
-            leadTimeDaysSaved: 3,
-            horizonWeeks: 1,
-            minWeeklyCapacityUnits: 1,
-            validityDays: 7,
-          },
-          true,
-        ),
+      ...(
+        Object.values(
+          capacityDealDisplay(
+            { th: 'กล่องลูกฟูก', en: 'corrugated boxes' },
+            {
+              enabled: true,
+              minFreePct: 30,
+              discountPct: 5,
+              leadTimeDaysSaved: 3,
+              horizonWeeks: 1,
+              minWeeklyCapacityUnits: 1,
+              validityDays: 7,
+            },
+            true,
+          ),
+        ) as unknown[]
       )
         .filter((v): v is Record<string, string> => !!v && typeof v === 'object')
         .flatMap((v) => Object.values(v)),

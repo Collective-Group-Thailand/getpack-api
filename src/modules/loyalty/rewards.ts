@@ -89,6 +89,39 @@ export function blockedReasonOf(input: {
   return { reason: null, ...none };
 }
 
+/**
+ * What redeeming the item would leave (`store.rewards.preview`): the API, not the web, subtracts the cost from the
+ * available balance. `balanceAfter` is null when the item cannot be redeemed now (`reason` says why).
+ */
+export function rewardPreviewOf(input: {
+  balance: number;
+  costPoints: number;
+  reason: BlockedReason | null;
+}): { costPoints: number; balanceAfter: number | null; eligible: boolean; reason: BlockedReason | null } {
+  const eligible = input.reason === null && input.balance >= input.costPoints;
+  return {
+    costPoints: input.costPoints,
+    balanceAfter: eligible ? input.balance - input.costPoints : null,
+    eligible,
+    reason: eligible ? null : (input.reason ?? 'insufficient_points'),
+  };
+}
+
+/**
+ * D-505: a reward coupon used on an order that is cancelled before production. Unexpired → `return` (the coupon is
+ * usable again with its expiry); past its end → `reverse` (a catalogue coupon's points come back, as a cancel); a
+ * tier perk past its end simply `expire`s (it cost no points).
+ */
+export function couponReturnOf(input: {
+  source: string;
+  expiresAt: Date;
+  hasRedeemEntry: boolean;
+  now: Date;
+}): 'return' | 'reverse' | 'expire' {
+  if (input.expiresAt > input.now) return 'return';
+  return input.source === 'catalogue' && input.hasRedeemEntry ? 'reverse' : 'expire';
+}
+
 type FieldError = { path: string; code: string; message: string };
 
 /**

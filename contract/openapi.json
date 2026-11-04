@@ -99748,6 +99748,11 @@
               "null"
             ]
           },
+          "cancelWindowDays": {
+            "description": "Days after redeeming in which an unused coupon may be cancelled for its points (`loyalty.rewards`)",
+            "example": 7,
+            "type": "integer"
+          },
           "code": {
             "example": "free_shipping",
             "type": "string"
@@ -99839,7 +99844,8 @@
           "canRedeem",
           "blockedReason",
           "missingPoints",
-          "nextAvailableAt"
+          "nextAvailableAt",
+          "cancelWindowDays"
         ],
         "type": "object"
       },
@@ -99909,6 +99915,45 @@
         "required": [
           "balance",
           "items"
+        ],
+        "type": "object"
+      },
+      "RewardPreviewDto": {
+        "properties": {
+          "balanceAfter": {
+            "description": "Available points after redeeming it now; null when it cannot be redeemed (`reason`)",
+            "example": 154,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "costPoints": {
+            "description": "The current cost of the item",
+            "example": 60,
+            "type": "integer"
+          },
+          "eligible": {
+            "example": true,
+            "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RewardBlockedReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "example": null
+          }
+        },
+        "required": [
+          "costPoints",
+          "balanceAfter",
+          "eligible",
+          "reason"
         ],
         "type": "object"
       },
@@ -583867,6 +583912,7 @@
                     {
                       "blockedReason": null,
                       "canRedeem": true,
+                      "cancelWindowDays": 7,
                       "code": "free_shipping",
                       "conditions": [
                         "ขั้นต่ำ ฿2,000"
@@ -584763,6 +584809,193 @@
           }
         ],
         "summary": "Redeem a reward with points",
+        "tags": [
+          "store.rewards"
+        ]
+      }
+    },
+    "/v1/store/rewards/{itemId}/preview": {
+      "get": {
+        "description": "What redeeming the item now would do (D-498), computed by the API so the confirm sheet never subtracts: the current `costPoints`, my available balance after it (`balanceAfter`, null when it cannot be redeemed), `eligible` and the blocked `reason` (as `store.rewards.list`). Writes nothing.\n\nImplements: D-498, D-479, D-497, D-133.",
+        "operationId": "store.rewards.preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "itemId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/AcceptLanguage"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "balanceAfter": 154,
+                  "costPoints": 60,
+                  "eligible": true,
+                  "reason": null
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/RewardPreviewDto"
+                }
+              }
+            },
+            "description": "Preview",
+            "headers": {
+              "X-RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimitLimit"
+              },
+              "X-RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimitRemaining"
+              },
+              "X-RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimitReset"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "auth.unauthenticated": {
+                    "$ref": "#/components/examples/problem.auth.unauthenticated"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `auth.unauthenticated`",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "auth.forbidden": {
+                    "$ref": "#/components/examples/problem.auth.forbidden"
+                  },
+                  "auth.wrong_audience": {
+                    "$ref": "#/components/examples/problem.auth.wrong_audience"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `auth.forbidden`, `auth.wrong_audience`",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "http.not_found": {
+                    "$ref": "#/components/examples/problem.http.not_found"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `http.not_found`",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "validation.failed": {
+                    "$ref": "#/components/examples/problem.validation.failed"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `validation.failed`",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "http.too_many_requests": {
+                    "$ref": "#/components/examples/problem.http.too_many_requests"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `http.too_many_requests`",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              },
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "internal.unexpected": {
+                    "$ref": "#/components/examples/problem.internal.unexpected"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Problem: `internal.unexpected`",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "customer": []
+          }
+        ],
+        "summary": "Preview a redemption",
         "tags": [
           "store.rewards"
         ]

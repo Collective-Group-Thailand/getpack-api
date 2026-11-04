@@ -7,9 +7,11 @@ import {
   blockedReasonOf,
   conditionLines,
   couponExpiry,
+  couponReturnOf,
   endOfBangkokQuarter,
   itemErrors,
   promotionConditionsOf,
+  rewardPreviewOf,
 } from './rewards';
 import { RewardsService } from './rewards.service';
 
@@ -226,7 +228,7 @@ function service(item: typeof ITEM = ITEM) {
     null as never,
     { publish: jest.fn() } as never,
   );
-  return { s, ...fake, loyalty, events };
+  return { s, ...fake, loyalty, events, prisma };
 }
 
 const actor = { type: 'user', userId: 7n, publicId: 'user-pub', audience: 'customer', scopes: [] } as const;
@@ -474,5 +476,160 @@ describe('RewardsService redeem / cancel (D-498)', () => {
     const methods = Object.getOwnPropertyNames(RewardsService.prototype);
     expect(methods.filter((m) => /cash|transfer|payout|withdraw/i.test(m))).toEqual([]);
     expect(new DomainException('rewards.not_cancellable').code).toBe('rewards.not_cancellable');
+  });
+});
+
+describe('store.rewards.preview — the API computes the balance after (D-498)', () => {
+  it('gives the balance after an eligible redemption and null with the blocked reason otherwise', () => {
+    expect(rewardPreviewOf({ balance: 214, costPoints: 60, reason: null })).toEqual({
+      costPoints: 60,
+      balanceAfter: 154,
+      eligible: true,
+      reason: null,
+    });
+    expect(rewardPreviewOf({ balance: 40, costPoints: 60, reason: 'insufficient_points' })).toEqual({
+      costPoints: 60,
+      balanceAfter: null,
+      eligible: false,
+      reason: 'insufficient_points',
+    });
+    expect(rewardPreviewOf({ balance: 500, costPoints: 60, reason: 'tier' })).toMatchObject({
+      eligible: false,
+      balanceAfter: null,
+      reason: 'tier',
+    });
+  });
+
+  it('previews against my lots and the item rules without writing anything', async () => {
+    const t = service();
+    Object.assign(t.prisma, { ...t.client, withTx: t.prisma.withTx });
+    expect(await t.s.preview(7n, 'item-pub', NOW)).toEqual({
+      costPoints: 60,
+      balanceAfter: 120,
+      eligible: true,
+      reason: null,
+    });
+    expect(t.db.entries).toHaveLength(0);
+    const gold = service({ ...ITEM, tierRequired: 'gold' });
+    Object.assign(gold.prisma, { ...gold.client, withTx: gold.prisma.withTx });
+    expect(await gold.s.preview(7n, 'item-pub', NOW)).toMatchObject({ eligible: false, reason: 'tier' });
+    const none = service();
+    Object.assign(none.prisma, { ...none.client, withTx: none.prisma.withTx });
+    none.client.rewardCatalogItem.findFirst.mockResolvedValue(null);
+    await expect(none.s.preview(7n, 'nope', NOW)).rejects.toMatchObject({ code: 'http.not_found' });
+  });
+
+  it('lists the cancel window with every item', async () => {
+    const t = service();
+    Object.assign(t.prisma, {
+      rewardCatalogItem: { findMany: jest.fn(async () => [ITEM]) },
+      productType: { findMany: jest.fn(async () => []) },
+    });
+    const visitor = await t.s.list(null, 'th', NOW);
+    expect(visitor.items[0]).toMatchObject({ cancelWindowDays: 7, canRedeem: null });
+  });
+});
+
+describe('a cancelled order gives its reward coupon back (D-505)', () => {
+  const ORDER_ID = 50n;
+  function cancelled(t: ReturnType<typeof service>, live = 0, productionStartedAt: Date | null = null) {
+    const r = t.db.redemptions[0]!;
+    Object.assign(r, { status: 'used', usedOrderId: ORDER_ID, usedAt: NOW });
+    Object.assign(t.db.coupons[0]!, { usedCount: 1, status: 'used_up' });
+    const tx = {
+      ...t.client,
+      order: {
+        findUnique: jest.fn(async () => ({ id: ORDER_ID, publicId: 'order-pub', productionStartedAt })),
+      },
+      orderDiscount: {
+        findMany: jest.fn(async () => [{ couponCodeId: t.db.coupons[0]!.id }]),
+        count: jest.fn(async () => live),
+      },
+      rewardRedemption: {
+        ...t.client.rewardRedemption,
+        findMany: jest.fn(async () =>
+          t.db.redemptions
+            .filter((x) => x['status'] === 'used')
+            .map((x) => ({
+              ...x,
+              bahtValue: { toFixed: () => String(x['bahtValue']) },
+              user: { publicId: 'user-pub' },
+            })),
+        ),
+      },
+    };
+    return { tx, event: { aggregateId: 'order-pub' } as never };
+  }
+
+  it('decides: unexpired → return; past its end → reverse a catalogue coupon, expire a tier perk', () => {
+    const base = { hasRedeemEntry: true, now: NOW };
+    expect(couponReturnOf({ ...base, source: 'catalogue', expiresAt: new Date(NOW.getTime() + DAY) })).toBe(
+      'return',
+    );
+    expect(couponReturnOf({ ...base, source: 'catalogue', expiresAt: NOW })).toBe('reverse');
+    expect(couponReturnOf({ ...base, source: 'tier_perk', hasRedeemEntry: false, expiresAt: NOW })).toBe(
+      'expire',
+    );
+  });
+
+  it('returns an unexpired coupon: issued again with the same expiry, the code usable again, no ledger entry', async () => {
+    const t = service();
+    const r = await t.s.redeem(actor, 'item-pub', {}, NOW);
+    const expiresAt = r.expiresAt;
+    const { tx, event } = cancelled(t);
+    await t.s.onOrderCancelled(event, tx as never, new Date(NOW.getTime() + 3 * DAY));
+    expect(t.db.redemptions[0]).toMatchObject({
+      status: 'issued',
+      usedAt: null,
+      usedOrderId: null,
+      expiresAt,
+    });
+    expect(t.db.coupons[0]).toMatchObject({ status: 'active', usedCount: 0 });
+    expect(t.db.entries).toHaveLength(1);
+    expect(t.events.record).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        type: 'reward.coupon_returned',
+        payload: expect.objectContaining({ redemptionId: r.publicId, orderId: 'order-pub' }),
+      }),
+      expect.objectContaining({ type: 'system' }),
+    );
+  });
+
+  it('reverses the redemption when the coupon has passed its end: the points come back (redeem_reversal, P11R)', async () => {
+    const t = service();
+    await t.s.redeem(actor, 'item-pub', {}, NOW);
+    const { tx, event } = cancelled(t);
+    const after = new Date(NOW.getTime() + 15 * DAY);
+    t.db.redemptions[0]!['expiresAt'] = new Date(NOW.getTime() + 10 * DAY);
+    await t.s.onOrderCancelled(event, tx as never, after);
+    expect(t.db.redemptions[0]).toMatchObject({ status: 'cancelled', cancelReason: 'order_cancelled' });
+    expect(t.db.entries[1]).toMatchObject({
+      entryType: 'redeem_reversal',
+      points: 60,
+      reason: 'order_cancelled',
+    });
+    expect(t.db.lots.map((l) => l.remaining)).toEqual([30, 50, 100]);
+    expect(t.db.coupons[0]!.status).toBe('disabled');
+    expect(t.loyalty.record).toHaveBeenCalledWith(
+      expect.anything(),
+      7n,
+      expect.anything(),
+      'points.redemption_reversed',
+      expect.objectContaining({ points: 60, context: 'catalogue' }),
+      expect.objectContaining({ type: 'system' }),
+    );
+  });
+
+  it('keeps the coupon used while another live order carries it, and after production started', async () => {
+    const t = service();
+    await t.s.redeem(actor, 'item-pub', {}, NOW);
+    const live = cancelled(t, 1);
+    await t.s.onOrderCancelled(live.event, live.tx as never, NOW);
+    expect(t.db.redemptions[0]!['status']).toBe('used');
+    const started = cancelled(t, 0, NOW);
+    await t.s.onOrderCancelled(started.event, started.tx as never, NOW);
+    expect(t.db.redemptions[0]!['status']).toBe('used');
+    expect(t.db.entries).toHaveLength(1);
   });
 });

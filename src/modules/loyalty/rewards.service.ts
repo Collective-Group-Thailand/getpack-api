@@ -6,7 +6,7 @@ import { assertIfMatch, etagOf } from '@common/etag/etag';
 import { uuidv7 } from '@common/ids/uuidv7';
 import { formatMoney, MoneyDecimal } from '@common/money/money';
 import { PrismaService, type Tx } from '@database/prisma.service';
-import { type Prisma, type RewardRedemptionSource } from '@generated/prisma/client';
+import { type PointsEntry, type Prisma, type RewardRedemptionSource } from '@generated/prisma/client';
 import { benefitSummary } from '@modules/promotions/benefit-summary';
 import { assertPromotionShape } from '@modules/promotions/promotion-schemas';
 import { assertKnownAddon } from '@modules/promotions/promotions-admin.service';
@@ -25,10 +25,12 @@ import {
   blockedReasonOf,
   conditionLines,
   couponExpiry,
+  couponReturnOf,
   itemErrors,
   promotionConditionsOf,
   type RewardConstraints,
   type RewardKind,
+  rewardPreviewOf,
 } from './rewards';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
@@ -80,6 +82,7 @@ export interface StoreRewardItem {
   blockedReason: BlockedReason | null;
   missingPoints: number;
   nextAvailableAt: Date | null;
+  cancelWindowDays: number;
 }
 
 export const rewardItemEtag = (r: { publicId: string; rowVersion: number }) =>
@@ -123,10 +126,11 @@ export class RewardsService {
     const names = await this.productTypeNames(
       items.flatMap((i) => this.constraintsOf(i).productTypeCodes ?? []),
     );
+    const window = (await this.settings.at('loyalty.rewards', { at: now })).value.cancelWindowDays;
     if (userId === null)
       return {
         balance: null,
-        items: items.map((i) => this.storeItem(i, lang, names, null)),
+        items: items.map((i) => this.storeItem(i, lang, names, null, window)),
       };
     const ctx = await this.customerContext(
       this.prisma,
@@ -136,8 +140,30 @@ export class RewardsService {
     );
     return {
       balance: ctx.balance,
-      items: items.map((i) => this.storeItem(i, lang, names, this.blocked(i, ctx, now))),
+      items: items.map((i) => this.storeItem(i, lang, names, this.blocked(i, ctx, now), window)),
     };
+  }
+
+  /**
+   * What redeeming the item now would leave (`store.rewards.preview`): the cost, the available balance after it and
+   * whether it can be redeemed — the same rules as {@link redeem}, without writing anything.
+   */
+  async preview(userId: bigint, itemPublicId: string, now = new Date()) {
+    const item = await this.prisma.rewardCatalogItem.findFirst({
+      where: {
+        publicId: itemPublicId,
+        status: 'active',
+        activeFrom: { lte: now },
+        OR: [{ activeTo: null }, { activeTo: { gt: now } }],
+      },
+    });
+    if (!item) throw new DomainException('http.not_found');
+    const ctx = await this.customerContext(this.prisma, userId, [item.id], now);
+    return rewardPreviewOf({
+      balance: ctx.balance,
+      costPoints: item.costPoints,
+      reason: this.blocked(item, ctx, now).reason,
+    });
   }
 
   async redeem(
@@ -282,23 +308,7 @@ export class RewardsService {
       const restored = await this.restoreUnexpired(tx, redeem.id, now);
       // Every lot behind it expired meanwhile: there is nothing to give back, so the coupon stays (it can still be used).
       if (restored.points === 0) throw new DomainException('rewards.not_cancellable');
-      const pointValue = D(redeem.pointValue);
-      const reversal = await tx.pointsEntry.create({
-        data: {
-          userId: r.userId,
-          entryType: 'redeem_reversal',
-          points: restored.points,
-          pointValue: redeem.pointValue,
-          pointValueSettingVersionId: redeem.pointValueSettingVersionId,
-          bahtValue: formatMoney(pointValue.mul(restored.points)),
-          status: 'available',
-          reversesEntryId: redeem.id,
-          meta: { rewardRedemptionId: r.publicId },
-          reason: opts.reason ?? null,
-          createdById: actor.userId,
-        },
-      });
-      await this.restoreConsumptions(tx, restored.byLot, reversal.id);
+      const reversal = await this.writeReversal(tx, r, redeem, restored, actor, opts.reason ?? null);
       await tx.couponCode.update({ where: { id: r.couponCodeId }, data: { status: 'disabled' } });
       await tx.rewardRedemption.update({
         where: { id: r.id },
@@ -311,34 +321,6 @@ export class RewardsService {
         },
       });
       const user = await tx.user.findUniqueOrThrow({ where: { id: r.userId }, select: { publicId: true } });
-      // P11R: Dr 4930 · Cr 2330 for what came back.
-      await this.loyalty.record(
-        tx,
-        r.userId,
-        reversal,
-        'points.redemption_reversed',
-        { points: restored.points, context: 'catalogue', rewardRedemptionId: r.publicId },
-        actor,
-      );
-      const lapsed = r.pointsSpent - restored.points;
-      if (lapsed > 0)
-        // The share of lots that expired meanwhile never comes back: P12C releases its 4930 to other income.
-        await this.events.record(
-          tx,
-          {
-            type: 'reward.coupon_expired',
-            aggregateType: 'user',
-            aggregateId: user.publicId,
-            payload: {
-              userId: user.publicId,
-              redemptionId: r.publicId,
-              points: lapsed,
-              bahtValue: formatMoney(pointValue.mul(lapsed)),
-              lapsedOnCancel: true,
-            },
-          },
-          actor,
-        );
       await this.events.record(
         tx,
         {
@@ -792,6 +774,7 @@ export class RewardsService {
     lang: 'th' | 'en',
     names: ReadonlyMap<string, { th: string; en: string }>,
     blocked: { reason: BlockedReason | null; missingPoints: number; nextAvailableAt: Date | null } | null,
+    cancelWindowDays: number,
   ): StoreRewardItem {
     const constraints = this.constraintsOf(i);
     return {
@@ -809,6 +792,7 @@ export class RewardsService {
       blockedReason: blocked?.reason ?? null,
       missingPoints: blocked?.missingPoints ?? 0,
       nextAvailableAt: blocked?.nextAvailableAt ?? null,
+      cancelWindowDays,
     };
   }
 
@@ -972,6 +956,183 @@ export class RewardsService {
       resourcePublicId: publicId,
       data,
     });
+  }
+
+  // --- an order cancelled before production gives its reward coupon back (D-505) -----------------------------------
+
+  /**
+   * D-505: a catalogue or tier-perk coupon used on an order that is cancelled before production comes back to the
+   * customer — `issued` again with the same expiry, the coupon code usable once more. A coupon already past its end
+   * cannot be used again: a catalogue redemption is reversed instead (`redeem_reversal` to the unexpired lots, P11R;
+   * any lapsed share P12C) and a tier perk just expires. A coupon still carried by a live order of the group stays used.
+   */
+  @OnDomainEvent('order.cancelled', { consumer: 'rewards.coupon_return' })
+  async onOrderCancelled(event: DomainEventEnvelope, tx: Tx, now = new Date()): Promise<void> {
+    const order = await tx.order.findUnique({
+      where: { publicId: event.aggregateId },
+      select: { id: true, publicId: true, productionStartedAt: true },
+    });
+    if (!order || order.productionStartedAt) return;
+    const discounts = await tx.orderDiscount.findMany({
+      where: { orderId: order.id, couponCodeId: { not: null } },
+      select: { couponCodeId: true },
+    });
+    const couponIds = [...new Set(discounts.map((d) => d.couponCodeId!))];
+    const rows = await tx.rewardRedemption.findMany({
+      where: {
+        status: 'used',
+        OR: [{ usedOrderId: order.id }, ...(couponIds.length ? [{ couponCodeId: { in: couponIds } }] : [])],
+      },
+      include: { user: { select: { publicId: true } } },
+    });
+    const actor = systemActor('rewards.coupon_return');
+    for (const r of rows) {
+      const live = await tx.orderDiscount.count({
+        where: { couponCodeId: r.couponCodeId, order: { status: { not: 'cancelled' } } },
+      });
+      if (live > 0) continue;
+      const outcome = couponReturnOf({
+        source: r.source,
+        expiresAt: r.expiresAt,
+        hasRedeemEntry: r.pointsEntryId !== null,
+        now,
+      });
+      if (outcome === 'return') {
+        await tx.couponCode.update({
+          where: { id: r.couponCodeId },
+          data: { status: 'active', usedCount: 0 },
+        });
+        await tx.rewardRedemption.update({
+          where: { id: r.id },
+          data: { status: 'issued', usedAt: null, usedOrderId: null },
+        });
+        await this.events.record(
+          tx,
+          {
+            type: 'reward.coupon_returned',
+            aggregateType: 'user',
+            aggregateId: r.user.publicId,
+            payload: { userId: r.user.publicId, redemptionId: r.publicId, orderId: order.publicId },
+          },
+          actor,
+        );
+        continue;
+      }
+      await tx.couponCode.update({ where: { id: r.couponCodeId }, data: { status: 'disabled' } });
+      const restored =
+        outcome === 'reverse'
+          ? await this.restoreUnexpired(tx, r.pointsEntryId!, now)
+          : { points: 0, byLot: new Map() };
+      if (restored.points > 0) {
+        const redeem = await tx.pointsEntry.findUniqueOrThrow({ where: { id: r.pointsEntryId! } });
+        const reversal = await this.writeReversal(tx, r, redeem, restored, actor, 'order_cancelled');
+        await tx.rewardRedemption.update({
+          where: { id: r.id },
+          data: {
+            status: 'cancelled',
+            cancelledAt: now,
+            cancelReason: 'order_cancelled',
+            reversalEntryId: reversal.id,
+          },
+        });
+        await this.events.record(
+          tx,
+          {
+            type: 'reward.redemption_cancelled',
+            aggregateType: 'user',
+            aggregateId: r.user.publicId,
+            payload: {
+              userId: r.user.publicId,
+              redemptionId: r.publicId,
+              points: restored.points,
+              staff: false,
+              orderId: order.publicId,
+            },
+          },
+          actor,
+        );
+        continue;
+      }
+      // Nothing can come back (a tier perk, or every lot behind it expired): the redemption expires, P12C as the job.
+      await tx.rewardRedemption.update({ where: { id: r.id }, data: { status: 'expired', expiredAt: now } });
+      await this.events.record(
+        tx,
+        {
+          type: 'reward.coupon_expired',
+          aggregateType: 'user',
+          aggregateId: r.user.publicId,
+          payload: {
+            userId: r.user.publicId,
+            redemptionId: r.publicId,
+            source: r.source,
+            points: r.pointsSpent,
+            bahtValue: r.bahtValue.toFixed(2),
+          },
+        },
+        actor,
+      );
+    }
+  }
+
+  /**
+   * The `redeem_reversal` of what came back to unexpired lots, its consumptions, P11R (Dr 4930 · Cr 2330) and — for the
+   * share whose lots expired meanwhile — `reward.coupon_expired` with `lapsedOnCancel` (P12C).
+   */
+  private async writeReversal(
+    tx: Tx,
+    r: { userId: bigint; publicId: string; pointsSpent: number },
+    redeem: PointsEntry,
+    restored: { points: number; byLot: Map<bigint, number> },
+    actor: Actor,
+    reason: string | null,
+  ) {
+    const pointValue = D(redeem.pointValue);
+    const reversal = await tx.pointsEntry.create({
+      data: {
+        userId: r.userId,
+        entryType: 'redeem_reversal',
+        points: restored.points,
+        pointValue: redeem.pointValue,
+        pointValueSettingVersionId: redeem.pointValueSettingVersionId,
+        bahtValue: formatMoney(pointValue.mul(restored.points)),
+        status: 'available',
+        reversesEntryId: redeem.id,
+        meta: { rewardRedemptionId: r.publicId },
+        reason,
+        createdById: actor.type === 'user' ? actor.userId : null,
+      },
+    });
+    await this.restoreConsumptions(tx, restored.byLot, reversal.id);
+    const user = await tx.user.findUniqueOrThrow({ where: { id: r.userId }, select: { publicId: true } });
+    // P11R: Dr 4930 · Cr 2330 for what came back.
+    await this.loyalty.record(
+      tx,
+      r.userId,
+      reversal,
+      'points.redemption_reversed',
+      { points: restored.points, context: 'catalogue', rewardRedemptionId: r.publicId },
+      actor,
+    );
+    const lapsed = r.pointsSpent - restored.points;
+    if (lapsed > 0)
+      // The share of lots that expired meanwhile never comes back: P12C releases its 4930 to other income.
+      await this.events.record(
+        tx,
+        {
+          type: 'reward.coupon_expired',
+          aggregateType: 'user',
+          aggregateId: user.publicId,
+          payload: {
+            userId: user.publicId,
+            redemptionId: r.publicId,
+            points: lapsed,
+            bahtValue: formatMoney(pointValue.mul(lapsed)),
+            lapsedOnCancel: true,
+          },
+        },
+        actor,
+      );
+    return reversal;
   }
 
   /** The redeemed points back to lots that have not expired, most recently consumed first (ADR-0007). */

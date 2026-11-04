@@ -75,6 +75,14 @@ export class RewardItemDto {
     description: 'With `frequency`: when the item can be redeemed again (a static date, no countdown)',
   })
   nextAvailableAt!: string | null;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 7,
+    description:
+      'Days after redeeming in which an unused coupon may be cancelled for its points (`loyalty.rewards`)',
+  })
+  cancelWindowDays!: number;
 }
 
 export class RewardListDto {
@@ -105,6 +113,33 @@ export const REWARD_ITEM_EXAMPLE: RewardItemDto = {
   blockedReason: null,
   missingPoints: 0,
   nextAvailableAt: null,
+  cancelWindowDays: 7,
+};
+
+export class RewardPreviewDto {
+  @ApiProperty({ type: 'integer', example: 60, description: 'The current cost of the item' })
+  costPoints!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    example: 154,
+    description: 'Available points after redeeming it now; null when it cannot be redeemed (`reason`)',
+  })
+  balanceAfter!: number | null;
+
+  @ApiProperty({ example: true })
+  eligible!: boolean;
+
+  @ApiProperty({ enum: BLOCKED_REASONS, enumName: 'RewardBlockedReason', nullable: true, example: null })
+  reason!: string | null;
+}
+
+export const REWARD_PREVIEW_EXAMPLE: RewardPreviewDto = {
+  costPoints: 60,
+  balanceAfter: 154,
+  eligible: true,
+  reason: null,
 };
 
 export class RedeemRewardDto {

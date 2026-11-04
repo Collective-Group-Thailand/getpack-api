@@ -38,8 +38,10 @@ import {
   REDEMPTION_EXAMPLE,
   RedemptionListQuery,
   REWARD_ITEM_EXAMPLE,
+  REWARD_PREVIEW_EXAMPLE,
   RewardItemQuery,
   RewardListDto,
+  RewardPreviewDto,
   RewardRedemptionDto,
   UpdateRewardItemDto,
 } from './rewards.dto';
@@ -92,6 +94,28 @@ export class StoreRewardsController {
     res.setHeader('Vary', 'Authorization, Accept-Language');
     const r = await this.rewards.list(userId, resolveLanguage(acceptLanguage));
     return { balance: r.balance, items: r.items.map(rewardItemDto) };
+  }
+
+  @Get(':itemId/preview')
+  @itemParam
+  @ApiEndpoint({
+    id: 'store.rewards.preview',
+    summary: 'Preview a redemption',
+    description:
+      'What redeeming the item now would do (D-498), computed by the API so the confirm sheet never subtracts: the ' +
+      'current `costPoints`, my available balance after it (`balanceAfter`, null when it cannot be redeemed), ' +
+      '`eligible` and the blocked `reason` (as `store.rewards.list`). Writes nothing.',
+    implements: DECISIONS,
+  })
+  @ApiSuccess(200, { description: 'Preview', type: RewardPreviewDto, example: REWARD_PREVIEW_EXAMPLE })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  async preview(
+    @CurrentActor() actor: Actor,
+    @Param('itemId', ParseUUIDPipe) itemId: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<RewardPreviewDto> {
+    res.setHeader('Cache-Control', 'private, no-store');
+    return this.rewards.preview(customer(actor).userId, itemId);
   }
 
   @Post(':itemId/actions/redeem')
