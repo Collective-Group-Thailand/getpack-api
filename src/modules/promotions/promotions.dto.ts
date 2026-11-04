@@ -226,7 +226,7 @@ export class PromotionAudienceDto {
   newCustomer?: boolean;
 
   @ApiPropertyOptional({
-    enum: ['member', 'silver', 'gold'],
+    enum: ['member', 'silver', 'gold', 'platinum'],
     enumName: 'LoyaltyTier',
     isArray: true,
     example: ['silver', 'gold'],

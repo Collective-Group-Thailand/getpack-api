@@ -24,7 +24,7 @@ import {
 import { GUARANTEE_POLICY_V1 } from './data/guarantee';
 import { NOTIFICATION_ROUTES, NOTIFICATION_TEMPLATES } from './data/notifications';
 import { AGREEMENT_TEMPLATES } from './data/partners';
-import { CUSTOMER_POSTING_RULES } from './data/posting-rules-customer';
+import { CUSTOMER_POSTING_RULES, POSTING_RULE_AMENDMENTS } from './data/posting-rules-customer';
 import { VENDOR_POSTING_RULES } from './data/posting-rules-vendor';
 import { PRICING_FEATURE_FLAGS, QUOTE_LOSS_REASONS, UNMET_DEMAND_REASONS } from './data/quotes';
 import { CREDIT_NOTE_REASONS, FINANCE_FEATURE_FLAGS } from './data/receivables';
@@ -979,7 +979,11 @@ async function ensureLedger(tx: Tx, entityId: bigint, count: (what: string) => v
     count('accounts');
   }
   for (const rule of [...CUSTOMER_POSTING_RULES, ...VENDOR_POSTING_RULES]) {
-    if (await tx.postingRule.findUnique({ where: { key: rule.key } })) continue;
+    const existing = await tx.postingRule.findUnique({ where: { key: rule.key } });
+    if (existing) {
+      await amendPostingRule(tx, existing.id, rule, count);
+      continue;
+    }
     await tx.postingRule.create({
       data: {
         key: rule.key,
@@ -1007,4 +1011,42 @@ async function ensureLedger(tx: Tx, entityId: bigint, count: (what: string) => v
     await tx.creditNoteReason.create({ data: { ...reason } });
     count('credit_note_reasons');
   }
+}
+
+/** D-498: one new approved version of an amended default rule (see `POSTING_RULE_AMENDMENTS`); idempotent. */
+async function amendPostingRule(
+  tx: Tx,
+  postingRuleId: bigint,
+  rule: { key: string; conditions: unknown; template: unknown },
+  count: (what: string) => void,
+): Promise<void> {
+  const amendment = POSTING_RULE_AMENDMENTS.find((a) => a.key === rule.key);
+  if (!amendment) return;
+  const now = new Date();
+  const [last, inForce, pending] = await Promise.all([
+    tx.postingRuleVersion.findFirst({ where: { postingRuleId }, orderBy: { versionNo: 'desc' } }),
+    tx.postingRuleVersion.findFirst({
+      where: { postingRuleId, status: 'approved', effectiveFrom: { lte: now } },
+      orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }],
+    }),
+    tx.postingRuleVersion.count({
+      where: { postingRuleId, status: { in: ['draft', 'proposed', 'pending_acceptance'] } },
+    }),
+  ]);
+  if (pending > 0 || !inForce || JSON.stringify(inForce.template).includes(amendment.marker)) return;
+  // Only while the version in force is still a seed version (no person changed the rule).
+  if (inForce.createdById !== null) return;
+  await tx.postingRuleVersion.create({
+    data: {
+      postingRuleId,
+      versionNo: (last?.versionNo ?? 0) + 1,
+      effectiveFrom: now,
+      status: 'approved',
+      conditions: rule.conditions ?? undefined,
+      template: rule.template as Prisma.InputJsonValue,
+      reason: amendment.reason,
+      decidedAt: now,
+    },
+  });
+  count('posting_rules_amended');
 }

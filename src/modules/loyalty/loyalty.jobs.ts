@@ -5,6 +5,7 @@ import { DataRefreshService } from './data-refresh.service';
 import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyService } from './loyalty.service';
 import { ReorderRemindersService } from './reorder-reminders.service';
+import { RewardsService } from './rewards.service';
 
 /** Loyalty housekeeping in the worker. */
 @Injectable()
@@ -14,6 +15,7 @@ export class LoyaltyJobs {
     private readonly dataRefresh: DataRefreshService,
     private readonly lifecycle: LoyaltyLifecycleService,
     private readonly reminders: ReorderRemindersService,
+    private readonly rewards: RewardsService,
   ) {}
 
   /** Earnings past their claim window are credited (D-132). */
@@ -62,5 +64,17 @@ export class LoyaltyJobs {
   @ScheduledJob({ name: 'loyalty.data_refresh_remind', cron: '0 11 * * *' })
   remindDataRefresh(): Promise<number> {
     return this.dataRefresh.remindDue();
+  }
+
+  /** D-498: unused reward coupons past their end expire (P12C). */
+  @ScheduledJob({ name: 'rewards.expire', every: 3_600_000 })
+  expireRewards(): Promise<number> {
+    return this.rewards.expireDue();
+  }
+
+  /** D-498: one reminder per reward coupon `expiryReminderDaysBefore` days before it ends. */
+  @ScheduledJob({ name: 'rewards.remind_expiring', cron: '0 10 * * *' })
+  remindRewards(): Promise<number> {
+    return this.rewards.remindExpiring();
   }
 }

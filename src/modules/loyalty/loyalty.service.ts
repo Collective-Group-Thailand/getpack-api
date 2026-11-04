@@ -141,6 +141,8 @@ export class LoyaltyService {
         include: {
           order: { select: { publicId: true, orderCode: true } },
           orderGroup: { select: { publicId: true, groupCode: true } },
+          rewardRedemption: { select: { publicId: true, item: { select: { code: true, name: true } } } },
+          rewardReversal: { select: { publicId: true, item: { select: { code: true, name: true } } } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * perPage,
@@ -1064,5 +1066,7 @@ export type LedgerRow = Prisma.PointsEntryGetPayload<{
   include: {
     order: { select: { publicId: true; orderCode: true } };
     orderGroup: { select: { publicId: true; groupCode: true } };
+    rewardRedemption: { select: { publicId: true; item: { select: { code: true; name: true } } } };
+    rewardReversal: { select: { publicId: true; item: { select: { code: true; name: true } } } };
   };
 }>;

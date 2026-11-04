@@ -11,6 +11,7 @@ import { PointsCheckout } from './points-checkout.extension';
 import { PointsPreviewCheckout } from './points-preview.extension';
 import { ReorderRemindersService } from './reorder-reminders.service';
 import { ReviewsService } from './reviews.service';
+import { RewardsService } from './rewards.service';
 import { ShowcaseConsentService } from './showcase-consent.service';
 
 /** Loyalty points and tiers (D-130…D-135): earning, crediting, redemption at checkout, expiry. */
@@ -26,6 +27,7 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     LoyaltyLifecycleService,
     ReorderRemindersService,
     LoyaltyAnalyticsService,
+    RewardsService,
     PointsCheckout,
     PointsPreviewCheckout,
     LoyaltyJobs,
@@ -40,6 +42,7 @@ import { ShowcaseConsentService } from './showcase-consent.service';
     LoyaltyLifecycleService,
     ReorderRemindersService,
     LoyaltyAnalyticsService,
+    RewardsService,
   ],
 })
 export class LoyaltyModule {}

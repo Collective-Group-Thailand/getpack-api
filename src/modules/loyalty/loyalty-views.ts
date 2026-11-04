@@ -42,8 +42,15 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
       e.entryType === 'earn_order'
         ? ((metaOf(e.meta).multipliers as PointsEntryDto['multipliers'] | undefined) ?? null)
         : null,
+    reward: rewardOf(e.rewardRedemption ?? e.rewardReversal ?? null),
     createdAt: toBangkokIso(e.createdAt),
   };
+}
+
+function rewardOf(r: { publicId: string; item: { code: string; name: unknown } } | null) {
+  if (!r) return null;
+  const name = (r.item.name ?? {}) as { th?: string };
+  return { redemptionId: r.publicId, code: r.item.code, name: name.th ?? r.item.code };
 }
 
 function metaOf(meta: unknown): { reason?: string; multipliers?: unknown } {

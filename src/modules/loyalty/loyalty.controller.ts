@@ -550,7 +550,13 @@ export class AdminLoyaltyController {
       body.points,
       body.reason,
     );
-    return entryDto({ ...entry, order: null, orderGroup: null });
+    return entryDto({
+      ...entry,
+      order: null,
+      orderGroup: null,
+      rewardRedemption: null,
+      rewardReversal: null,
+    });
   }
 }
 

@@ -16,7 +16,7 @@ export const PACKAGING_CATEGORIES = [
   'industrial',
   'other',
 ] as const;
-export const AUDIENCE_TIERS = ['member', 'silver', 'gold'] as const;
+export const AUDIENCE_TIERS = ['member', 'silver', 'gold', 'platinum'] as const;
 export const FOR_YOU_REASONS = ['new_customer', 'tier', 'ordered_product_type'] as const;
 export type ForYouReason = (typeof FOR_YOU_REASONS)[number];
 

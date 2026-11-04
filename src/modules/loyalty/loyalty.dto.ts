@@ -95,7 +95,7 @@ export class EntryMultipliersDto {
 }
 
 export class LoyaltySummaryDto {
-  @ApiProperty({ enum: ['member', 'silver', 'gold'], enumName: 'LoyaltyTier', example: 'silver' })
+  @ApiProperty({ enum: ['member', 'silver', 'gold', 'platinum'], enumName: 'LoyaltyTier', example: 'silver' })
   tier!: string;
 
   @ApiProperty({ example: '1.25', description: 'Earn multiplier of the tier (D-134)' })
@@ -108,7 +108,7 @@ export class LoyaltySummaryDto {
   spend12m!: string;
 
   @ApiProperty({
-    enum: ['member', 'silver', 'gold'],
+    enum: ['member', 'silver', 'gold', 'platinum'],
     enumName: 'LoyaltyTier',
     nullable: true,
     example: 'silver',
@@ -272,8 +272,26 @@ export class PointsEntryDto {
   })
   multipliers!: EntryMultipliersDto | null;
 
+  @ApiProperty({
+    type: () => EntryRewardDto,
+    nullable: true,
+    description: 'A `redeem` / `redeem_reversal` of the reward catalogue (D-498); null otherwise',
+  })
+  reward!: EntryRewardDto | null;
+
   @ApiProperty({ format: 'date-time', example: '2026-10-21T10:00:00+07:00' })
   createdAt!: string;
+}
+
+export class EntryRewardDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000e1001' })
+  redemptionId!: string;
+
+  @ApiProperty({ example: 'free_shipping' })
+  code!: string;
+
+  @ApiProperty({ example: 'ส่งฟรี 1 คำสั่งซื้อ', description: 'Thai name' })
+  name!: string;
 }
 
 export const ENTRY_EXAMPLE: PointsEntryDto = {
@@ -297,6 +315,7 @@ export const ENTRY_EXAMPLE: PointsEntryDto = {
     combined: '2.25',
     capped: false,
   },
+  reward: null,
   createdAt: '2026-10-21T10:00:00+07:00',
 };
 
