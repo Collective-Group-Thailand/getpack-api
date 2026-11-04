@@ -1,5 +1,7 @@
 import { formatMoney, MoneyDecimal, type MoneyValue } from '@common/money/money';
 
+import { type Audience, type AudienceFacts, audienceFailures, productTypeCount } from './audience';
+
 /**
  * Promotion engine (D-053), pure: evaluates candidate promotions over a cart snapshot and returns the
  * discount per line with the margin guard applied. No I/O; the caller loads the promotions, counters and
@@ -31,6 +33,10 @@ export interface PromotionConditions {
   paymentMethods?: string[];
   /** Shipping zone codes of every destination. */
   zoneCodes?: string[];
+  /** v2 (D-494): who the promotion is for — keys AND, values OR. */
+  audience?: Audience;
+  /** v2 (D-494): distinct product types among the cart's product lines (a bundle when ≥ 2). */
+  cartProductTypeCountGte?: number;
 }
 
 export type PromotionBenefit =
@@ -90,6 +96,8 @@ export interface PromotionContext {
   paymentMethod: string | null;
   zoneCodes: string[];
   marginFloorPct: string;
+  /** D-494 the customer's audience facts, loaded once per checkout when a candidate has an audience. */
+  audience?: AudienceFacts | null;
 }
 
 export interface LineDiscount {
@@ -133,6 +141,9 @@ export function failedCondition(
     const ok = c.segments.some((s) => (s === 'b2b' ? ctx.b2b : s === ctx.segment));
     if (!ok) return 'segment';
   }
+  if (c.audience && Object.keys(c.audience).length > 0) {
+    if (!ctx.audience || audienceFailures(c.audience, ctx.audience).length > 0) return 'audience';
+  }
   if (c.firstOrderOnly && !ctx.firstOrder) return 'first_order';
   if (c.paymentMethods && ctx.paymentMethod && !c.paymentMethods.includes(ctx.paymentMethod))
     return 'payment_method';
@@ -140,6 +151,8 @@ export function failedCondition(
     return 'zone';
   const matching = matchingLines(c, lines);
   if (matching.length === 0) return 'product';
+  if (c.cartProductTypeCountGte && productTypeCount(lines) < c.cartProductTypeCountGte)
+    return 'product_type_count';
   if (c.minQuantity && !matching.some((l) => l.quantity >= c.minQuantity!)) return 'quantity';
   if (c.minOrderValue) {
     const gross = matching.reduce((a, l) => a.add(D(l.net).mul(D(100).add(l.vatPct)).div(100)), ZERO);

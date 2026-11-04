@@ -1,5 +1,9 @@
 import { toBangkokIso } from '@common/time/bangkok';
 
+import { type AdminLoyaltyCampaignDto, type LoyaltyCampaignDto } from './campaigns.dto';
+import { type DataRefreshView } from './data-refresh.service';
+import { type AdminShowcaseConsentDto, type DataRefreshDto, type ShowcaseConsentDto } from './engagement.dto';
+import { type CampaignRow } from './lifecycle.service';
 import {
   type AdminReviewDto,
   type LoyaltySummaryDto,
@@ -9,11 +13,13 @@ import {
 } from './loyalty.dto';
 import { type LedgerRow, type LoyaltyService } from './loyalty.service';
 import { type ReviewRow } from './reviews.service';
+import { type ShowcaseConsentRow, type ShowcaseConsentView } from './showcase-consent.service';
 
 export function summaryDto(s: Awaited<ReturnType<LoyaltyService['summary']>>): LoyaltySummaryDto {
   return {
     ...s,
     expiringSoon: s.expiringSoon.map((e) => ({ points: e.points, expiresAt: toBangkokIso(e.expiresAt) })),
+    bonusLots: s.bonusLots.map((l) => ({ ...l, expiresAt: toBangkokIso(l.expiresAt) })),
     currency: 'THB',
   };
 }
@@ -31,9 +37,24 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
     orderCode: e.order?.orderCode ?? null,
     groupCode: e.orderGroup?.groupCode ?? null,
     reason: e.reason,
+    bonusReason: e.entryType === 'earn_bonus' ? (metaOf(e.meta).reason ?? null) : null,
+    multipliers:
+      e.entryType === 'earn_order'
+        ? ((metaOf(e.meta).multipliers as PointsEntryDto['multipliers'] | undefined) ?? null)
+        : null,
     createdAt: toBangkokIso(e.createdAt),
   };
 }
+
+function metaOf(meta: unknown): { reason?: string; multipliers?: unknown } {
+  return meta && typeof meta === 'object' ? meta : {};
+}
+
+const photoUrl = (id: string) => `/v1/store/catalog/images/${id}`;
+const written = (r: ReviewRow, type?: string) =>
+  r.pointsEntries
+    .filter((e) => e.status !== 'reversed' && (type === undefined || e.entryType === type))
+    .reduce((a, e) => a + e.points, 0);
 
 export function reviewDto(r: ReviewRow): ReviewDto {
   return {
@@ -43,7 +64,9 @@ export function reviewDto(r: ReviewRow): ReviewDto {
     rating: r.rating,
     comment: r.comment,
     status: r.status,
-    rewardPoints: r.pointsEntries.reduce((a, e) => a + e.points, 0),
+    rewardPoints: written(r),
+    photoRewardPoints: written(r, 'earn_review_photo'),
+    photos: r.photos.map((p) => ({ id: p.file.publicId, url: photoUrl(p.file.publicId) })),
     productTypeCode: r.order.productType.code,
     reply: replyOf(r),
     createdAt: toBangkokIso(r.createdAt),
@@ -72,6 +95,13 @@ export function publicReviewDto(r: ReviewRow): PublicReviewDto {
     productTypeNameTh: r.order.productType.nameTh,
     productTypeNameEn: r.order.productType.nameEn,
     reply: replyOf(r),
+    // D-490: only scrubbed photos, and only of a published review (the list serves published reviews only).
+    photos:
+      r.status === 'published'
+        ? r.photos
+            .filter((p) => p.file.metadataStrippedAt !== null)
+            .map((p) => ({ id: p.file.publicId, url: photoUrl(p.file.publicId) }))
+        : [],
     createdAt: toBangkokIso(r.createdAt),
   };
 }
@@ -89,6 +119,7 @@ export function tasksDto(t: {
     doneAt: Date | null;
     heldReason: string | null;
     recommended: boolean;
+    nextDueAt: Date | null;
   }[];
   earnedPoints: number;
   remainingPoints: number;
@@ -104,11 +135,66 @@ export function tasksDto(t: {
       doneAt: task.doneAt ? toBangkokIso(task.doneAt) : null,
       heldReason: task.heldReason,
       recommended: task.recommended,
+      nextDueAt: task.nextDueAt ? toBangkokIso(task.nextDueAt) : null,
     })),
     earnedPoints: t.earnedPoints,
     remainingPoints: t.remainingPoints,
     capPoints: t.capPoints,
     capRemainingPoints: t.capRemainingPoints,
     pointValue: t.pointValue,
+  };
+}
+
+const isoOrNull = (d: Date | null) => (d ? toBangkokIso(d) : null);
+
+export function dataRefreshDto(v: DataRefreshView): DataRefreshDto {
+  return { ...v, lastConfirmedAt: isoOrNull(v.lastConfirmedAt), nextDueAt: isoOrNull(v.nextDueAt) };
+}
+
+export function showcaseDto(v: ShowcaseConsentView): ShowcaseConsentDto {
+  return { ...v, requestedAt: isoOrNull(v.requestedAt), decidedAt: isoOrNull(v.decidedAt) };
+}
+
+export function adminShowcaseDto(r: ShowcaseConsentRow): AdminShowcaseConsentDto {
+  return {
+    id: r.publicId,
+    customer: { id: r.user.publicId, displayName: r.user.displayName },
+    companyName: r.company?.legalName ?? null,
+    status: r.status,
+    scope: r.scope,
+    doNotUse: r.status === 'withdrawn',
+    consentTextVersion: r.consentTextVersion,
+    decidedAt: isoOrNull(r.decidedAt),
+    withdrawnAt: isoOrNull(r.withdrawnAt),
+  };
+}
+
+export function campaignDto(c: CampaignRow, lang: 'th' | 'en'): LoyaltyCampaignDto {
+  const type = c.reorderReminder?.productType ?? null;
+  return {
+    id: c.publicId,
+    kind: c.kind,
+    multiplier: c.multiplier.toFixed(2),
+    startsAt: toBangkokIso(c.startsAt),
+    endsAt: toBangkokIso(c.endsAt),
+    productTypeCode: type?.code ?? null,
+    productTypeName: type ? (lang === 'en' ? type.nameEn : type.nameTh) : null,
+    reorderOfOrderId: c.reorderReminder?.lastOrder.publicId ?? null,
+    reorderOfOrderCode: c.reorderReminder?.lastOrder.orderCode ?? null,
+  };
+}
+
+export function adminCampaignDto(c: CampaignRow): AdminLoyaltyCampaignDto {
+  return {
+    id: c.publicId,
+    kind: c.kind,
+    status: c.status,
+    multiplier: c.multiplier.toFixed(2),
+    customer: c.user ? { id: c.user.publicId, displayName: c.user.displayName } : null,
+    productTypeCode: c.reorderReminder?.productType.code ?? null,
+    startsAt: toBangkokIso(c.startsAt),
+    endsAt: toBangkokIso(c.endsAt),
+    convertedOrderCode: c.reorderReminder?.convertedOrder?.orderCode ?? null,
+    reason: c.reason,
   };
 }

@@ -174,13 +174,31 @@ export const LOYALTY_ACTIVITY_REWARDS_P1 = {
   reviewBaht: '10.00',
 } as const;
 
+/** D-490 (P2, PLAN §2.2): the engagement rewards; the review reward rises from THB 10 (D-135) to THB 25. */
+export const LOYALTY_ACTIVITY_REWARDS_P2 = {
+  ...LOYALTY_ACTIVITY_REWARDS_P1,
+  reviewBaht: '25.00',
+  reviewPhotoBaht: '25.00',
+  firstSampleBaht: '50.00',
+  surveyBaht: '20.00',
+  showcaseConsentBaht: '100.00',
+  dataRefreshBaht: '30.00',
+} as const;
+const P2_REWARD_KEYS = [
+  'reviewPhotoBaht',
+  'firstSampleBaht',
+  'surveyBaht',
+  'showcaseConsentBaht',
+  'dataRefreshBaht',
+] as const;
+
 const BAHT = { type: 'string', pattern: '^\\d+\\.\\d{2}$' } as const;
 
 /** Shape of `loyalty.activity_rewards` (checked by the seed and by every setting change). */
 export const LOYALTY_ACTIVITY_REWARDS_SCHEMA = {
   type: 'object',
   required: ['signupBaht', 'reviewBaht'],
-  properties: Object.fromEntries(Object.keys(LOYALTY_ACTIVITY_REWARDS_P1).map((k) => [k, BAHT])),
+  properties: Object.fromEntries(Object.keys(LOYALTY_ACTIVITY_REWARDS_P2).map((k) => [k, BAHT])),
   additionalProperties: false,
 };
 
@@ -201,6 +219,28 @@ export function amendActivityRewardsP1(current: unknown): unknown {
         : LOYALTY_ACTIVITY_REWARDS_P1[key as keyof typeof LOYALTY_ACTIVITY_REWARDS_P1];
   return next;
 }
+
+/**
+ * P1 + P2 (D-475, D-490): adds every missing key (P1 as above; P2 at the D-490 values) in one version. Only while a P2
+ * key is missing — i.e. once, on a database seeded before P2 — the review reward goes from the earlier seed's 10.00 to
+ * 25.00; a value someone set (anything but 10.00) is kept. `undefined` once every key is present (idempotent: a later
+ * Marketing change back to 10.00 is never undone).
+ */
+export function amendActivityRewardsP2(current: unknown): unknown {
+  const value = current as Record<string, unknown> | null;
+  if (!value || typeof value !== 'object') return undefined;
+  const p1 = amendActivityRewardsP1(value) as Record<string, unknown> | undefined;
+  const base: Record<string, unknown> = p1 ?? { ...value };
+  const missingP2 = P2_REWARD_KEYS.filter((k) => base[k] === undefined);
+  if (missingP2.length === 0) return p1;
+  for (const key of missingP2) base[key] = LOYALTY_ACTIVITY_REWARDS_P2[key];
+  if (base['reviewBaht'] === LOYALTY_ACTIVITY_REWARDS_P1.reviewBaht)
+    base['reviewBaht'] = LOYALTY_ACTIVITY_REWARDS_P2.reviewBaht;
+  return base;
+}
+
+const INT = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum }) as const;
+const MULTIPLIER = { type: 'string', pattern: '^[1-5](\\.\\d{1,2})?$' } as const;
 
 export const SETTINGS: readonly SettingSeed[] = [
   // --- Pricing & selling
@@ -511,15 +551,19 @@ export const SETTINGS: readonly SettingSeed[] = [
   {
     key: 'loyalty.activity_rewards',
     valueType: 'json',
-    value: LOYALTY_ACTIVITY_REWARDS_P1,
+    value: LOYALTY_ACTIVITY_REWARDS_P2,
     valueSchema: LOYALTY_ACTIVITY_REWARDS_SCHEMA,
     description:
-      'D-135 / D-475 activity rewards in baht, converted to points at the point value (rounded down, D-131); one per ' +
-      'account (identity links once per provider); `lineLinkingBaht` is kept for rows written before P1',
-    decisions: ['D-135', 'D-475', 'D-131'],
+      'D-135 / D-475 / D-490 activity rewards in baht, converted to points at the point value (rounded down, D-131); ' +
+      'one per account (identity links once per provider); P2: review THB 25 (+ THB 25 once per review with a photo), ' +
+      'first sample THB 50, survey THB 20 per survey, showcase consent THB 100 when Marketing approves, data refresh ' +
+      'THB 30 at most once per `loyalty.data_refresh.monthsBetween`; all under the D-476 cap; `lineLinkingBaht` is ' +
+      'kept for rows written before P1',
+    decisions: ['D-135', 'D-475', 'D-490', 'D-131'],
     amendInForce: {
-      reason: 'Seed amendment from D-475: the P1 onboarding rewards (PLAN §2.1, owner delegated 2026-11-04)',
-      amend: amendActivityRewardsP1,
+      reason:
+        'Seed amendment from D-475 / D-490: the P1 onboarding and P2 engagement rewards (PLAN §2.1, §2.2, owner delegated 2026-11-04)',
+      amend: amendActivityRewardsP2,
     },
   },
   {
@@ -536,6 +580,210 @@ export const SETTINGS: readonly SettingSeed[] = [
       'D-476 cap on non-transactional points: activity and bonus rewards per account in a rolling 365 days, in ' +
       'baht at the point value (THB 1,500 = 600 points); order and referral earnings are not capped',
     decisions: ['D-476', 'D-131'],
+  },
+  {
+    key: 'loyalty.data_refresh',
+    valueType: 'json',
+    value: { monthsBetween: 12, reminderDaysBefore: 14 },
+    valueSchema: {
+      type: 'object',
+      required: ['monthsBetween', 'reminderDaysBefore'],
+      additionalProperties: false,
+      properties: { monthsBetween: INT(1, 36), reminderDaysBefore: INT(0, 60) },
+    },
+    description:
+      'D-490 data refresh (`/account/confirm-data`): confirming company, tax profiles and addresses earns ' +
+      '`dataRefreshBaht` at most once per `monthsBetween` months (an earlier confirmation is stamped, no reward); ' +
+      '`loyalty.data_refresh_due` is sent `reminderDaysBefore` days before it is due (marketing, worker ' +
+      '`loyalty.data_refresh_remind` daily 11:00)',
+    decisions: ['D-490'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.order_multipliers',
+    valueType: 'json',
+    value: {
+      paymentMethod: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
+      maxCombined: '3.00',
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['paymentMethod', 'maxCombined'],
+      additionalProperties: false,
+      properties: {
+        paymentMethod: {
+          type: 'object',
+          required: ['multiplier', 'methods'],
+          additionalProperties: false,
+          properties: {
+            multiplier: MULTIPLIER,
+            methods: {
+              type: 'array',
+              uniqueItems: true,
+              items: {
+                enum: [
+                  'scb_qr',
+                  'scb_qr_cross_bank',
+                  'card_2c2p',
+                  'online_banking_2c2p',
+                  'bank_transfer_slip',
+                  'credit_term_transfer',
+                  'card_instalment_2c2p',
+                  'scb_direct_debit',
+                ],
+              },
+            },
+          },
+        },
+        maxCombined: MULTIPLIER,
+      },
+    },
+    description:
+      'D-490 / D-495 multipliers on order points (`earn_order` = ⌊⌊base ÷ THB 500⌋ × tier × payment × reorder ' +
+      'campaign × best promotion multiplier⌋): paying every non-store-credit payment of the order group with one of ' +
+      '`methods` (QR or bank transfer) gives `paymentMethod.multiplier`; the combined multiplier never exceeds ' +
+      '`maxCombined` (×3.00). Order-linked, so not under the D-476 activity cap. Finance is informed of changes',
+    decisions: ['D-490', 'D-495', 'D-130'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.lifecycle_bonuses',
+    valueType: 'json',
+    value: {
+      firstOrderBaht: '300.00',
+      winback: { enabled: true, bonusBaht: '100.00', inactiveDays: 90, expiryDays: 30, minDaysBetween: 180 },
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['firstOrderBaht', 'winback'],
+      additionalProperties: false,
+      properties: {
+        firstOrderBaht: BAHT,
+        winback: {
+          type: 'object',
+          required: ['enabled', 'bonusBaht', 'inactiveDays', 'expiryDays', 'minDaysBetween'],
+          additionalProperties: false,
+          properties: {
+            enabled: { type: 'boolean' },
+            bonusBaht: BAHT,
+            inactiveDays: INT(30, 730),
+            expiryDays: INT(7, 365),
+            minDaysBetween: INT(30, 730),
+          },
+        },
+      },
+    },
+    description:
+      'D-493 lifecycle bonuses (`earn_bonus`): the first completed order earns `firstOrderBaht` (THB 300 = 120 points) ' +
+      "once per account, pending and credited with that order's points; win-back (worker `loyalty.winback`, daily " +
+      '10:30): a customer whose last placed order is more than `inactiveDays` old, who can receive marketing on e-mail ' +
+      'or LINE, gets `bonusBaht` (THB 100 = 40 points) expiring after `expiryDays`, at most once per `minDaysBetween` ' +
+      'days, with `loyalty.winback_bonus`. Both under the D-476 cap (refused whole, audited)',
+    decisions: ['D-493', 'D-476', 'D-487'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.reorder_reminder',
+    valueType: 'json',
+    value: {
+      enabled: true,
+      minOrders: 2,
+      floorDays: 30,
+      remindDaysBefore: 14,
+      bonusMultiplier: '1.50',
+      windowDays: 7,
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['enabled', 'minOrders', 'floorDays', 'remindDaysBefore', 'bonusMultiplier', 'windowDays'],
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        minOrders: INT(2, 12),
+        floorDays: INT(1, 365),
+        remindDaysBefore: INT(1, 60),
+        bonusMultiplier: MULTIPLIER,
+        windowDays: INT(1, 30),
+      },
+    },
+    description:
+      'D-492 reorder reminder (worker `loyalty.reorder_reminders`, daily 09:40): for a D-288 SKU with at least ' +
+      '`minOrders` orders, predicted stock-out = last order + max(`floorDays`, ⌊last quantity ÷ average daily ' +
+      'usage⌋); `reorder.reminder` (marketing) is sent `remindDaysBefore` days before and opens a ×`bonusMultiplier` ' +
+      'points campaign for a D-153 reorder of that SKU within `windowDays`. One reorder message per SKU cycle: the ' +
+      'D-288 `reorder.suggestion_due` (09:50) skips cycles reminded here',
+    decisions: ['D-492', 'D-288', 'D-153', 'D-495'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'surveys.rules',
+    valueType: 'json',
+    value: {
+      enabled: true,
+      postDeliveryDelayDays: 3,
+      minDaysBetweenSurveys: 30,
+      expiryDays: 30,
+      quarterlyActiveWithinDays: 365,
+    },
+    valueSchema: {
+      type: 'object',
+      required: [
+        'enabled',
+        'postDeliveryDelayDays',
+        'minDaysBetweenSurveys',
+        'expiryDays',
+        'quarterlyActiveWithinDays',
+      ],
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        postDeliveryDelayDays: INT(0, 30),
+        minDaysBetweenSurveys: INT(0, 365),
+        expiryDays: INT(1, 90),
+        quarterlyActiveWithinDays: INT(30, 730),
+      },
+    },
+    description:
+      'D-491 in-app surveys (worker `surveys.open_due`, daily 08:00): a post-delivery survey opens ' +
+      '`postDeliveryDelayDays` after delivery and a quarterly one for customers who ordered within ' +
+      '`quarterlyActiveWithinDays`; at most one open survey per customer and one per `minDaysBetweenSurveys`; shown ' +
+      'once, answerable by link until it expires after `expiryDays`; `surveyBaht` once per survey (D-490)',
+    decisions: ['D-491', 'D-482', 'D-490'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.analytics',
+    valueType: 'json',
+    value: {
+      breakageMinMonths: 12,
+      repeatWindowDays: 180,
+      conversionWindowDays: { reorderReminder: 7, winback: 30, quoteRecovery: 14 },
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['breakageMinMonths', 'repeatWindowDays', 'conversionWindowDays'],
+      additionalProperties: false,
+      properties: {
+        breakageMinMonths: INT(1, 36),
+        repeatWindowDays: INT(30, 730),
+        conversionWindowDays: {
+          type: 'object',
+          required: ['reorderReminder', 'winback', 'quoteRecovery'],
+          additionalProperties: false,
+          properties: {
+            reorderReminder: INT(1, 60),
+            winback: INT(1, 120),
+            quoteRecovery: INT(1, 60),
+          },
+        },
+      },
+    },
+    description:
+      'D-495 / D-480 loyalty analytics (`admin.loyaltyAnalytics.get`): breakage is reliable once it has ' +
+      '`breakageMinMonths` months of data; repeat-order rate over `repeatWindowDays`; conversion windows of the reorder ' +
+      'reminder, win-back and quote recovery. The liability itself is valued at `loyalty.expected_redemption_rate_pct`',
+    decisions: ['D-495', 'D-480'],
+    ownerRole: 'finance_manager',
   },
   {
     key: 'referral.rules',

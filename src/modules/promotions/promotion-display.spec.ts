@@ -99,6 +99,9 @@ describe('display copy', () => {
       badge: null,
       terms: null,
       featured: true,
+      // Display v2 (D-494).
+      listing: 'everyone',
+      bundle: null,
     });
     expect(localised(readDisplay(stored).headline, 'en')).toBe('หัวข้อ');
   });

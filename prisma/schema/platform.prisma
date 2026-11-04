@@ -858,6 +858,7 @@ model FileObject {
   articlesCover                Article[]             @relation("ArticleCoverFile")
   seoPagesOgImage              SeoPage[]             @relation("SeoPageOgImageFile")
   promotionHeroImages          Promotion[]           @relation("PromotionHeroImage")
+  orderReviewPhotos            OrderReviewPhoto[]    @relation("OrderReviewPhotoFile")
   // --- end Catalogue
 
   // --- Partners (generated back-relations)

@@ -15,6 +15,8 @@ import {
   AdminReorderSuggestionDto,
   ReorderSuggestionDto,
   ReorderSuggestionQuery,
+  STORE_SUGGESTION_EXAMPLE,
+  StoreReorderSuggestionDto,
   SUGGESTION_EXAMPLE,
 } from './reorder-suggestions.dto';
 import { ReorderSuggestionsService } from './reorder-suggestions.service';
@@ -42,13 +44,16 @@ export class StoreReorderSuggestionsController {
   @ApiEndpoint({
     id: 'store.reorderSuggestions.list',
     summary: 'List my reorder suggestions',
-    description: `My SKUs and those of companies where I may place orders, soonest first; dismissed ones left out. ${HOW}`,
-    implements: DECISIONS,
+    description:
+      `My SKUs and those of companies where I may place orders, soonest first; dismissed ones left out. ${HOW} ` +
+      "P2 (D-492): `predictedStockOutOn` and, while the reorder reminder's campaign runs, `bonus` (×1.5 points on a " +
+      'reorder of the SKU before `endsAt`).',
+    implements: [...DECISIONS, 'D-492'],
   })
   @ApiSuccess(200, {
     description: 'Suggestions',
-    type: [ReorderSuggestionDto],
-    example: [SUGGESTION_EXAMPLE],
+    type: [StoreReorderSuggestionDto],
+    example: [STORE_SUGGESTION_EXAMPLE],
   })
   @ApiStandardErrors()
   list(@CurrentActor() actor: Actor) {

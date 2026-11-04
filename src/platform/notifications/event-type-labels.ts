@@ -16,7 +16,12 @@ const DOMAINS: Record<string, { th: string; en: string }> = {
   payment: { th: 'การชำระเงิน', en: 'Payment' },
   refund: { th: 'การคืนเงิน', en: 'Refund' },
   customer_document: { th: 'เอกสาร', en: 'Document' },
-  points: { th: 'คะแนนสะสม', en: 'Points' },
+  // D-489: customer copy says "แต้ม".
+  points: { th: 'แต้มสะสม', en: 'Points' },
+  // P2 (D-490…D-493).
+  loyalty: { th: 'แต้มสะสม', en: 'Points' },
+  survey: { th: 'แบบสอบถาม', en: 'Survey' },
+  showcase_consent: { th: 'แสดงผลงาน', en: 'Showcase' },
   production: { th: 'การผลิต', en: 'Production' },
   production_job: { th: 'งานผลิต', en: 'Production job' },
   shipment: { th: 'การจัดส่ง', en: 'Delivery' },

@@ -11,6 +11,7 @@ import { discountLine } from '@modules/checkout/order-pricing';
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { SettingsService } from '@platform/settings/settings.service';
 
+import { loadAudienceFacts } from './audience';
 import { IdentityFingerprints } from './identity-fingerprints.service';
 import {
   type CartLine,
@@ -47,6 +48,8 @@ interface PromotionState {
  * discount the code gives once entered. Set only by `CheckoutService.price(…, { probeCouponCodeIds })`.
  */
 export const PROMOTION_PROBE_STATE = 'promotions.probe';
+/** `CheckoutDraft.state` key of the D-494 audience facts (loaded once per checkout). */
+export const AUDIENCE_STATE = 'promotions.audience';
 
 /** Promotions live at `at`: active, inside their window, and inside an active campaign's window. */
 export function livePromotionWhere(at: Date): Prisma.PromotionWhereInput {
@@ -117,6 +120,12 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
       buyCostNet: o.buyCostNet ? formatMoney(o.buyCostNet) : null,
     }));
     const ctx = await this.context(draft, db, String(floor.value));
+    // D-494: audience facts once per checkout (cached on the draft), only when a candidate has an audience.
+    if (usable.some((c) => (c.row.conditions as PromotionConditions | null)?.audience)) {
+      const cached = draft.state[AUDIENCE_STATE] as Awaited<ReturnType<typeof loadAudienceFacts>> | undefined;
+      ctx.audience = cached ?? (await loadAudienceFacts(db, draft.customerUserId, draft.at));
+      draft.state[AUDIENCE_STATE] = ctx.audience;
+    }
     const byId = new Map(usable.map((c) => [c.row.publicId, c]));
     const result = evaluatePromotions(
       usable.map((c) => this.candidateOf(c)),

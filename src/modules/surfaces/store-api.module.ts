@@ -42,6 +42,7 @@ import { REORDERS_STORE_CONTROLLERS } from '@modules/reorders/reorders.registry'
 import { SAMPLES_STORE_CONTROLLERS } from '@modules/samples/samples.registry';
 import { STUDIO_STORE_CONTROLLERS } from '@modules/studio/studio.registry';
 import { STYLES_STORE_CONTROLLERS } from '@modules/styles/styles.registry';
+import { SURVEYS_STORE_CONTROLLERS } from '@modules/surveys/surveys.registry';
 import { TIMELINE_STORE_CONTROLLERS } from '@modules/timeline/timeline.registry';
 import { Module } from '@nestjs/common';
 import { StoreFilesController } from '@platform/files/files.controllers';
@@ -100,6 +101,7 @@ import { RealtimeModule } from '@platform/realtime/realtime.module';
     ...PAYMENT_SCHEDULES_STORE_CONTROLLERS,
     ...PROMOTIONS_STORE_CONTROLLERS,
     ...LOYALTY_STORE_CONTROLLERS,
+    ...SURVEYS_STORE_CONTROLLERS,
     ...AGENTS_STORE_CONTROLLERS,
     ...COMPANIES_STORE_CONTROLLERS,
     ...PAYMENTS_STORE_CONTROLLERS,

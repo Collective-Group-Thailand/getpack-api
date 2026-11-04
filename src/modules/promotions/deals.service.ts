@@ -12,12 +12,15 @@ import { type CartActor, CartsService } from '@modules/carts/carts.service';
 import { imageUrl } from '@modules/catalog/store/store-catalog.service';
 import { type CheckoutDraft } from '@modules/checkout/checkout.extensions';
 import { CheckoutService } from '@modules/checkout/checkout.service';
+import { SavedQuotesService } from '@modules/quotes/saved-quotes.service';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 import { type Redis } from 'ioredis';
 
+import { type Audience, type AudienceFacts, forYouOf, loadAudienceFacts, matchesAudience } from './audience';
+import { BundlePricingService } from './bundle-pricing.service';
 import {
   conflicts,
   dealBenefit,
@@ -46,6 +49,7 @@ import {
 import { couponReason, livePromotionWhere } from './promotion-checkout.extension';
 import { MAX_CART_CODES } from './promotion-codes.service';
 import { localised, readDisplay } from './promotion-display';
+import { BUNDLE_STACK_GROUP } from './promotion-schemas';
 
 const DEAL_INCLUDE = {
   campaign: true,
@@ -104,6 +108,8 @@ export class DealsService {
     private readonly activity: ActivityLogService,
     private readonly config: AppConfig,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly bundles: BundlePricingService,
+    private readonly quotes: SavedQuotesService,
   ) {}
 
   // --- public list and page --------------------------------------------------------------------------------------
@@ -129,6 +135,7 @@ export class DealsService {
     } else {
       cards = await this.cards(await this.shownRows(at, q.productTypeCode), lang, visitor.customerUserId, at);
     }
+    // D-494: `matching_only` deals were left out by `cards` for anonymous and non-matching callers (also in `all`).
     const withRef = cards.map((c) => ({ ...c, shareUrl: this.shareUrl(c.slug, q.ref) }));
     return { items: inTab(withRef, q.tab ?? 'all'), counts: tabCounts(withRef) };
   }
@@ -139,13 +146,15 @@ export class DealsService {
       include: DEAL_INCLUDE,
     });
     if (!row) throw new DomainException('http.not_found');
+    // D-494: a matching-only deal answers 404 to anonymous and non-matching callers (no sitemap, no JSON-LD).
+    const [card] = await this.cards([row], lang, visitor.customerUserId, at);
+    if (!card) throw new DomainException('http.not_found');
     if (ref) await this.attribute(ref, row.id, visitor);
     await this.countView(row.id, at);
-    const [card] = await this.cards([row], lang, visitor.customerUserId, at);
     const dto: DealDetailDto = {
-      ...card!,
+      ...card,
       shareUrl: this.shareUrl(row.slug!, ref),
-      faq: this.faq(card!, lang),
+      faq: this.faq(card, lang),
     };
     return dto;
   }
@@ -170,6 +179,12 @@ export class DealsService {
       if (reason) throw new DomainException('promotions.not_saveable', { params: { reason } });
       const facts = await this.customerFacts(tx, actor.userId, [row.id], [code.id]);
       if (facts.saved.has(code.id)) throw new DomainException('promotions.already_saved');
+      const audience = (row.conditions as { audience?: Audience } | null)?.audience;
+      const audienceMatch = audience
+        ? matchesAudience(audience, await loadAudienceFacts(tx, actor.userId, at))
+        : true;
+      if (!audienceMatch && readDisplay(row.display).listing === 'matching_only')
+        throw new DomainException('http.not_found');
       const status = myStatusOf({
         hasCode: true,
         saved: false,
@@ -177,6 +192,7 @@ export class DealsService {
         usageLimitPerCustomer: row.usageLimitPerCustomer,
         conditions: row.conditions,
         customer: facts,
+        audienceMatch,
       });
       if (status.status !== 'claimable')
         throw new DomainException('promotions.not_saveable', {
@@ -287,6 +303,74 @@ export class DealsService {
       notYet: rejected,
       maxCodes,
     };
+  }
+
+  // --- bundles (D-494) ---------------------------------------------------------------------------------------------
+
+  /**
+   * `store.promotions.addBundle`: saves one quotation per bundle item from its preset (the quotation engine, as
+   * `store.quotes.save`) and adds every option to my cart in one transaction (`If-Match` of the cart). The engine
+   * decides the discount at checkout; nothing is promised here.
+   */
+  async addBundle(
+    who: CartActor,
+    promotionPublicId: string,
+    ifMatch: string | undefined,
+    choices: {
+      designOption?: 'own_file' | 'online_designer' | 'hired_design' | 'free_design';
+      designNote?: string;
+    }[],
+    at = new Date(),
+  ) {
+    const row = await this.prisma.promotion.findFirst({
+      where: { ...shownWhere(at, { byLink: true }), publicId: promotionPublicId },
+      include: DEAL_INCLUDE,
+    });
+    if (!row) throw new DomainException('http.not_found');
+    const display = readDisplay(row.display);
+    const conditions = (row.conditions ?? {}) as DealConditionsV1;
+    if (display.listing === 'matching_only') {
+      const facts = await loadAudienceFacts(this.prisma, who.customerUserId, at);
+      if (!matchesAudience(conditions.audience, facts)) throw new DomainException('http.not_found');
+    }
+    const items = display.bundle?.items ?? [];
+    if (
+      (conditions.cartProductTypeCountGte ?? 0) < 2 ||
+      row.stackGroup !== BUNDLE_STACK_GROUP ||
+      items.length === 0
+    )
+      throw new DomainException('promotions.not_bundle');
+    const saved: { quoteId: string; quoteOptionId: string }[] = [];
+    const errors: { path: string; code: string; message: string }[] = [];
+    for (const [i, item] of items.entries()) {
+      try {
+        const quote = await this.quotes.save({ kind: 'customer', userId: who.customerUserId }, 'web', {
+          productTypeCode: item.productTypeCode,
+          configuration: { ...item.configuration, quantities: [item.quantity] },
+        });
+        const option = quote.options.find((o) => o.quantity === item.quantity) ?? quote.options[0];
+        if (!option) throw new DomainException('quotes.nothing_to_save');
+        saved.push({ quoteId: quote.publicId, quoteOptionId: option.publicId });
+      } catch (error) {
+        if (!(error instanceof DomainException)) throw error;
+        errors.push({
+          path: `items[${i}]`,
+          code: error.code,
+          message: 'this item cannot be priced right now',
+        });
+      }
+    }
+    if (errors.length) throw new DomainException('promotions.bundle_unavailable', { errors });
+    return this.carts.addItems(
+      who,
+      ifMatch,
+      saved.map((s, i) => ({
+        quoteId: s.quoteId,
+        quoteOptionId: s.quoteOptionId,
+        designOption: choices[i]?.designOption ?? 'own_file',
+        designNote: choices[i]?.designNote ?? null,
+      })),
+    );
   }
 
   // --- attribution and views ---------------------------------------------------------------------------------------
@@ -418,10 +502,37 @@ export class DealsService {
             ids,
             [...codes.values()].map((c) => c.id),
           );
-    const cards = rows.map((r): DealDto & { priority: number } => {
+    const audienceFacts: AudienceFacts | null =
+      customerUserId === null ? null : await loadAudienceFacts(this.prisma, customerUserId, at);
+    // D-494: a matching-only deal is never shown to anonymous or non-matching callers.
+    const visible = rows.filter((r) => {
+      if (readDisplay(r.display).listing !== 'matching_only') return true;
+      const audience = (r.conditions as DealConditionsV1 | null)?.audience as Audience | undefined;
+      return audienceFacts !== null && audience !== undefined && matchesAudience(audience, audienceFacts);
+    });
+    const bundles = new Map<bigint, DealDto['bundle']>();
+    for (const r of visible) {
+      const display = readDisplay(r.display);
+      const c = (r.conditions ?? {}) as DealConditionsV1;
+      if (!display.bundle?.items.length || (c.cartProductTypeCountGte ?? 0) < 2) continue;
+      const priced = await this.bundles.card(r, display.bundle.items, lang);
+      bundles.set(
+        r.id,
+        priced
+          ? {
+              items: priced.items.map(({ net: _net, vatPct: _vat, ...item }) => item),
+              estimatedSaving: priced.estimatedSaving,
+            }
+          : null,
+      );
+    }
+    const cards = visible.map((r): DealDto & { priority: number } => {
       const display = readDisplay(r.display);
       const code = codes.get(r.id) ?? null;
       const ends = effectiveEnd(r);
+      const conditions = (r.conditions ?? {}) as DealConditionsV1;
+      const audience = conditions.audience as Audience | undefined;
+      const forYou = forYouOf({ audience, productTypeCodes: conditions.productTypeCodes }, audienceFacts);
       const status = facts
         ? myStatusOf({
             hasCode: code !== null,
@@ -430,6 +541,7 @@ export class DealsService {
             usageLimitPerCustomer: r.usageLimitPerCustomer,
             conditions: r.conditions,
             customer: facts,
+            audienceMatch: audience ? matchesAudience(audience, audienceFacts) : true,
           })
         : { status: null, reason: null };
       return {
@@ -451,6 +563,9 @@ export class DealsService {
         myStatus: status.status,
         notEligibleReason: status.reason,
         shareUrl: this.shareUrl(r.slug!),
+        forYou: forYou.forYou,
+        forYouReason: forYou.reason,
+        bundle: bundles.get(r.id) ?? null,
         priority: r.priority,
       };
     });
@@ -515,8 +630,12 @@ function gapOf(
   reason: string,
   conditions: unknown,
   draft: CheckoutDraft,
-): { quantity?: number; amount?: string } {
+): { quantity?: number; amount?: string; productTypes?: number } {
   const c = (conditions ?? {}) as DealConditionsV1;
+  if (reason === 'product_type_count' && c.cartProductTypeCountGte) {
+    const have = new Set(draft.orders.map((o) => o.productTypeCode)).size;
+    return { productTypes: Math.max(c.cartProductTypeCountGte - have, 1) };
+  }
   const matching = draft.orders.filter(
     (o) => !c.productTypeCodes?.length || c.productTypeCodes.includes(o.productTypeCode),
   );

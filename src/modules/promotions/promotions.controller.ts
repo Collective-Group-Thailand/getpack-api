@@ -34,6 +34,11 @@ import { type Response } from 'express';
 
 import { campaignDto, couponDto, promotionDto } from './promotion-views';
 import {
+  AGENT_PERFORMANCE_EXAMPLE,
+  AgentPerformanceDto,
+  AgentPerformanceQuery,
+  AudienceEstimateDto,
+  AudienceEstimateQuery,
   CAMPAIGN_EXAMPLE,
   CampaignDto,
   CampaignListQuery,
@@ -306,8 +311,9 @@ export class AdminPromotionsController {
     description:
       'Reserved and applied redemptions of a campaign or promotion (or all) in a period: discounts given, ' +
       'amounts capped by the margin guard or budget, order groups, their gross and customers (D-053). P1.5 adds the ' +
-      "deals surface: uses, deal page views, wallet saves and agents' share-link visitors per agent code.",
-    implements: ['D-053', 'D-154', 'D-481'],
+      "deals surface: uses, deal page views, wallet saves and agents' share-link visitors per agent code; P2 (D-495) " +
+      'adds per agent: sign-ups, customers, paid order groups, gross, redemptions and discount of the promotions.',
+    implements: ['D-053', 'D-154', 'D-481', 'D-495'],
   })
   @ApiSuccess(200, { description: 'Report', type: PromotionReportDto, example: REPORT_EXAMPLE })
   @ApiStandardErrors('validation.failed')
@@ -331,6 +337,56 @@ export class AdminPromotionsController {
     return { ...(await this.promotions.report(where, scope)), currency: 'THB' };
   }
 
+  @Get('agent-performance')
+  @Can('promotions.read')
+  @ApiEndpoint({
+    id: 'admin.promotions.agentPerformance',
+    summary: 'Agent share-link performance per deal',
+    description:
+      "One row per agent × promotion from the agents' `?ref=` links (D-495): visitors and visits, sign-ups after the " +
+      'visit, customers and paid order groups within `agents.rules.linkCookieDays`, their gross, and the ' +
+      "promotion's redemptions and discount on them. Period = first visit. CSV through `admin.exports.create` " +
+      '(resource `promotion_agent_performance`).',
+    implements: ['D-495', 'D-417'],
+  })
+  @ApiPaginated(AgentPerformanceDto, { example: AGENT_PERFORMANCE_EXAMPLE })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  async agentPerformance(@Query() q: AgentPerformanceQuery) {
+    const { rows, total } = await this.promotions.agentPerformanceList({
+      ...(q.from && { from: new Date(q.from) }),
+      ...(q.to && { to: new Date(q.to) }),
+      agentCode: q.agentCode,
+      promotionPublicId: q.promotionId,
+      page: q.page,
+      perPage: q.perPage,
+    });
+    return { data: rows, meta: { page: q.page, perPage: q.perPage, total } };
+  }
+
+  @Get(':promotionId/audience-estimate')
+  @Can('promotions.read')
+  @promotionParam
+  @ApiEndpoint({
+    id: 'admin.promotions.estimateAudience',
+    summary: 'Estimate an audience',
+    description:
+      "How many active customers an audience matches now (D-494): the editor's unsaved `audience` (JSON) or the " +
+      'saved one; rounded to tens, null below 10 customers (k-anonymity).',
+    implements: ['D-494'],
+  })
+  @ApiSuccess(200, {
+    description: 'Estimate',
+    type: AudienceEstimateDto,
+    example: { customers: 120, rounded: true },
+  })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  estimateAudience(
+    @Param('promotionId', ParseUUIDPipe) id: string,
+    @Query() q: AudienceEstimateQuery,
+  ): Promise<AudienceEstimateDto> {
+    return this.promotions.estimateAudience(id, q.audience);
+  }
+
   @Post()
   @Can('promotions.manage')
   @ApiEndpoint({
@@ -338,8 +394,10 @@ export class AdminPromotionsController {
     summary: 'Create a promotion',
     description:
       'A draft coupon or automatic promotion. Conditions and the benefit are validated against JSON schema ' +
-      'v1 (D-053); the margin guard applies whatever the benefit (`pricing.margin_floor_pct`).',
-    implements: ['D-053'],
+      'v1 (D-053) or v2 (D-494: `audience`, `cartProductTypeCountGte`; a bundle uses stack group `bundle`, ' +
+      '`segments` and `audience` are exclusive); the margin guard applies whatever the benefit ' +
+      '(`pricing.margin_floor_pct`). Bundle presets and the listing are set with `admin.promotions.update`.',
+    implements: ['D-053', 'D-494'],
   })
   @ApiBody({ type: CreatePromotionDto, examples: { default: { value: CREATE_PROMOTION_EXAMPLE } } })
   @ApiSuccess(201, {

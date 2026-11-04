@@ -8,8 +8,11 @@ import {
   ACTIVITY_RULES,
   type ActivityRewards,
   buildChecklist,
+  CAPPED_BONUS_REASONS,
   CAPPED_ENTRY_TYPES,
+  ENGAGEMENT_RULES,
   HELD_REASON,
+  holdApplies,
   ONE_OFF_ENTRY_TYPES,
   rulesFor,
   TASK_CODES,
@@ -31,7 +34,12 @@ const REWARDS: ActivityRewards = {
   teamInviteBaht: '50.00',
   packagingProfileBaht: '100.00',
   lineOaFriendBaht: '20.00',
-  reviewBaht: '10.00',
+  reviewBaht: '25.00',
+  reviewPhotoBaht: '25.00',
+  firstSampleBaht: '50.00',
+  surveyBaht: '20.00',
+  showcaseConsentBaht: '100.00',
+  dataRefreshBaht: '30.00',
 };
 const AT = new Date('2026-11-04T08:00:00Z');
 const entry = (over: Partial<TaskEntry>): TaskEntry => ({
@@ -89,7 +97,8 @@ describe('activity rewards rules map (D-475)', () => {
         '..',
         'prisma',
         'migrations',
-        '20270101000003_loyalty_activity_rewards',
+        // Recreated with the P2 one-off types (first sample, showcase consent) by the P2 lifecycle migration.
+        '20270101000006_loyalty_p2_lifecycle',
         'migration.sql',
       ),
       'utf8',
@@ -139,9 +148,12 @@ describe('earn checklist (store.loyalty.tasks)', () => {
     expect(list.tasks.map((t) => [t.code, t.status, t.points, t.recommended])).toEqual([
       ['tax_profile', 'todo', 40, true],
       ['packaging_profile', 'todo', 40, false],
+      ['showcase_consent', 'todo', 40, false],
       ['profile_completed', 'todo', 20, false],
       ['brand_kit', 'todo', 20, false],
       ['team_invite', 'todo', 20, false],
+      ['first_sample', 'todo', 20, false],
+      ['data_refresh', 'todo', 12, false],
       ['line_link', 'todo', 8, false],
       ['google_link', 'todo', 8, false],
       ['apple_link', 'todo', 8, false],
@@ -152,7 +164,7 @@ describe('earn checklist (store.loyalty.tasks)', () => {
       ['signup', 'done', 20, false],
     ]);
     expect(list.earnedPoints).toBe(28);
-    expect(list.remainingPoints).toBe(188);
+    expect(list.remainingPoints).toBe(260);
     expect(list.capRemainingPoints).toBe(572);
     expect(list.tasks.filter((t) => t.recommended)).toHaveLength(1);
     expect(list.tasks.find((t) => t.code === 'signup')!.doneAt).toEqual(new Date('2026-11-01T00:00:00Z'));
@@ -210,6 +222,30 @@ describe('earn checklist (store.loyalty.tasks)', () => {
     expect(codes.length).toBe(TASK_CODES.length - 3);
   });
 
+  it('P2: the data refresh is done for 12 months with its next due date, then todo again (D-490)', () => {
+    const confirmed = new Date('2026-01-10T03:00:00Z');
+    const within = buildChecklist({
+      ...base,
+      now: new Date('2026-11-04T00:00:00Z'),
+      dataRefreshMonths: 12,
+      entries: [entry({ entryType: 'earn_data_refresh', points: 12, createdAt: confirmed })],
+    });
+    expect(within.tasks.find((t) => t.code === 'data_refresh')).toMatchObject({
+      status: 'done',
+      nextDueAt: new Date('2027-01-10T03:00:00Z'),
+    });
+    expect(within.tasks.filter((t) => t.code !== 'data_refresh').every((t) => t.nextDueAt === null)).toBe(
+      true,
+    );
+    const later = buildChecklist({
+      ...base,
+      now: new Date('2027-01-10T03:00:00Z'),
+      dataRefreshMonths: 12,
+      entries: [entry({ entryType: 'earn_data_refresh', points: 12, createdAt: confirmed })],
+    });
+    expect(later.tasks.find((t) => t.code === 'data_refresh')).toMatchObject({ status: 'todo', points: 12 });
+  });
+
   it('reads lineLinkingBaht for versions written before P1 and recommends nothing when all is done', () => {
     const old = { signupBaht: '50.00', lineLinkingBaht: '20.00', reviewBaht: '10.00' };
     const list = buildChecklist({ ...base, rewards: old, entries: [entry({})] });
@@ -250,7 +286,10 @@ function harness(opts: {
   const created: Record<string, unknown>[] = [];
   const tx = {
     user: { findUnique: jest.fn().mockResolvedValue(USER) },
+    sample: { findUnique: jest.fn() },
+    surveyInstance: { findUnique: jest.fn() },
     pointsEntry: {
+      findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn().mockResolvedValue(opts.existing ?? null),
       count: jest.fn().mockResolvedValue(opts.legacyLine ?? 0),
       aggregate: jest.fn().mockResolvedValue({ _sum: { points: opts.used ?? 0 } }),
@@ -286,6 +325,7 @@ function harness(opts: {
           'loyalty.point_value': { value: '2.50', versionId: 2n },
           'loyalty.activity_cap': { value: { bahtPer12m: '1500.00' }, versionId: 3n },
           'loyalty.points_expiry': { value: { monthsPerEarning: 12, reminderDaysBefore: 30 }, versionId: 4n },
+          'loyalty.data_refresh': { value: { monthsBetween: 12, reminderDaysBefore: 14 }, versionId: 5n },
         }[key],
       ),
     ),
@@ -346,7 +386,7 @@ describe('ActivityRewardsService.onActivity (D-475…D-477)', () => {
       USER.id,
       'earn_tax_profile',
       '100.00',
-      { meta: {} },
+      expect.objectContaining({ meta: {} }),
       expect.objectContaining({ type: 'system' }),
       AT,
     );
@@ -380,7 +420,7 @@ describe('ActivityRewardsService.onActivity (D-475…D-477)', () => {
         },
       }),
     );
-    expect((h.loyalty.reward as Mock).mock.calls[0][4]).toEqual({ meta: { provider: 'google' } });
+    expect((h.loyalty.reward as Mock).mock.calls[0][4]).toMatchObject({ meta: { provider: 'google' } });
 
     const legacy = harness({ legacyLine: 1 });
     expect(
@@ -563,5 +603,221 @@ describe('ActivityRewardsService.onActivity (D-475…D-477)', () => {
     });
     await h.service.onAwarded(event('points.issued', { entryType: 'earn_order', entryId: 'entry-1' }));
     expect(h.realtime.publish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('P2 engagement rewards (D-490, D-491, D-493, D-495)', () => {
+  it('maps every P2 reward to its trigger, setting key, once-per rule and hold', () => {
+    expect(ENGAGEMENT_RULES.map((r) => [r.entryType, r.bahtKey, r.oncePer, r.hold])).toEqual([
+      ['earn_review', 'reviewBaht', 'review', false],
+      ['earn_review_photo', 'reviewPhotoBaht', 'review', true],
+      ['earn_first_sample', 'firstSampleBaht', 'account', true],
+      ['earn_survey', 'surveyBaht', 'instance', true],
+      ['earn_showcase_consent', 'showcaseConsentBaht', 'account', false],
+      ['earn_data_refresh', 'dataRefreshBaht', 'period', true],
+    ]);
+    for (const r of ENGAGEMENT_RULES) expect(REWARDS[r.bahtKey]).toMatch(/^\d+\.\d{2}$/);
+    expect(ONE_OFF_ENTRY_TYPES).toEqual(
+      expect.arrayContaining(['earn_first_sample', 'earn_showcase_consent']),
+    );
+    expect(ONE_OFF_ENTRY_TYPES).not.toContain('earn_survey');
+    expect(holdApplies('earn_tax_profile')).toBe(true);
+    expect(holdApplies('earn_survey')).toBe(true);
+    expect(holdApplies('earn_review')).toBe(false);
+    expect(holdApplies('earn_bonus')).toBe(false);
+  });
+
+  it('counts every P2 activity type and the first-order / win-back bonuses in the D-476 cap, never multipliers', () => {
+    for (const t of [
+      'earn_review',
+      'earn_review_photo',
+      'earn_first_sample',
+      'earn_survey',
+      'earn_showcase_consent',
+      'earn_data_refresh',
+      'earn_bonus',
+    ] as const)
+      expect(CAPPED_ENTRY_TYPES).toContain(t);
+    expect(CAPPED_ENTRY_TYPES).not.toContain('earn_order');
+    expect(CAPPED_BONUS_REASONS).toEqual(['first_order', 'winback']);
+  });
+
+  it('sums the cap over activity types and capped bonus reasons only (a promotion bonus is not counted)', async () => {
+    const h = harness({ used: 120 });
+    expect(await h.service.capUsed(h.tx as never, USER.id, AT)).toBe(120);
+    const where = (
+      (h.tx.pointsEntry.aggregate as Mock).mock.calls[0] as [
+        {
+          where: {
+            OR: [{ entryType: { in: string[] } }, ...{ meta: { equals: string } }[]];
+            status: { in: string[] };
+          };
+        },
+      ]
+    )[0].where;
+    expect(where.OR[0].entryType.in).not.toContain('earn_bonus');
+    expect(where.OR[0].entryType.in).toEqual(expect.arrayContaining(['earn_survey', 'earn_data_refresh']));
+    expect(where.OR.slice(1).map((o) => (o as { meta: { equals: string } }).meta.equals)).toEqual([
+      'first_order',
+      'winback',
+    ]);
+    expect(JSON.stringify(where.OR)).not.toContain('promotion');
+    expect(where.status.in).toEqual(['pending', 'available', 'expired']);
+  });
+
+  it('pays a survey once per instance (meta.surveyInstanceId), at THB 20 = 8 points', async () => {
+    const h = harness({});
+    h.tx.surveyInstance.findUnique.mockResolvedValue({
+      publicId: 'survey-1',
+      userId: USER.id,
+      status: 'completed',
+      template: { rewardEnabled: true },
+    });
+    const out = await h.service.earnSurvey(h.tx as never, 'survey-1');
+    expect(out.outcome).toBe('credited');
+    expect(h.loyalty.reward).toHaveBeenCalledWith(
+      h.tx,
+      USER.id,
+      'earn_survey',
+      '20.00',
+      expect.objectContaining({ meta: { surveyInstanceId: 'survey-1' } }),
+      expect.anything(),
+      expect.any(Date),
+    );
+    const firstLookup = (h.tx.pointsEntry.findFirst as Mock).mock.calls[0][0];
+    expect(firstLookup.where.meta).toEqual({ path: ['surveyInstanceId'], equals: 'survey-1' });
+
+    const again = harness({ existing: { id: 1n } });
+    again.tx.surveyInstance.findUnique.mockResolvedValue({
+      publicId: 'survey-1',
+      userId: USER.id,
+      status: 'completed',
+      template: { rewardEnabled: true },
+    });
+    expect(await again.service.earnSurvey(again.tx as never, 'survey-1')).toEqual({
+      outcome: 'skipped',
+      reason: 'already_earned',
+    });
+    // A template without a reward, or an instance that is not completed, earns nothing.
+    const off = harness({});
+    off.tx.surveyInstance.findUnique.mockResolvedValue({
+      publicId: 'survey-2',
+      userId: USER.id,
+      status: 'completed',
+      template: { rewardEnabled: false },
+    });
+    expect((await off.service.earnSurvey(off.tx as never, 'survey-2')).outcome).toBe('skipped');
+  });
+
+  it('refuses a survey reward whole over the cap with an audit note (DEC-4 with the P2 types)', async () => {
+    const h = harness({ used: 595 });
+    h.tx.surveyInstance.findUnique.mockResolvedValue({
+      publicId: 'survey-3',
+      userId: USER.id,
+      status: 'completed',
+      template: { rewardEnabled: true },
+    });
+    expect(await h.service.earnSurvey(h.tx as never, 'survey-3')).toEqual({
+      outcome: 'refused_cap',
+      points: 8,
+      remainingPoints: 5,
+    });
+    expect(h.loyalty.reward).not.toHaveBeenCalled();
+    expect(h.audit.record).toHaveBeenCalledWith(
+      h.tx,
+      expect.objectContaining({
+        action: 'loyalty.activity_reward_refused',
+        data: expect.objectContaining({ entryType: 'earn_survey', reason: 'activity_cap_12m' }),
+      }),
+    );
+  });
+
+  it('pays the data refresh at most once per 12 months (a rejected one does not count)', async () => {
+    const h = harness({});
+    const out = await h.service.earnFor(h.tx as never, USER.id, 'earn_data_refresh', {}, AT);
+    expect(out.outcome).toBe('credited');
+    const lookup = (h.tx.pointsEntry.findFirst as Mock).mock.calls[0][0].where;
+    expect(lookup).toMatchObject({ entryType: 'earn_data_refresh', status: { not: 'reversed' } });
+    expect(lookup.createdAt.gt).toEqual(new Date('2025-11-04T08:00:00Z'));
+    const twice = harness({ existing: { id: 3n } });
+    expect(await twice.service.earnFor(twice.tx as never, USER.id, 'earn_data_refresh', {}, AT)).toEqual({
+      outcome: 'skipped',
+      reason: 'already_earned',
+    });
+  });
+
+  it('pays the first sample once, for a paid sample only', async () => {
+    const free = harness({});
+    free.tx.sample.findUnique.mockResolvedValue({ customerUserId: USER.id, paidAt: null });
+    expect((await free.service.onSampleDelivered(event('sample.delivered'), free.tx as never)).outcome).toBe(
+      'skipped',
+    );
+    const paid = harness({});
+    paid.tx.sample.findUnique.mockResolvedValue({ customerUserId: USER.id, paidAt: AT });
+    expect((await paid.service.onSampleDelivered(event('sample.delivered'), paid.tx as never)).outcome).toBe(
+      'credited',
+    );
+    expect(paid.loyalty.reward).toHaveBeenCalledWith(
+      paid.tx,
+      USER.id,
+      'earn_first_sample',
+      '50.00',
+      expect.anything(),
+      expect.anything(),
+      expect.any(Date),
+    );
+  });
+
+  it('holds a P2 activity reward whose phone matches another account, like P1 (D-477)', async () => {
+    const h = harness({ matches: ['phone'] });
+    const out = await h.service.earnFor(h.tx as never, USER.id, 'earn_data_refresh', {}, AT);
+    expect(out.outcome).toBe('held');
+    expect(h.approvals.create).toHaveBeenCalled();
+    // A showcase reward was already decided by Marketing: no second review.
+    const showcase = harness({ matches: ['phone'] });
+    expect(
+      (
+        await showcase.service.earnFor(
+          showcase.tx as never,
+          USER.id,
+          'earn_showcase_consent',
+          { hold: false },
+          AT,
+        )
+      ).outcome,
+    ).toBe('credited');
+  });
+
+  it('writes a first-order bonus pending until the order earning is credited; once per account', async () => {
+    const h = harness({});
+    const pendingUntil = new Date('2026-11-20T00:00:00Z');
+    (h.loyalty as unknown as { rewardPending: Mock }).rewardPending = jest.fn().mockResolvedValue({
+      id: 97n,
+      userId: USER.id,
+      entryType: 'earn_bonus',
+      status: 'pending',
+      points: 120,
+    });
+    const out = await h.service.earnFor(
+      h.tx as never,
+      USER.id,
+      'earn_bonus',
+      { baht: '300.00', meta: { reason: 'first_order' }, links: { orderId: 5n }, pendingUntil },
+      AT,
+    );
+    expect(out.outcome).toBe('pending');
+    const again = harness({});
+    again.tx.pointsEntry.findMany.mockResolvedValue([{ meta: { reason: 'first_order' } }]);
+    expect(
+      (
+        await again.service.earnFor(
+          again.tx as never,
+          USER.id,
+          'earn_bonus',
+          { baht: '300.00', meta: { reason: 'first_order' }, pendingUntil },
+          AT,
+        )
+      ).outcome,
+    ).toBe('skipped');
   });
 });

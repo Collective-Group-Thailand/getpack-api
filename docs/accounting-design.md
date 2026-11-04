@@ -102,6 +102,19 @@ redemption rate). P10 does not switch on the entry type, so no rule changed. A r
 is `pending` and posts nothing until it is approved (then P10); a rejected one is reversed while pending and never
 posts. The D-476 cap (600 points per rolling 365 days, activity + bonus) bounds the 6120 expense per account.
 
+**Note — P2 rewards, bonuses and multipliers (D-488…D-495, 2026-11-04).** The P2 engagement rewards (`earn_review_photo`,
+`earn_first_sample`, `earn_survey`, `earn_showcase_consent`, `earn_data_refresh`) and the `earn_bonus` reasons
+`first_order`, `winback` and `promotion` post exactly like the sign-up reward: one `points.issued` when credited → P10
+(Dr 6120 · Cr 2330 at bahtValue × expected redemption rate). No posting rule changed and no new money moves: the
+first-order and promotion bonuses are written `pending` (`points.earned`, no rule) and credited with the order's points
+by the hourly job, or reversed before credit when the order is cancelled or refunded (nothing posted); a win-back lot
+expires after 30 days through P12. The order multipliers (tier × QR / transfer × reorder campaign × promotion, ≤ ×3.00)
+only change the points of `earn_order`, which posts through P10 as before. D-488: the points-liability report, the
+loyalty analytics and the executive P&L memo count an earning at `coalesce(available_at, created_at)` once credited, so
+rewards credited at once are in the liability roll-forward from the month they were written; the memo values the
+outstanding points at `loyalty.expected_redemption_rate_pct` in force (60 %, `pending_cpa`) and shows ledger 2330 and
+account 6120 of the period beside it (memo only — never in the statement's lines or totals).
+
 ## 6. Sub-ledgers & processes
 - **Customer AR**: instalment schedule per order/group, dunning (LINE/email reminders), credit limits & overdue blocking (B2B), aging, statements, store-credit wallet, customer WHT certificate tracking.
 - **Supplier AP**: factory PO (system cost snapshot), GR from POD + quantity, generated billing statement → factory confirmation → factory tax invoice captured → payable; claim deductions; retention; vendor statements; 50 ทวิ generation.

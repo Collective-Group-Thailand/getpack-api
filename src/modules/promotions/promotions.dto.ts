@@ -215,6 +215,43 @@ export class CampaignListQuery extends PageQuery {
 
 // --- promotions ----------------------------------------------------------------------------------------
 
+export class PromotionAudienceDto {
+  @ApiPropertyOptional({ example: false, description: 'No paid order yet' })
+  newCustomer?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['member', 'silver', 'gold'],
+    enumName: 'LoyaltyTier',
+    isArray: true,
+    example: ['silver', 'gold'],
+  })
+  tiers?: string[];
+
+  @ApiPropertyOptional({
+    enum: ['food', 'beverage', 'cosmetics', 'apparel', 'electronics', 'ecommerce', 'industrial', 'other'],
+    enumName: 'PackagingProductCategory',
+    isArray: true,
+    example: ['food', 'cosmetics'],
+    description: 'Packaging-profile categories (no profile never matches); never named in deal copy',
+  })
+  businessTypes?: string[];
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    example: 90,
+    description:
+      'Whole Bangkok days since the last paid order (no order never matches); never named in deal copy',
+  })
+  inactiveDaysGte?: number;
+
+  @ApiPropertyOptional({
+    type: [String],
+    example: ['corrugated_rsc'],
+    description: 'Product types of paid orders',
+  })
+  orderedProductTypeCodes?: string[];
+}
+
 export class PromotionConditionsDto {
   @ApiPropertyOptional({
     type: [String],
@@ -254,6 +291,21 @@ export class PromotionConditionsDto {
     description: 'Shipping zone codes of every destination',
   })
   zoneCodes?: string[];
+
+  @ApiPropertyOptional({
+    type: () => PromotionAudienceDto,
+    description: 'v2 (D-494): who the promotion is for — every key present must hold, any value inside a key',
+  })
+  audience?: PromotionAudienceDto;
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    minimum: 2,
+    maximum: 10,
+    example: 2,
+    description: "v2 (D-494): distinct product types in the cart; ≥ 2 makes a bundle (stack group 'bundle')",
+  })
+  cartProductTypeCountGte?: number;
 }
 
 export class BenefitTierDto {
@@ -355,6 +407,17 @@ export class CreatePromotionDto {
   @IsObject()
   conditions!: Record<string, unknown>;
 
+  @ApiPropertyOptional({
+    enum: [1, 2],
+    enumName: 'PromotionConditionsSchemaVersion',
+    example: 2,
+    description:
+      'Conditions schema (D-494); inferred when absent (2 when `audience` or `cartProductTypeCountGte` is used)',
+  })
+  @IsOptional()
+  @IsIn([1, 2])
+  conditionsSchemaVersion?: 1 | 2;
+
   @ApiProperty({ type: PromotionBenefitDto })
   @IsObject()
   benefit!: Record<string, unknown>;
@@ -393,6 +456,27 @@ export class LocalTextDto {
   en!: string | null;
 }
 
+export class BundlePresetItemDto {
+  @ApiProperty({ example: 'corrugated_rsc' })
+  productTypeCode!: string;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    example: { lengthMm: 300, widthMm: 200, heightMm: 150, flute: 'B', print: '1c_outside' },
+    description: "The product type's calculator configuration (validated as `store.quotes.calculate`)",
+  })
+  configuration!: Record<string, unknown>;
+
+  @ApiProperty({ type: 'integer', example: 500 })
+  quantity!: number;
+}
+
+export class BundlePresetDto {
+  @ApiProperty({ type: [BundlePresetItemDto], minItems: 2, maxItems: 4 })
+  items!: BundlePresetItemDto[];
+}
+
 /**
  * The deal copy of a promotion (P1.5, `display_schema_version` 1). Thai is required to publish; English falls back
  * to Thai. `slug` is the deal page's address (unique among promotions that are not hidden).
@@ -410,7 +494,7 @@ export class PromotionDisplayDto {
   @ApiProperty({ type: LocalTextDto, nullable: true })
   terms!: LocalTextDto | null;
 
-  @ApiProperty({ example: true, description: 'Hero card on /deals' })
+  @ApiProperty({ example: true, description: 'Hero card on /deals (never for `matching_only`)' })
   featured!: boolean;
 
   @ApiProperty({
@@ -420,6 +504,17 @@ export class PromotionDisplayDto {
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
   })
   slug!: string | null;
+
+  @ApiProperty({
+    enum: ['everyone', 'matching_only'],
+    enumName: 'PromotionListing',
+    example: 'everyone',
+    description: 'v2 (D-494): `matching_only` is never served to anonymous or non-matching callers',
+  })
+  listing!: string;
+
+  @ApiProperty({ type: () => BundlePresetDto, nullable: true, description: 'v2 (D-494): bundle presets' })
+  bundle!: BundlePresetDto | null;
 }
 
 export class PromotionHeroImageDto {
@@ -459,6 +554,12 @@ export class PromotionDisplayInputDto {
     pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
   })
   slug?: string | null;
+
+  @ApiPropertyOptional({ enum: ['everyone', 'matching_only'], enumName: 'PromotionListing' })
+  listing?: string;
+
+  @ApiPropertyOptional({ type: () => BundlePresetDto, nullable: true })
+  bundle?: BundlePresetDto | null;
 }
 
 export class UpdatePromotionDto {
@@ -529,6 +630,16 @@ export class UpdatePromotionDto {
   @IsOptional()
   @IsObject()
   conditions?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    enum: [1, 2],
+    enumName: 'PromotionConditionsSchemaVersion',
+    example: 2,
+    description: 'Conditions schema (D-494); inferred when absent',
+  })
+  @IsOptional()
+  @IsIn([1, 2])
+  conditionsSchemaVersion?: 1 | 2;
 
   @ApiPropertyOptional({ type: PromotionBenefitDto })
   @IsOptional()
@@ -676,8 +787,15 @@ export class PromotionDto {
   @ApiProperty({ type: () => PromotionDisplayDto })
   display!: PromotionDisplayDto;
 
-  @ApiProperty({ type: 'integer', example: 1 })
+  @ApiProperty({ type: 'integer', example: 1, description: '1 or 2 (v2 adds `listing` and `bundle`, D-494)' })
   displaySchemaVersion!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 1,
+    description: '1 or 2 (v2 adds `audience` and `cartProductTypeCountGte`, D-494)',
+  })
+  conditionsSchemaVersion!: number;
 
   @ApiProperty({ type: String, format: 'uuid', nullable: true, example: null })
   heroImageFileId!: string | null;
@@ -728,8 +846,11 @@ export const PROMOTION_EXAMPLE: PromotionDto = {
     terms: { th: 'ใช้ได้ 1 ครั้งต่อบัญชี ราคารวม VAT แล้ว', en: 'Once per account; prices include VAT' },
     featured: false,
     slug: 'welcome10',
+    listing: 'everyone',
+    bundle: null,
   },
   displaySchemaVersion: 1,
+  conditionsSchemaVersion: 1,
   heroImageFileId: null,
   heroImageUrl: null,
   systemKey: null,
@@ -977,6 +1098,77 @@ export class PromotionRefAgentDto {
 
   @ApiProperty({ type: 'integer', example: 30 })
   visits!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 3,
+    description: 'P2: visitors whose account was created after the visit',
+  })
+  signups!: number;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 2,
+    description:
+      'P2: customers with a paid order group after the visit, within `agents.rules.linkCookieDays`',
+  })
+  customers!: number;
+
+  @ApiProperty({ type: 'integer', example: 2, description: 'P2: those paid order groups' })
+  orderGroups!: number;
+
+  @ApiProperty({ example: '38400.00', description: 'P2: their gross (incl. VAT)' })
+  grossAmount!: string;
+
+  @ApiProperty({ example: '1920.00', description: "P2: the promotion's discount on them (before VAT)" })
+  discountAmount!: string;
+
+  @ApiProperty({ type: 'integer', example: 2, description: "P2: the promotion's redemptions on them" })
+  redemptions!: number;
+}
+
+export class AgentPerformanceDto extends PromotionRefAgentDto {
+  @ApiProperty({ format: 'uuid', example: IDS.promotion })
+  promotionId!: string;
+
+  @ApiProperty({ example: 'ลด 10% ลูกค้าใหม่' })
+  promotionName!: string;
+
+  @ApiProperty({ type: String, nullable: true, example: 'นายตัวแทน ทดสอบ' })
+  agentName!: string | null;
+}
+
+export class AgentPerformanceQuery extends PageQuery {
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    example: '2026-11-01T00:00:00+07:00',
+    description: 'First visit from',
+  })
+  @IsOptional()
+  @IsISO8601()
+  from?: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    example: '2026-12-01T00:00:00+07:00',
+    description: 'First visit before',
+  })
+  @IsOptional()
+  @IsISO8601()
+  to?: string;
+
+  @ApiPropertyOptional({ example: 'AGT0042' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  agentCode?: string;
+
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  promotionId?: string;
 }
 
 export const REPORT_EXAMPLE: PromotionReportDto = {
@@ -990,7 +1182,19 @@ export const REPORT_EXAMPLE: PromotionReportDto = {
   uses: 42,
   views: 1250,
   saves: 64,
-  refAgents: [{ agentCode: 'AGT0042', visitors: 12, visits: 30 }],
+  refAgents: [
+    {
+      agentCode: 'AGT0042',
+      visitors: 12,
+      visits: 30,
+      signups: 3,
+      customers: 2,
+      orderGroups: 2,
+      grossAmount: '38400.00',
+      discountAmount: '1920.00',
+      redemptions: 2,
+    },
+  ],
   currency: 'THB',
 };
 
@@ -1049,3 +1253,34 @@ export class ReportQuery {
   @IsISO8601()
   to?: string;
 }
+
+export class AudienceEstimateQuery {
+  @ApiPropertyOptional({
+    example: '{"tiers":["silver","gold"]}',
+    description: "The editor's unsaved audience as JSON; the saved one when absent",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  audience?: string;
+}
+
+export class AudienceEstimateDto {
+  @ApiProperty({
+    type: 'integer',
+    nullable: true,
+    example: 120,
+    description: 'Active customers matching now, rounded to tens; null below 10 (k-anonymity)',
+  })
+  customers!: number | null;
+
+  @ApiProperty({ example: true })
+  rounded!: boolean;
+}
+
+export const AGENT_PERFORMANCE_EXAMPLE: AgentPerformanceDto = {
+  ...REPORT_EXAMPLE.refAgents[0]!,
+  promotionId: IDS.promotion,
+  promotionName: 'ลด 10% ลูกค้าใหม่',
+  agentName: 'นายตัวแทน ทดสอบ',
+};

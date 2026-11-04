@@ -106,6 +106,19 @@ export interface PointsPreview {
   maximumPoints: number;
   redeemedPoints: number;
   toEarn: number;
+  /** D-495 factors of `toEarn` (payment = the declared method's bonus; none declared → 1). */
+  multipliers: {
+    tier: string;
+    paymentMethod: string;
+    reorderCampaign: string;
+    promotion: string;
+    combined: string;
+    capped: boolean;
+  };
+  /** D-490 the QR / transfer bonus on offer; null when the setting's multiplier is 1. */
+  paymentBonus: { multiplier: string; methods: string[] } | null;
+  /** What the order earns when paid with one of `paymentBonus.methods` (= `toEarn` without a bonus). */
+  toEarnWithPaymentBonus: number;
 }
 
 /** The company the order is placed for and what applies to it (D-123, D-125, D-121, D-122). */

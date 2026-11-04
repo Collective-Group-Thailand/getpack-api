@@ -43,6 +43,16 @@ export const API_TAGS: Record<string, string> = {
     'My points, tier and points history (D-130…D-134); redeem at checkout with `redeemPoints` (D-133).',
   'store.reviews': 'Review a delivered order and earn the review reward (D-135).',
   'admin.loyalty': 'A customer’s points, tier and history; audited staff adjustments (D-130…D-134).',
+  'admin.loyaltyAnalytics':
+    'Loyalty programme analytics: liability at the expected redemption rate and its 2330 reconciliation, monthly movement, breakage, earn vs redeem, retention and programme conversion (D-495, D-480, D-488).',
+  'admin.loyaltyCampaigns':
+    'Points campaigns on order earnings: the ×1.5 reorder bonus opened by the reorder reminder (D-492); read-only in P2.',
+  'admin.showcaseConsents':
+    'Customer consents to show their brand, logo, packaging photos or review quote; withdrawn ones are flagged “ห้ามใช้” (D-490).',
+  'store.surveys':
+    'My in-app surveys: the one to show now, answer once, dismiss; the survey reward once per survey (D-491, D-490).',
+  'admin.surveys':
+    'In-app survey templates (3–5 questions, one published per trigger, versioned) and their results with customers masked (D-491).',
   'admin.reviews': 'Order reviews and their moderation (D-135).',
   'store.companies':
     'B2B companies: apply, KYC, members and company roles, branches, PO policy and approval threshold (D-120…D-125).',

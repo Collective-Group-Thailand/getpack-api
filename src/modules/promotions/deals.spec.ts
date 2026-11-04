@@ -96,13 +96,16 @@ describe('deal cards', () => {
     expect(matchesProductType({ catalogProductIds: ['x'] }, 'corrugated', 'boxes')).toBe(false);
   });
 
-  it('filters tabs: for_you = all, points empty until P3', () => {
-    const items = [{ endingSoon: true }, { endingSoon: false }];
+  it('filters tabs: for_you = the deals for the caller (P2, D-494), points empty until P3', () => {
+    const items = [
+      { endingSoon: true, forYou: true },
+      { endingSoon: false, forYou: false },
+    ];
     expect(inTab(items, 'all')).toHaveLength(2);
-    expect(inTab(items, 'for_you')).toHaveLength(2);
+    expect(inTab(items, 'for_you')).toEqual([items[0]]);
     expect(inTab(items, 'ending_soon')).toHaveLength(1);
     expect(inTab(items, 'points')).toEqual([]);
-    expect(tabCounts(items)).toEqual({ all: 2, for_you: 2, ending_soon: 1, points: 0 });
+    expect(tabCounts(items)).toEqual({ all: 2, for_you: 1, ending_soon: 1, points: 0 });
   });
 
   it("works out the signed-in customer's status", () => {

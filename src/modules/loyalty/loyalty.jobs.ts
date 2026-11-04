@@ -1,12 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { ScheduledJob } from '@platform/maintenance/scheduled-job.decorator';
 
+import { DataRefreshService } from './data-refresh.service';
+import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyService } from './loyalty.service';
+import { ReorderRemindersService } from './reorder-reminders.service';
 
 /** Loyalty housekeeping in the worker. */
 @Injectable()
 export class LoyaltyJobs {
-  constructor(private readonly loyalty: LoyaltyService) {}
+  constructor(
+    private readonly loyalty: LoyaltyService,
+    private readonly dataRefresh: DataRefreshService,
+    private readonly lifecycle: LoyaltyLifecycleService,
+    private readonly reminders: ReorderRemindersService,
+  ) {}
 
   /** Earnings past their claim window are credited (D-132). */
   @ScheduledJob({ name: 'loyalty.credit_due', every: 3_600_000 })
@@ -30,5 +38,29 @@ export class LoyaltyJobs {
   @ScheduledJob({ name: 'loyalty.recalculate_tiers', every: 86_400_000 })
   recalculateTiers(): Promise<number> {
     return this.loyalty.recalculateTiers();
+  }
+
+  /** D-492: predict every SKU's stock-out, send due reorder reminders and open their ×1.5 campaigns (before D-288). */
+  @ScheduledJob({ name: 'loyalty.reorder_reminders', cron: '40 9 * * *' })
+  reorderReminders(): Promise<number> {
+    return this.reminders.run();
+  }
+
+  /** D-492: campaigns past their window end; sent reminders whose reorder was placed become converted. */
+  @ScheduledJob({ name: 'loyalty.campaigns_end', every: 3_600_000 })
+  campaignsEnd(): Promise<number> {
+    return this.lifecycle.endCampaigns();
+  }
+
+  /** D-493: the win-back lot for customers whose last order is more than 90 days old. */
+  @ScheduledJob({ name: 'loyalty.winback', cron: '30 10 * * *' })
+  winback(): Promise<number> {
+    return this.lifecycle.winback();
+  }
+
+  /** D-490: the yearly data-refresh reminder (marketing), once per cycle. */
+  @ScheduledJob({ name: 'loyalty.data_refresh_remind', cron: '0 11 * * *' })
+  remindDataRefresh(): Promise<number> {
+    return this.dataRefresh.remindDue();
   }
 }

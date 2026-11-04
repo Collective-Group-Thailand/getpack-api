@@ -1,6 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsOptional, Matches } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  ValidateNested,
+} from 'class-validator';
 
+import { FOR_YOU_REASONS } from './audience';
 import { BENEFIT_KINDS, DEAL_TABS, MY_STATUSES, NOT_ELIGIBLE_REASONS } from './deals';
 
 /** The deals surface (P1.5, API-CHANGES-P15.md): public deal cards, the deal page, save, held codes for the cart. */
@@ -74,6 +85,37 @@ export class DealFaqDto {
 }
 
 /** A public deal card (D-481: no countdown, no factory, getpack's own promises only). */
+export class DealBundleItemDto {
+  @ApiProperty({ example: 'corrugated_rsc' })
+  productTypeCode!: string;
+
+  @ApiProperty({ example: 'กล่องลูกฟูก' })
+  productTypeName!: string;
+
+  @ApiProperty({ example: '30 × 20 × 15 ซม. · ลอน B · พิมพ์ 1 สี' })
+  summary!: string;
+
+  @ApiProperty({ type: 'integer', example: 500 })
+  quantity!: number;
+
+  @ApiProperty({ example: 'ใบ' })
+  unit!: string;
+
+  @ApiProperty({ example: '14.79', description: 'VAT-inclusive (D-220), priced today from the preset' })
+  unitPrice!: string;
+}
+
+export class DealBundleDto {
+  @ApiProperty({ type: [DealBundleItemDto] })
+  items!: DealBundleItemDto[];
+
+  @ApiProperty({
+    example: '640.00',
+    description: 'VAT-exclusive, before the margin guard (the engine decides at checkout)',
+  })
+  estimatedSaving!: string;
+}
+
 export class DealDto {
   @ApiProperty({ format: 'uuid', example: DEAL_ID })
   id!: string;
@@ -147,6 +189,31 @@ export class DealDto {
 
   @ApiProperty({ example: 'https://getpack.co/deals/box10-corrugated' })
   shareUrl!: string;
+
+  @ApiProperty({
+    example: true,
+    description:
+      'In my "สำหรับคุณ" tab (D-494): signed in, the deals whose audience I match and deals for product types I ' +
+      'ordered; signed out, new-customer deals and deals with no audience',
+  })
+  forYou!: boolean;
+
+  @ApiProperty({
+    enum: FOR_YOU_REASONS,
+    enumName: 'DealForYouReason',
+    nullable: true,
+    example: 'ordered_product_type',
+    description:
+      'The reason the card may show; null when it is not disclosed (never inactivity or business type)',
+  })
+  forYouReason!: (typeof FOR_YOU_REASONS)[number] | null;
+
+  @ApiProperty({
+    type: DealBundleDto,
+    nullable: true,
+    description: "A bundle deal's items (D-494); null otherwise",
+  })
+  bundle!: DealBundleDto | null;
 }
 
 export class DealDetailDto extends DealDto {
@@ -158,7 +225,7 @@ export class DealCountsDto {
   @ApiProperty({ type: 'integer', example: 6 })
   all!: number;
 
-  @ApiProperty({ type: 'integer', example: 6, description: 'Every deal until audiences arrive (P2)' })
+  @ApiProperty({ type: 'integer', example: 4, description: 'Deals for the caller (P2, D-494)' })
   for_you!: number;
 
   @ApiProperty({ type: 'integer', example: 1 })
@@ -239,7 +306,8 @@ export class NotYetCodeDto {
     example: 'min_quantity',
     description:
       '`min_quantity`, `min_order_value`, `product_type`, `first_order_only`, `segment`, `channel`, `zone`, ' +
-      '`payment_method`, `not_combinable`, `used_up`, `too_many_codes`, `capped`, `cart_empty`, `cart_unavailable`',
+      '`payment_method`, `not_combinable`, `used_up`, `too_many_codes`, `capped`, `cart_empty`, `cart_unavailable`, ' +
+      '`audience`, `product_type_count` (P2)',
   })
   reason!: string;
 
@@ -281,6 +349,9 @@ export const DEAL_EXAMPLE: DealDto = {
   myStatus: 'claimable',
   notEligibleReason: null,
   shareUrl: 'https://getpack.co/deals/box10-corrugated',
+  forYou: true,
+  forYouReason: 'ordered_product_type',
+  bundle: null,
 };
 
 export const DEAL_DETAIL_EXAMPLE: DealDetailDto = {
@@ -321,4 +392,62 @@ export const APPLICABLE_CODES_EXAMPLE: ApplicableCodesDto = {
     },
   ],
   maxCodes: 3,
+};
+
+export class AddBundleItemDto {
+  @ApiPropertyOptional({
+    enum: ['own_file', 'online_designer', 'hired_design', 'free_design'],
+    enumName: 'DesignOption',
+    example: 'own_file',
+    default: 'own_file',
+  })
+  @IsOptional()
+  @IsIn(['own_file', 'online_designer', 'hired_design', 'free_design'])
+  designOption?: 'own_file' | 'online_designer' | 'hired_design' | 'free_design';
+
+  @ApiPropertyOptional({ example: 'ใช้โลโก้เดิม', maxLength: 1000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  designNote?: string;
+}
+
+export class AddBundleDto {
+  @ApiPropertyOptional({
+    type: [AddBundleItemDto],
+    maxItems: 4,
+    description: 'One per bundle item, in order (default `own_file` for each)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ValidateNested({ each: true })
+  @Type(() => AddBundleItemDto)
+  items?: AddBundleItemDto[];
+}
+
+export const BUNDLE_DEAL_EXAMPLE: DealDto = {
+  ...DEAL_EXAMPLE,
+  forYouReason: null,
+  bundle: {
+    items: [
+      {
+        productTypeCode: 'corrugated_rsc',
+        productTypeName: 'กล่องลูกฟูก',
+        summary: '30 × 20 × 15 ซม. · ลอน B · พิมพ์ 1 สี',
+        quantity: 500,
+        unit: 'ใบ',
+        unitPrice: '14.79',
+      },
+      {
+        productTypeCode: 'sticker_label',
+        productTypeName: 'สติกเกอร์',
+        summary: 'วงกลม 5 ซม. · PP ขาว',
+        quantity: 1000,
+        unit: 'ดวง',
+        unitPrice: '1.20',
+      },
+    ],
+    estimatedSaving: '640.00',
+  },
 };

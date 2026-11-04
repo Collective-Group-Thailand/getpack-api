@@ -11,7 +11,7 @@ import {
   type Campaign,
   type CampaignStatus,
   type CouponKind,
-  type Prisma,
+  Prisma,
   type Promotion,
   type PromotionStatus,
 } from '@generated/prisma/client';
@@ -23,7 +23,11 @@ import { csvCell } from '@platform/audit/audit-query.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { EntitiesService } from '@platform/entities/entities.service';
 import { SettingsService } from '@platform/settings/settings.service';
+import { Ajv } from 'ajv';
 
+import { agentPerformance, linkCookieDays } from './agent-performance';
+import { type Audience, AUDIENCE_TIERS } from './audience';
+import { BundlePricingService } from './bundle-pricing.service';
 import {
   DISPLAY_SCHEMA_VERSION,
   displayErrors,
@@ -31,7 +35,7 @@ import {
   readDisplay,
   storedDisplay,
 } from './promotion-display';
-import { assertPromotionShape } from './promotion-schemas';
+import { assertPromotionShape, AUDIENCE_SCHEMA } from './promotion-schemas';
 
 export const campaignEtag = (c: Campaign) => etagOf(c.publicId, c.rowVersion);
 export const promotionEtag = (p: Promotion) => etagOf(p.publicId, p.rowVersion);
@@ -62,6 +66,8 @@ export interface PromotionInput {
   startsAt: string;
   endsAt?: string | null;
   conditions: Record<string, unknown>;
+  /** D-494: 1 or 2; inferred from the keys when absent. */
+  conditionsSchemaVersion?: 1 | 2;
   benefit: Record<string, unknown>;
   usageLimitTotal?: number | null;
   usageLimitPerCustomer?: number | null;
@@ -130,6 +136,7 @@ export class PromotionsAdminService {
     private readonly audit: AuditService,
     private readonly config: AppConfig,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+    private readonly bundles: BundlePricingService,
   ) {}
 
   // --- campaigns ----------------------------------------------------------------------------------------
@@ -297,7 +304,11 @@ export class PromotionsAdminService {
   }
 
   async createPromotion(actor: UserActor, input: PromotionInput): Promise<PromotionRow> {
-    assertPromotionShape(input.conditions, input.benefit);
+    // D-494: v2 when the conditions use an audience or a product-type count; the bundle pair rule with the stack group.
+    const conditionsVersion = assertPromotionShape(input.conditions, input.benefit, {
+      version: input.conditionsSchemaVersion,
+      stackGroup: input.stackGroup ?? null,
+    });
     this.window(input.startsAt, input.endsAt ?? null);
     return this.prisma.withTx(async (tx) => {
       const campaign = input.campaignId ? await this.campaign(input.campaignId, tx) : null;
@@ -314,6 +325,7 @@ export class PromotionsAdminService {
           startsAt: new Date(input.startsAt),
           endsAt: input.endsAt ? new Date(input.endsAt) : null,
           conditions: input.conditions as Prisma.InputJsonValue,
+          conditionsSchemaVersion: conditionsVersion,
           benefit: input.benefit as Prisma.InputJsonValue,
           usageLimitTotal: input.usageLimitTotal ?? null,
           usageLimitPerCustomer: input.usageLimitPerCustomer ?? null,
@@ -343,12 +355,17 @@ export class PromotionsAdminService {
     return this.prisma.withTx(async (tx) => {
       const current = await this.promotion(publicId, tx);
       assertIfMatch(ifMatch, promotionEtag(current));
-      const surface = await this.surfaceChange(tx, current, input);
+      const conditions = input.conditions ?? (current.conditions as Record<string, unknown>);
+      const surface = await this.surfaceChange(tx, current, input, conditions);
       if (current.kind === 'referral') throw new DomainException('promotions.system_managed');
       if (current.status === 'ended') throw new DomainException('promotions.ended');
-      const conditions = input.conditions ?? (current.conditions as Record<string, unknown>);
       const benefit = input.benefit ?? (current.benefit as Record<string, unknown>);
-      assertPromotionShape(conditions, benefit);
+      const displayNow = readDisplay(surface ? surface.display : current.display);
+      const conditionsVersion = assertPromotionShape(conditions, benefit, {
+        version: input.conditionsSchemaVersion,
+        stackGroup: input.stackGroup !== undefined ? input.stackGroup : current.stackGroup,
+        display: { listing: displayNow.listing, bundle: displayNow.bundle },
+      });
       const startsAt = input.startsAt ?? current.startsAt.toISOString();
       const endsAt = input.endsAt === undefined ? (current.endsAt?.toISOString() ?? null) : input.endsAt;
       this.window(startsAt, endsAt);
@@ -368,6 +385,7 @@ export class PromotionsAdminService {
           startsAt: new Date(startsAt),
           endsAt: endsAt ? new Date(endsAt) : null,
           conditions: conditions as Prisma.InputJsonValue,
+          conditionsSchemaVersion: conditionsVersion,
           benefit: benefit as Prisma.InputJsonValue,
           ...(surface && {
             visibility: surface.visibility,
@@ -418,13 +436,17 @@ export class PromotionsAdminService {
         throw new DomainException('promotions.no_codes');
       // A public / unlisted promotion becomes visible when activated: it must pass the publish guard (P1.5).
       if (action === 'activate' && current.visibility !== 'hidden') {
+        const display = readDisplay(current.display);
         const errors = publishErrors({
           visibility: current.visibility,
           status: 'active',
           kind: current.kind,
           systemKey: current.systemKey,
           slug: current.slug,
-          display: readDisplay(current.display),
+          display,
+          conditions: current.conditions,
+          // D-494: every bundle preset must price today (re-checked on activate).
+          unpriceableBundleItems: display.bundle ? await this.bundles.unpriceable(display.bundle.items) : [],
         });
         if (errors.length) throw new DomainException('promotions.not_publishable', { errors });
       }
@@ -732,6 +754,7 @@ export class PromotionsAdminService {
     tx: Tx,
     current: PromotionRow,
     input: PromotionDisplayInput,
+    conditions: unknown,
   ): Promise<
     | { visibility: PromotionRow['visibility']; display: Record<string, unknown>; slug: string | null }
     | undefined
@@ -743,18 +766,24 @@ export class PromotionsAdminService {
     }
     const patch = input.display ?? {};
     const base = { ...((current.display ?? {}) as Record<string, unknown>) };
-    for (const key of ['headline', 'subline', 'badge', 'terms', 'featured'])
+    for (const key of ['headline', 'subline', 'badge', 'terms', 'featured', 'listing', 'bundle'])
       if (key in patch) base[key] = patch[key];
     const display = storedDisplay(base);
     const slug = 'slug' in patch ? ((patch['slug'] as string | null | undefined) ?? null) : current.slug;
     const visibility = input.visibility ?? current.visibility;
+    const read = readDisplay(display);
     const errors = publishErrors({
       visibility,
       status: current.status,
       kind: current.kind,
       systemKey: current.systemKey,
       slug,
-      display: readDisplay(display),
+      display: read,
+      conditions,
+      unpriceableBundleItems:
+        visibility !== 'hidden' && current.status === 'active' && read.bundle
+          ? await this.bundles.unpriceable(read.bundle.items)
+          : [],
     });
     if (errors.length) throw new DomainException('promotions.not_publishable', { errors });
     if (slug && visibility !== 'hidden') {
@@ -882,21 +911,122 @@ export class PromotionsAdminService {
     return out;
   }
 
-  /** `?ref=` attributions per agent code on the promotions in scope (report column `refAgents`). */
+  /**
+   * `?ref=` attributions per agent code on the promotions in scope (report column `refAgents`): visitors and visits
+   * (P1.5) and, P2 (D-495), sign-ups, customers, paid order groups, their gross, and the promotion's redemptions and
+   * discount on them (`agent-performance.ts`).
+   */
   async refAgents(promotionWhere: Prisma.PromotionWhereInput, period: { from?: Date; to?: Date } = {}) {
-    const rows = await this.prisma.promotionRefAttribution.groupBy({
-      by: ['agentCode'],
-      where: {
-        promotion: promotionWhere,
-        ...((period.from || period.to) && {
-          firstSeenAt: { ...(period.from && { gte: period.from }), ...(period.to && { lt: period.to }) },
-        }),
-      },
-      _count: { _all: true },
-      _sum: { hits: true },
-      orderBy: { agentCode: 'asc' },
+    const ids = (await this.prisma.promotion.findMany({ where: promotionWhere, select: { id: true } })).map(
+      (p) => p.id,
+    );
+    const rows = await agentPerformance(this.prisma, {
+      promotionIds: ids,
+      ...period,
+      byPromotion: false,
+      cookieDays: await linkCookieDays(this.prisma),
     });
-    return rows.map((r) => ({ agentCode: r.agentCode, visitors: r._count._all, visits: r._sum.hits ?? 0 }));
+    return rows.map(({ promotionId: _promotionId, ...row }) => row);
+  }
+
+  /** `admin.promotions.agentPerformance`: one row per agent × promotion in the period (D-495). */
+  async agentPerformanceList(filter: {
+    from?: Date;
+    to?: Date;
+    agentCode?: string;
+    promotionPublicId?: string;
+    page: number;
+    perPage: number;
+  }) {
+    const promotions = await this.prisma.promotion.findMany({
+      where: filter.promotionPublicId ? { publicId: filter.promotionPublicId } : {},
+      select: { id: true, publicId: true, name: true },
+    });
+    if (filter.promotionPublicId && promotions.length === 0) throw new DomainException('http.not_found');
+    const rows = await agentPerformance(this.prisma, {
+      promotionIds: promotions.map((p) => p.id),
+      from: filter.from,
+      to: filter.to,
+      agentCode: filter.agentCode,
+      byPromotion: true,
+      cookieDays: await linkCookieDays(this.prisma),
+    });
+    const agents = await this.prisma.salesAgent.findMany({
+      where: { code: { in: [...new Set(rows.map((r) => r.agentCode))] } },
+      select: { code: true, legalName: true },
+    });
+    const byId = new Map(promotions.map((p) => [p.id, p]));
+    const names = new Map(agents.map((a) => [a.code, a.legalName]));
+    const items = rows.map((r) => ({
+      ...r,
+      promotionId: byId.get(r.promotionId!)!.publicId,
+      promotionName: byId.get(r.promotionId!)!.name,
+      agentName: names.get(r.agentCode) ?? null,
+    }));
+    return {
+      rows: items.slice((filter.page - 1) * filter.perPage, filter.page * filter.perPage),
+      total: items.length,
+    };
+  }
+
+  // --- audience estimate (D-494) -------------------------------------------------------------------------
+
+  /**
+   * `admin.promotions.estimateAudience`: how many active customers an audience matches now (the editor's unsaved
+   * audience, or the promotion's saved one), rounded to tens; below 10 → null (k-anonymity, as `admin.analytics.*`).
+   */
+  async estimateAudience(publicId: string, audienceJson?: string, now = new Date()) {
+    const row = await this.promotion(publicId);
+    let audience: Audience | undefined;
+    if (audienceJson !== undefined) {
+      try {
+        audience = JSON.parse(audienceJson) as Audience;
+      } catch {
+        invalid('audience', 'must be JSON');
+      }
+      const errors = audienceShapeErrors(audience);
+      if (errors.length) throw new DomainException('validation.failed', { errors });
+    } else audience = (row.conditions as { audience?: Audience } | null)?.audience;
+    if (!audience || Object.keys(audience).length === 0) return { customers: null, rounded: true };
+    const n = await this.countAudience(audience, now);
+    return { customers: n < 10 ? null : Math.round(n / 10) * 10, rounded: true };
+  }
+
+  private async countAudience(a: Audience, now: Date): Promise<number> {
+    const DAY = 86_400_000;
+    const parts: Prisma.Sql[] = [];
+    const paid = Prisma.sql`o.paid_for_production_at IS NOT NULL AND o.status <> 'cancelled'`;
+    if (a.newCustomer !== undefined)
+      parts.push(
+        Prisma.sql`${a.newCustomer ? Prisma.sql`NOT` : Prisma.empty} EXISTS (SELECT 1 FROM order_groups g
+          WHERE g.customer_user_id = u.id
+            AND g.status NOT IN ('cancelled', 'waiting_payment', 'pending_company_approval'))`,
+      );
+    if (a.tiers?.length)
+      parts.push(
+        Prisma.sql`COALESCE((SELECT m.tier::text FROM loyalty_memberships m WHERE m.user_id = u.id), 'member')
+          IN (${Prisma.join(a.tiers.filter((t) => (AUDIENCE_TIERS as readonly string[]).includes(t)))})`,
+      );
+    if (a.businessTypes?.length)
+      parts.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM packaging_profiles p WHERE p.user_id = u.id
+          AND p.product_categories && ${a.businessTypes}::text[])`,
+      );
+    if (a.inactiveDaysGte !== undefined)
+      parts.push(
+        Prisma.sql`(SELECT max(o.created_at) FROM orders o WHERE o.customer_user_id = u.id AND ${paid})
+          <= ${new Date(now.getTime() - a.inactiveDaysGte * DAY)}`,
+      );
+    if (a.orderedProductTypeCodes?.length)
+      parts.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM orders o JOIN product_types pt ON pt.id = o.product_type_id
+          WHERE o.customer_user_id = u.id AND ${paid} AND pt.code IN (${Prisma.join(a.orderedProductTypeCodes)}))`,
+      );
+    const [row] = await this.prisma.$queryRaw<{ n: bigint }[]>`
+      SELECT count(*) AS n FROM users u
+       WHERE u.kind = 'customer' AND u.status = 'active' AND u.anonymised_at IS NULL
+         AND ${Prisma.join(parts, ' AND ')}`;
+    return Number(row?.n ?? 0);
   }
 
   // --- report (D-053 "reports") ------------------------------------------------------------------------
@@ -972,4 +1102,16 @@ export class PromotionsAdminService {
       actor,
     });
   }
+}
+
+const validateAudience = new Ajv({ allErrors: true, strict: false }).compile(AUDIENCE_SCHEMA);
+
+/** Shape errors of an unsaved audience (the editor's live estimate). */
+function audienceShapeErrors(audience: unknown): { path: string; code: string; message: string }[] {
+  if (validateAudience(audience)) return [];
+  return (validateAudience.errors ?? []).map((e) => ({
+    path: `audience${e.instancePath.replace(/\//g, '.')}`,
+    code: e.keyword,
+    message: e.message ?? 'invalid',
+  }));
 }

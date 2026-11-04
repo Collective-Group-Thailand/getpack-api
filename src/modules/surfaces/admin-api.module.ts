@@ -50,6 +50,7 @@ import { SAMPLES_ADMIN_CONTROLLERS } from '@modules/samples/samples.registry';
 import { SHIPPING_ADMIN_CONTROLLERS } from '@modules/shipping/shipping.registry';
 import { STUDIO_ADMIN_CONTROLLERS } from '@modules/studio/studio.registry';
 import { STYLES_ADMIN_CONTROLLERS } from '@modules/styles/styles.registry';
+import { SURVEYS_ADMIN_CONTROLLERS } from '@modules/surveys/surveys.registry';
 import { TAX_ADMIN_CONTROLLERS } from '@modules/tax/tax.registry';
 import { TIMELINE_ADMIN_CONTROLLERS } from '@modules/timeline/timeline.registry';
 import { TOOLING_ADMIN_CONTROLLERS } from '@modules/tooling/tooling.registry';
@@ -142,6 +143,7 @@ import { SettingsAdminModule } from '@platform/settings/settings-admin.module';
     ...PAYMENT_SCHEDULES_ADMIN_CONTROLLERS,
     ...PROMOTIONS_ADMIN_CONTROLLERS,
     ...LOYALTY_ADMIN_CONTROLLERS,
+    ...SURVEYS_ADMIN_CONTROLLERS,
     ...AGENTS_ADMIN_CONTROLLERS,
     ...COMPANIES_ADMIN_CONTROLLERS,
     ...DISCOUNT_MEMOS_ADMIN_CONTROLLERS,

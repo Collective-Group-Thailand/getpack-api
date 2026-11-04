@@ -72,6 +72,7 @@ export function promotionDto(
     visibility: p.visibility,
     display: { ...readDisplay(p.display), slug: p.slug },
     displaySchemaVersion: p.displaySchemaVersion,
+    conditionsSchemaVersion: p.conditionsSchemaVersion,
     heroImageFileId: p.heroImage?.publicId ?? null,
     heroImageUrl: imageUrl(p.heroImage?.publicId),
     systemKey: p.systemKey,

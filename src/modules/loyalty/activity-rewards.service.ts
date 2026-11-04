@@ -16,13 +16,17 @@ import {
   ACTIVITY_RULES,
   type ActivityRule,
   bahtFor,
+  bahtKeyOf,
   buildChecklist,
+  CAPPED_BONUS_REASONS,
   CAPPED_ENTRY_TYPES,
+  ENGAGEMENT_RULES,
   HELD_REASON,
+  holdApplies,
   IDENTITY_PROVIDERS,
+  monthsAfter,
   type RewardProvider,
   rulesFor,
-  taskCodeOf,
 } from './activity-rewards';
 import { addMonths, LoyaltyService } from './loyalty.service';
 import { activityCapCheck, pointsForBaht } from './points-math';
@@ -34,9 +38,25 @@ export const REWARD_REVIEW_POLICY = 'loyalty_reward_review';
 const SUBJECT = 'points_entry';
 
 export type ActivityOutcome =
-  | { outcome: 'credited' | 'held'; entry: PointsEntry }
+  | { outcome: 'credited' | 'held' | 'pending'; entry: PointsEntry }
   | { outcome: 'skipped'; reason: 'not_customer' | 'zero_reward' | 'already_earned' | 'filtered' }
   | { outcome: 'refused_cap'; points: number; remainingPoints: number };
+
+/** What a reward is linked to and how it is written (P2: review links, bonuses, pending and short-lived lots). */
+export interface EarnOptions {
+  /** The review an `earn_review` / `earn_review_photo` is for; the order of a first-order bonus. */
+  links?: { reviewId?: bigint | null; orderId?: bigint | null; orderGroupId?: bigint | null };
+  /** `points_ledger.meta` (survey instance, bonus reason and cycle). */
+  meta?: Record<string, unknown>;
+  /** The baht value when it is not a `loyalty.activity_rewards` key (lifecycle bonuses). */
+  baht?: string;
+  /** Whether the D-477 hold applies; by default as `holdApplies` says. */
+  hold?: boolean;
+  /** The lot's expiry instead of `loyalty.points_expiry` (the win-back lot, D-493). */
+  expiresAt?: Date;
+  /** Written pending until then and credited by the hourly job (the first-order bonus, D-493). */
+  pendingUntil?: Date;
+}
 
 function customerActor(user: Pick<User, 'id' | 'publicId'>): UserActor {
   return { type: 'user', userId: user.id, publicId: user.publicId, audience: 'customer', scopes: [] };
@@ -94,15 +114,79 @@ export class ActivityRewardsService {
     else await this.rejectHeld(tx, entry, event.type);
   }
 
-  /** Realtime `loyalty.points_awarded` on the customer's channel (contract §6: type + id only; the web refetches). */
+  /**
+   * Realtime `loyalty.points_awarded` on the customer's channel (contract §6: type + id only; the web refetches): every
+   * activity reward and bonus (P1 checklist rewards, P2 engagement rewards, first-order and win-back bonuses), never an
+   * order or referral earning.
+   */
   @OnDomainEvent(['points.issued', 'points.reward_held'], { consumer: 'loyalty.points_awarded' })
   async onAwarded(event: DomainEventEnvelope): Promise<void> {
     const entryType = event.payload['entryType'] as PointsEntryType | undefined;
-    if (!entryType || !taskCodeOf(entryType)) return;
+    if (!entryType || !CAPPED_ENTRY_TYPES.includes(entryType)) return;
     await this.realtime.publish(`user:${event.aggregateId}`, {
       type: 'loyalty.points_awarded',
       id: String(event.payload['entryId']),
     });
+  }
+
+  /** D-490 first sample: the first paid sample of the account delivered earns `firstSampleBaht` once. */
+  @OnDomainEvent('sample.delivered', { consumer: 'loyalty.first_sample' })
+  async onSampleDelivered(event: DomainEventEnvelope, tx: Tx): Promise<ActivityOutcome> {
+    const sample = await tx.sample.findUnique({
+      where: { publicId: event.aggregateId },
+      select: { customerUserId: true, paidAt: true, sellGrossAmount: true },
+    });
+    // A free sample (never paid) does not earn it (API-CHANGES-P2.md: "first paid sample").
+    if (!sample || sample.paidAt === null) return { outcome: 'skipped', reason: 'filtered' };
+    return this.earnFor(tx, sample.customerUserId, 'earn_first_sample');
+  }
+
+  /**
+   * D-491 a completed survey earns `surveyBaht` once per instance (DB index on meta.surveyInstanceId too); called by
+   * `store.surveys.submit` in its transaction, so the response carries the points written.
+   */
+  async earnSurvey(tx: Tx, instancePublicId: string): Promise<ActivityOutcome> {
+    const instance = await tx.surveyInstance.findUnique({
+      where: { publicId: instancePublicId },
+      include: { template: { select: { rewardEnabled: true } } },
+    });
+    if (!instance || instance.status !== 'completed' || !instance.template.rewardEnabled)
+      return { outcome: 'skipped', reason: 'filtered' };
+    return this.earnFor(tx, instance.userId, 'earn_survey', {
+      meta: { surveyInstanceId: instance.publicId },
+    });
+  }
+
+  /** One reward for a customer by id (P2 handlers): skipped for accounts that are not active customers. */
+  async earnFor(
+    tx: Tx,
+    userId: bigint,
+    entryType: PointsEntryType,
+    opts: EarnOptions = {},
+    now = new Date(),
+  ): Promise<ActivityOutcome> {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user || user.kind !== 'customer' || user.anonymisedAt || user.status !== 'active')
+      return { outcome: 'skipped', reason: 'not_customer' };
+    return this.earn(tx, user, entryType, null, now, opts);
+  }
+
+  /**
+   * The points a reward of this type would give now (0 when the setting gives none or the cap has no room for it):
+   * what `rewardPoints` shows on a survey, the data refresh and the showcase consent before they are earned.
+   */
+  async previewPoints(db: Tx, userId: bigint, entryType: PointsEntryType, now = new Date()): Promise<number> {
+    const [rewards, value, cap] = await Promise.all([
+      this.settings.at('loyalty.activity_rewards', { at: now, tx: db }),
+      this.settings.at('loyalty.point_value', { at: now, tx: db }),
+      this.settings.at('loyalty.activity_cap', { at: now, tx: db }),
+    ]);
+    const key = bahtKeyOf(entryType);
+    if (!key) return 0;
+    const points = pointsForBaht(bahtFor(rewards.value, key), String(value.value));
+    if (points <= 0) return 0;
+    const capPoints = pointsForBaht(cap.value.bahtPer12m, String(value.value));
+    return activityCapCheck(await this.capUsed(db, userId, now), points, capPoints).allowed ? points : 0;
   }
 
   // --- the generic handler ------------------------------------------------------------------------------
@@ -131,22 +215,23 @@ export class ActivityRewardsService {
     entryType: PointsEntryType,
     provider: RewardProvider | null,
     now = new Date(),
+    opts: EarnOptions = {},
   ): Promise<ActivityOutcome> {
-    if (await this.alreadyEarned(tx, user.id, entryType, provider))
+    if (await this.alreadyEarned(tx, user.id, entryType, provider, opts, now))
       return { outcome: 'skipped', reason: 'already_earned' };
     const [rewards, value, cap] = await Promise.all([
       this.settings.at('loyalty.activity_rewards', { at: now, tx }),
       this.settings.at('loyalty.point_value', { at: now, tx }),
       this.settings.at('loyalty.activity_cap', { at: now, tx }),
     ]);
-    const key = rulesKey(entryType);
-    const points = pointsForBaht(bahtFor(rewards.value, key), String(value.value));
+    const baht = opts.baht ?? bahtFor(rewards.value, rulesKey(entryType));
+    const points = pointsForBaht(baht, String(value.value));
     if (points <= 0) return { outcome: 'skipped', reason: 'zero_reward' };
 
     const capPoints = pointsForBaht(cap.value.bahtPer12m, String(value.value));
     const used = await this.capUsed(tx, user.id, now);
     const check = activityCapCheck(used, points, capPoints);
-    const meta: Record<string, unknown> = provider ? { provider } : {};
+    const meta: Record<string, unknown> = { ...(provider ? { provider } : {}), ...opts.meta };
     if (!check.allowed) {
       // D-476: refused whole, with an audit note (never split, never over the cap).
       await this.audit.record(tx, {
@@ -170,16 +255,41 @@ export class ActivityRewardsService {
       return { outcome: 'refused_cap', points, remainingPoints: check.remainingPoints };
     }
 
-    const matches = await this.duplicateIdentity(tx, user.id);
-    if (matches.length > 0)
-      return { outcome: 'held', entry: await this.hold(tx, user, entryType, points, value, meta, matches) };
+    if (opts.hold ?? holdApplies(entryType)) {
+      const matches = await this.duplicateIdentity(tx, user.id);
+      if (matches.length > 0)
+        return {
+          outcome: 'held',
+          entry: await this.hold(tx, user, entryType, points, value, meta, matches, opts),
+        };
+    }
 
+    const links = {
+      meta,
+      reviewId: opts.links?.reviewId ?? null,
+      orderId: opts.links?.orderId ?? null,
+      orderGroupId: opts.links?.orderGroupId ?? null,
+      expiresAt: opts.expiresAt ?? null,
+    };
+    if (opts.pendingUntil) {
+      const entry = await this.loyalty.rewardPending(
+        tx,
+        user.id,
+        entryType,
+        baht,
+        links,
+        opts.pendingUntil,
+        systemActor('loyalty.activity'),
+        now,
+      );
+      return entry ? { outcome: 'pending', entry } : { outcome: 'skipped', reason: 'zero_reward' };
+    }
     const entry = await this.loyalty.reward(
       tx,
       user.id,
       entryType,
-      bahtFor(rewards.value, key),
-      { meta },
+      baht,
+      links,
       systemActor('loyalty.activity'),
       now,
     );
@@ -191,12 +301,25 @@ export class ActivityRewardsService {
 
   /** `store.loyalty.tasks` (API-CHANGES-P1.md): derived from settings and the ledger, no table of its own. */
   async tasks(userId: bigint, now = new Date()) {
-    const [rewards, value, cap, entries, used] = await Promise.all([
+    const [rewards, value, cap, refresh, entries, used] = await Promise.all([
       this.settings.at('loyalty.activity_rewards', { at: now }),
       this.settings.at('loyalty.point_value', { at: now }),
       this.settings.at('loyalty.activity_cap', { at: now }),
+      this.settings.at('loyalty.data_refresh', { at: now }),
       this.prisma.pointsEntry.findMany({
-        where: { userId, entryType: { in: ['earn_signup', 'earn_line_link', ...ACTIVITY_ENTRY_TYPES] } },
+        where: {
+          userId,
+          entryType: {
+            in: [
+              'earn_signup',
+              'earn_line_link',
+              ...ACTIVITY_ENTRY_TYPES,
+              'earn_data_refresh',
+              'earn_showcase_consent',
+              'earn_first_sample',
+            ],
+          },
+        },
         select: { entryType: true, status: true, points: true, meta: true, createdAt: true },
         orderBy: { createdAt: 'asc' },
       }),
@@ -210,6 +333,8 @@ export class ActivityRewardsService {
       capPoints: pointsForBaht(cap.value.bahtPer12m, pointValue),
       capUsedPoints: used,
       lineOaConfigured: Boolean(this.config.get('LINE_MESSAGING_CHANNEL_SECRET')),
+      dataRefreshMonths: refresh.value.monthsBetween,
+      now,
     });
     return { ...checklist, pointValue: D(pointValue).toFixed(2) };
   }
@@ -224,6 +349,7 @@ export class ActivityRewardsService {
     value: { value: unknown; versionId: bigint },
     meta: Record<string, unknown>,
     matches: string[],
+    opts: EarnOptions = {},
   ): Promise<PointsEntry> {
     const pointValue = String(value.value);
     const bahtValue = formatMoney(D(points).mul(pointValue));
@@ -235,6 +361,8 @@ export class ActivityRewardsService {
         pointValue: D(pointValue).toFixed(6),
         pointValueSettingVersionId: value.versionId,
         bahtValue,
+        reviewId: opts.links?.reviewId ?? null,
+        orderId: opts.links?.orderId ?? null,
         // No credit date: the hourly credit job never picks it up (ck_points_ledger__pending).
         status: 'pending',
         meta: { ...meta, reason: HELD_REASON, matches },
@@ -377,7 +505,57 @@ export class ActivityRewardsService {
     userId: bigint,
     entryType: PointsEntryType,
     provider: RewardProvider | null,
+    opts: EarnOptions = {},
+    now = new Date(),
   ): Promise<boolean> {
+    switch (entryType) {
+      case 'earn_review':
+      case 'earn_review_photo':
+        // Once per review (ux_points_ledger__review_reward / __review_photo_reward).
+        return (
+          (await tx.pointsEntry.findFirst({
+            where: { entryType, reviewId: opts.links?.reviewId ?? -1n },
+            select: { id: true },
+          })) !== null
+        );
+      case 'earn_survey':
+        return (
+          (await tx.pointsEntry.findFirst({
+            where: {
+              entryType,
+              meta: { path: ['surveyInstanceId'], equals: metaText(opts.meta, 'surveyInstanceId') },
+            },
+            select: { id: true },
+          })) !== null
+        );
+      case 'earn_data_refresh': {
+        // At most once per `monthsBetween` (a rejected held one does not count).
+        const refresh = await this.settings.at('loyalty.data_refresh', { at: now, tx });
+        return (
+          (await tx.pointsEntry.findFirst({
+            where: {
+              userId,
+              entryType,
+              status: { not: 'reversed' },
+              createdAt: { gt: monthsAfter(now, -refresh.value.monthsBetween) },
+            },
+            select: { id: true },
+          })) !== null
+        );
+      }
+      case 'earn_bonus': {
+        // One first-order bonus per account; one win-back per cycle (the worker also keeps 180 days between them).
+        const reason = metaText(opts.meta, 'reason');
+        const rows = await tx.pointsEntry.findMany({
+          where: { userId, entryType, meta: { path: ['reason'], equals: reason } },
+          select: { meta: true },
+        });
+        if (reason !== 'winback') return rows.length > 0;
+        return rows.some((r) => (r.meta as { cycle?: unknown } | null)?.cycle === opts.meta?.['cycle']);
+      }
+      default:
+        break;
+    }
     const any = await tx.pointsEntry.findFirst({
       where: {
         userId,
@@ -393,12 +571,22 @@ export class ActivityRewardsService {
     return false;
   }
 
-  /** D-476: activity + bonus points written in the last 365 days (held ones included, reversed ones not). */
+  /**
+   * D-476: activity + capped bonus points written in the last 365 days (held and pending ones included, reversed ones
+   * not). Bonuses count for the `first_order` and `winback` reasons only (D-495: a promotion's bonus points and the
+   * order multipliers are order-linked and never counted).
+   */
   async capUsed(db: Tx, userId: bigint, now: Date): Promise<number> {
     const r = await db.pointsEntry.aggregate({
       where: {
         userId,
-        entryType: { in: [...CAPPED_ENTRY_TYPES] },
+        OR: [
+          { entryType: { in: CAPPED_ENTRY_TYPES.filter((t) => t !== 'earn_bonus') } },
+          ...CAPPED_BONUS_REASONS.map((reason) => ({
+            entryType: 'earn_bonus' as const,
+            meta: { path: ['reason'], equals: reason },
+          })),
+        ],
         status: { in: ['pending', 'available', 'expired'] },
         createdAt: { gt: new Date(now.getTime() - 365 * DAY_MS), lte: now },
       },
@@ -450,7 +638,16 @@ export class ActivityRewardsService {
 const ACTIVITY_ENTRY_TYPES: PointsEntryType[] = ACTIVITY_RULES.map((r) => r.entryType);
 
 function rulesKey(entryType: PointsEntryType) {
-  const rule = ACTIVITY_RULES.find((r) => r.entryType === entryType);
-  if (!rule) throw new Error(`no activity reward rule for ${entryType}`);
-  return rule.bahtKey;
+  const key = bahtKeyOf(entryType);
+  if (!key) throw new Error(`no activity reward rule for ${entryType} (give opts.baht)`);
+  return key;
+}
+
+/** Engagement entry types (P2) that the checklist does not list but that are still activity rewards. */
+export const ENGAGEMENT_ENTRY_TYPES: PointsEntryType[] = ENGAGEMENT_RULES.map((r) => r.entryType);
+
+/** A string meta value of an earning (ids and reasons are strings); '' when absent or not a string. */
+function metaText(meta: Record<string, unknown> | undefined, key: string): string {
+  const v = meta?.[key];
+  return typeof v === 'string' ? v : '';
 }

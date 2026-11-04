@@ -1,10 +1,13 @@
 import { DomainException } from '@common/errors/domain.exception';
 import { addMonths, dateOnly, dayOf, isDay, monthEnd } from '@common/ledger-core/dates';
 import { formatMoney, MoneyDecimal, type MoneyValue } from '@common/money/money';
+import { startOfBangkokDay } from '@common/time/bangkok';
 import { PrismaService } from '@database/prisma.service';
 import { Prisma } from '@generated/prisma/client';
+import { pointsLiabilityAt } from '@modules/loyalty/points-liability';
 import { Injectable } from '@nestjs/common';
 import { EntitiesService } from '@platform/entities/entities.service';
+import { SettingsService } from '@platform/settings/settings.service';
 
 const D = (v: { toString(): string } | string | number | null | undefined) =>
   new MoneyDecimal((v ?? 0).toString());
@@ -51,6 +54,7 @@ export class FinancialReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entities: EntitiesService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** `YYYY-MM` .. `YYYY-MM` as dates (first day of `from`, last day of `to`). */
@@ -429,6 +433,40 @@ export class FinancialReportsService {
         expenses: total('expenses'),
         netProfit: total('netProfit'),
       },
+      pointsLiability: await this.pointsLiabilityMemo(entityId, start, end),
+    };
+  }
+
+  /**
+   * D-495 / D-480 memo under the statement (never in `lines` or `totals`): the points liability at the end of the
+   * month `to` valued at the expected redemption rate in force then (provisional 60 %, `pending_cpa`), the GL balance of
+   * 2330 at that date (credit positive) and the points expense of the period (account 6120).
+   */
+  async pointsLiabilityMemo(entityId: bigint, start: string, end: string) {
+    const until = startOfBangkokDay(addMonths(`${end.slice(0, 7)}-01`, 1).slice(0, 10));
+    const [liability, ledger, expense] = await Promise.all([
+      pointsLiabilityAt(this.prisma, this.settings, until),
+      this.balanceOf(entityId, ['2330'], end),
+      this.prisma.journalLine.aggregate({
+        where: {
+          entityId,
+          account: { code: '6120' },
+          entryDate: { gte: dateOnly(start), lte: dateOnly(end) },
+          journalEntry: { status: 'posted' },
+        },
+        _sum: { debit: true, credit: true },
+      }),
+    ]);
+    return {
+      asOf: end,
+      outstandingPoints: liability.outstandingPoints,
+      faceValue: liability.faceValue,
+      expectedRedemptionRatePct: liability.expectedRedemptionRatePct,
+      rateConfirmation: liability.rateConfirmation,
+      estimatedLiability: liability.estimatedLiability,
+      ledgerBalance2330: m(ledger.neg()),
+      pointsExpenseInPeriod: m(D(expense._sum.debit).sub(D(expense._sum.credit))),
+      source: 'loyalty.expected_redemption_rate_pct',
     };
   }
 

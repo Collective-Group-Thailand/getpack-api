@@ -1,5 +1,6 @@
 import { type PrismaService } from '@database/prisma.service';
 import { type PermissionKey } from '@modules/iam/permissions.catalog';
+import { agentPerformance, linkCookieDays } from '@modules/promotions/agent-performance';
 import { fileAccessLogWhere } from '@platform/files/customer-file-access.service';
 
 import { day, iso, money } from './definitions/helpers';
@@ -18,6 +19,8 @@ export const LIST_EXPORT_RESOURCES = [
   'shipments',
   'claims',
   'customer_file_access_logs',
+  // P2 (D-495): agents' share-link performance per deal (`admin.promotions.agentPerformance`).
+  'promotion_agent_performance',
 ] as const;
 export type ListExportResource = (typeof LIST_EXPORT_RESOURCES)[number];
 
@@ -373,6 +376,62 @@ export const LIST_EXPORTS: readonly ListExport[] = [
             purpose: r.purpose,
             reason: r.reason,
             requestId: r.requestId,
+          };
+      })(),
+  },
+  {
+    resource: 'promotion_agent_performance',
+    nameTh: 'ผลงานลิงก์ตัวแทนต่อดีล',
+    nameEn: 'Agent share-link performance per deal',
+    permission: 'promotions.read',
+    filters: ['from', 'to', 'agentCode', 'promotionId'],
+    columns: [
+      c('agentCode', 'รหัสตัวแทน', 'Agent code'),
+      c('agentName', 'ตัวแทน', 'Agent'),
+      c('promotionName', 'โปรโมชั่น', 'Promotion'),
+      c('visitors', 'ผู้เข้าชม', 'Visitors', 'integer'),
+      c('visits', 'ครั้งที่เข้าชม', 'Visits', 'integer'),
+      c('signups', 'สมัครสมาชิก', 'Sign-ups', 'integer'),
+      c('customers', 'ลูกค้าที่สั่งซื้อ', 'Customers', 'integer'),
+      c('orderGroups', 'คำสั่งซื้อ', 'Order groups', 'integer'),
+      c('grossAmount', 'ยอดรวม (รวม VAT)', 'Gross', 'money'),
+      c('discountAmount', 'ส่วนลดของโปรโมชั่น', 'Promotion discount', 'money'),
+      c('redemptions', 'จำนวนการใช้สิทธิ์', 'Redemptions', 'integer'),
+    ],
+    rows: (prisma, q) =>
+      (async function* () {
+        const promotions = await prisma.promotion.findMany({
+          where: q['promotionId'] ? { publicId: q['promotionId'] } : {},
+          select: { id: true, name: true },
+        });
+        const at = (v: string | undefined) => (v && !Number.isNaN(Date.parse(v)) ? new Date(v) : undefined);
+        const rows = await agentPerformance(prisma, {
+          promotionIds: promotions.map((p) => p.id),
+          from: at(q['from']),
+          to: at(q['to']),
+          agentCode: q['agentCode'] || undefined,
+          byPromotion: true,
+          cookieDays: await linkCookieDays(prisma),
+        });
+        const agents = await prisma.salesAgent.findMany({
+          where: { code: { in: [...new Set(rows.map((r) => r.agentCode))] } },
+          select: { code: true, legalName: true },
+        });
+        const names = new Map(agents.map((a) => [a.code, a.legalName]));
+        const promotionName = new Map(promotions.map((p) => [p.id, p.name]));
+        for (const r of rows.slice(0, LIST_EXPORT_MAX_ROWS + 1))
+          yield {
+            agentCode: r.agentCode,
+            agentName: names.get(r.agentCode) ?? null,
+            promotionName: r.promotionId === null ? null : (promotionName.get(r.promotionId) ?? null),
+            visitors: r.visitors,
+            visits: r.visits,
+            signups: r.signups,
+            customers: r.customers,
+            orderGroups: r.orderGroups,
+            grossAmount: r.grossAmount,
+            discountAmount: r.discountAmount,
+            redemptions: r.redemptions,
           };
       })(),
   },

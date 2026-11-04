@@ -3,10 +3,15 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRefDto } from '@platform/approvals/approvals.dto';
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
   Max,
   MaxLength,
@@ -34,6 +39,11 @@ export const POINTS_ENTRY_TYPES = [
   'earn_team_invite',
   'earn_packaging_profile',
   'earn_line_oa_friend',
+  'earn_review_photo',
+  'earn_first_sample',
+  'earn_survey',
+  'earn_showcase_consent',
+  'earn_data_refresh',
   'redeem',
   'redeem_reversal',
   'reversal_claim_refund',
@@ -48,6 +58,40 @@ export class ExpiringPointsDto {
 
   @ApiProperty({ format: 'date-time', example: '2027-10-20T10:00:00+07:00' })
   expiresAt!: string;
+}
+
+export class BonusLotDto {
+  @ApiProperty({ type: 'integer', example: 40 })
+  points!: number;
+
+  @ApiProperty({ enum: ['winback'], enumName: 'BonusLotReason', example: 'winback' })
+  reason!: string;
+
+  @ApiProperty({ format: 'date-time', example: '2026-12-04T23:59:59+07:00' })
+  expiresAt!: string;
+}
+
+export class EntryMultipliersDto {
+  @ApiProperty({ example: '1.25' })
+  tier!: string;
+
+  @ApiProperty({ example: '1.20' })
+  paymentMethod!: string;
+
+  @ApiProperty({ example: '1.50' })
+  reorderCampaign!: string;
+
+  @ApiProperty({ example: '1.00' })
+  promotion!: string;
+
+  @ApiProperty({
+    example: '2.25',
+    description: 'tier × payment × reorder × promotion, at most ×3.00 (D-495)',
+  })
+  combined!: string;
+
+  @ApiProperty({ example: false })
+  capped!: boolean;
 }
 
 export class LoyaltySummaryDto {
@@ -128,6 +172,19 @@ export class LoyaltySummaryDto {
   })
   expiringSoon!: ExpiringPointsDto[];
 
+  @ApiProperty({
+    type: [BonusLotDto],
+    description: 'Win-back bonus lots still open (D-493: 40 points, 30 days), soonest expiry first',
+  })
+  bonusLots!: BonusLotDto[];
+
+  @ApiProperty({
+    type: 'integer',
+    example: 1,
+    description: 'My active points campaigns (reorder bonus, D-492)',
+  })
+  activeCampaigns!: number;
+
   @ApiProperty({ example: 'THB' })
   currency!: string;
 }
@@ -149,6 +206,8 @@ export const SUMMARY_EXAMPLE: LoyaltySummaryDto = {
   pointValue: '2.50',
   availableValue: '320.00',
   expiringSoon: [{ points: 20, expiresAt: '2027-10-20T10:00:00+07:00' }],
+  bonusLots: [{ points: 40, reason: 'winback', expiresAt: '2026-12-04T23:59:59+07:00' }],
+  activeCampaigns: 1,
   currency: 'THB',
 };
 
@@ -196,6 +255,23 @@ export class PointsEntryDto {
   @ApiProperty({ type: String, nullable: true, example: null, description: 'Reason of a staff adjustment' })
   reason!: string | null;
 
+  @ApiProperty({
+    enum: ['first_order', 'winback', 'promotion'],
+    enumName: 'PointsBonusReason',
+    nullable: true,
+    example: null,
+    description: 'Why an `earn_bonus` was given (D-493, D-494); null for every other entry',
+  })
+  bonusReason!: string | null;
+
+  @ApiProperty({
+    type: EntryMultipliersDto,
+    nullable: true,
+    description:
+      'The D-495 multipliers of an `earn_order`; null for every other entry and for earlier orders',
+  })
+  multipliers!: EntryMultipliersDto | null;
+
   @ApiProperty({ format: 'date-time', example: '2026-10-21T10:00:00+07:00' })
   createdAt!: string;
 }
@@ -212,6 +288,15 @@ export const ENTRY_EXAMPLE: PointsEntryDto = {
   orderCode: 'OR-2610-0001',
   groupCode: 'OG-2610-0001',
   reason: null,
+  bonusReason: null,
+  multipliers: {
+    tier: '1.25',
+    paymentMethod: '1.20',
+    reorderCampaign: '1.50',
+    promotion: '1.00',
+    combined: '2.25',
+    capped: false,
+  },
   createdAt: '2026-10-21T10:00:00+07:00',
 };
 
@@ -230,6 +315,49 @@ export class SubmitReviewDto {
   @IsString()
   @MaxLength(2000)
   comment?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    format: 'uuid',
+    maxItems: 4,
+    example: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0301'],
+    description:
+      'Up to 4 photos uploaded first through presign/complete (purpose `image`, mine, metadata stripped — else 422 ' +
+      '`file_not_ready` at `photoFileIds[i]`); the first earns the photo reward once (D-490)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  photoFileIds?: string[];
+}
+
+export class AddReviewPhotosDto {
+  @ApiProperty({
+    type: [String],
+    format: 'uuid',
+    minItems: 1,
+    maxItems: 4,
+    example: ['0192f3a0-7c1e-7d2a-9b1f-0000000f0302'],
+  })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(4)
+  @ArrayUnique()
+  @IsUUID('all', { each: true })
+  photoFileIds!: string[];
+}
+
+export class ReviewPhotoDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301' })
+  id!: string;
+
+  @ApiProperty({
+    example: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    description: 'Served only while the review is published',
+  })
+  url!: string;
 }
 
 export class ReviewDto {
@@ -251,8 +379,20 @@ export class ReviewDto {
   @ApiProperty({ enum: ['pending', 'published', 'hidden'], enumName: 'ReviewStatus', example: 'published' })
   status!: string;
 
-  @ApiProperty({ type: 'integer', example: 4, description: 'Points the review earned (D-135)' })
+  @ApiProperty({
+    type: 'integer',
+    example: 20,
+    description:
+      'Points the review earned: review + photo reward (D-490: THB 25 each = 10 points); what was written when the ' +
+      'D-476 cap refused one',
+  })
   rewardPoints!: number;
+
+  @ApiProperty({ type: 'integer', example: 10, description: 'Of which the photo reward (0 without one)' })
+  photoRewardPoints!: number;
+
+  @ApiProperty({ type: [ReviewPhotoDto], description: 'Up to 4 (D-490)' })
+  photos!: ReviewPhotoDto[];
 
   @ApiProperty({ example: 'folding_carton', description: 'The product type reviewed (D-202)' })
   productTypeCode!: string;
@@ -305,6 +445,12 @@ export class PublicReviewDto {
 
   @ApiProperty({ type: ReviewReplyDto, nullable: true })
   reply!: ReviewReplyDto | null;
+
+  @ApiProperty({
+    type: [ReviewPhotoDto],
+    description: 'Scrubbed photos of the published review (D-490, D-442)',
+  })
+  photos!: ReviewPhotoDto[];
 
   @ApiProperty({ format: 'date-time', example: '2026-10-25T10:00:00+07:00' })
   createdAt!: string;
@@ -363,7 +509,14 @@ export const REVIEW_EXAMPLE: ReviewDto = {
   rating: 5,
   comment: 'กล่องสวย ส่งตรงเวลา',
   status: 'published',
-  rewardPoints: 4,
+  rewardPoints: 20,
+  photoRewardPoints: 10,
+  photos: [
+    {
+      id: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+      url: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    },
+  ],
   productTypeCode: 'folding_carton',
   reply: null,
   createdAt: '2026-10-25T10:00:00+07:00',
@@ -378,6 +531,12 @@ export const PUBLIC_REVIEW_EXAMPLE: PublicReviewDto = {
   productTypeNameTh: 'กล่องกระดาษพับ',
   productTypeNameEn: 'Folding carton',
   reply: { body: 'ขอบคุณที่ไว้วางใจ getpack ครับ', repliedAt: '2026-10-26T10:00:00+07:00' },
+  photos: [
+    {
+      id: '0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+      url: '/v1/store/catalog/images/0192f3a0-7c1e-7d2a-9b1f-0000000f0301',
+    },
+  ],
   createdAt: '2026-10-25T10:00:00+07:00',
 };
 
