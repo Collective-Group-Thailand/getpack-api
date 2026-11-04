@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/require-await -- the in-memory Prisma stand-in mirrors the async client */
 import { LOYALTY_TIERS_P3, TIER_PERKS_P3 } from '../../../prisma/seed/data/settings';
-import { tierFor,type TierRule } from './points-math';
+import { tierFor, type TierRule } from './points-math';
 import { bangkokQuarter } from './rewards';
 import {
   hasPrioritySupport,

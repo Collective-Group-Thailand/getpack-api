@@ -242,7 +242,6 @@ export function amendActivityRewardsP2(current: unknown): unknown {
 const INT = (minimum: number, maximum: number) => ({ type: 'integer', minimum, maximum }) as const;
 const MULTIPLIER = { type: 'string', pattern: '^[1-5](\\.\\d{1,2})?$' } as const;
 
-
 // --- Loyalty P3 (plans/P3-PLAN.md §2; D-478, D-485, D-497…D-503) -----------------------------------------------
 
 const MONEY2 = { type: 'string', pattern: '^\\d{1,12}\\.\\d{2}$' } as const;
@@ -277,9 +276,9 @@ export const ORDER_MULTIPLIERS_P3_KEYS = {
 export function amendOrderMultipliersP3(current: unknown): unknown {
   const value = current as Record<string, unknown> | null;
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const missing = (Object.keys(ORDER_MULTIPLIERS_P3_KEYS) as (keyof typeof ORDER_MULTIPLIERS_P3_KEYS)[]).filter(
-    (k) => value[k] === undefined,
-  );
+  const missing = (
+    Object.keys(ORDER_MULTIPLIERS_P3_KEYS) as (keyof typeof ORDER_MULTIPLIERS_P3_KEYS)[]
+  ).filter((k) => value[k] === undefined);
   if (missing.length === 0) return undefined;
   const next: Record<string, unknown> = { ...value };
   for (const k of missing) next[k] = ORDER_MULTIPLIERS_P3_KEYS[k];
@@ -683,7 +682,8 @@ export const SETTINGS: readonly SettingSeed[] = [
     decisions: ['D-134', 'D-478', 'D-500'],
     ownerRole: 'marketing',
     amendInForce: {
-      reason: 'Seed amendment from D-478 / D-500: the Platinum tier (plans/P3-PLAN.md §2, owner delegated 2026-11-04)',
+      reason:
+        'Seed amendment from D-478 / D-500: the Platinum tier (plans/P3-PLAN.md §2, owner delegated 2026-11-04)',
       amend: amendTiersP3,
     },
   },

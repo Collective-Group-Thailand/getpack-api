@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- the in-memory Prisma stand-in mirrors the async client */
-import { seedUatP3,UAT_REWARD_ITEMS } from '../../../prisma/seed/uat/uat-p3';
+import { seedUatP3, UAT_REWARD_ITEMS } from '../../../prisma/seed/uat/uat-p3';
 import { assertPromotionShape } from '../promotions/promotion-schemas';
 import { itemErrors, type RewardConstraints } from './rewards';
 
@@ -61,9 +61,12 @@ function fakePrisma(seed: Record<string, Record<string, unknown>[]>) {
       },
     };
   };
-  const tx = new Proxy({}, {
-    get: (_t, name: string) => (name === 'tables' ? tables : table(name)),
-  });
+  const tx = new Proxy(
+    {},
+    {
+      get: (_t, name: string) => (name === 'tables' ? tables : table(name)),
+    },
+  );
   return { $transaction: async (fn: (t: unknown) => unknown) => fn(tx), tx };
 }
 

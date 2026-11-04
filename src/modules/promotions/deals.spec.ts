@@ -215,16 +215,14 @@ describe('the points tab is the reward catalogue (P3, D-498)', () => {
     };
     const prisma = {
       rewardCatalogItem: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([
-            {
-              publicId: 'r1',
-              value: { type: 'free_shipping' },
-              activeFrom: new Date('2026-11-01T00:00:00Z'),
-              activeTo: null,
-            },
-          ]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            publicId: 'r1',
+            value: { type: 'free_shipping' },
+            activeFrom: new Date('2026-11-01T00:00:00Z'),
+            activeTo: null,
+          },
+        ]),
       },
     };
     const config = { get: () => 'https://getpack.test' };

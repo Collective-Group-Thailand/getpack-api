@@ -140,7 +140,11 @@ export interface SettingValues {
   'loyalty.points_expiry': { monthsPerEarning: number; reminderDaysBefore: number };
   'loyalty.redemption_limits': { minimumBaht: string; maxPctOfOrder: string };
   /** D-134 tiers; D-478 / D-500 (P3) adds Platinum. */
-  'loyalty.tiers': { tier: 'member' | 'silver' | 'gold' | 'platinum'; minSpend12m: string; multiplier: string }[];
+  'loyalty.tiers': {
+    tier: 'member' | 'silver' | 'gold' | 'platinum';
+    minSpend12m: string;
+    multiplier: string;
+  }[];
   /** D-500 tier perks: quarterly coupons per tier, Gold+ free shipping and priority support, Platinum slot. */
   'loyalty.tier_perks': {
     member?: TierPerkSetting;

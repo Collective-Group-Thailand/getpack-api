@@ -6,11 +6,7 @@ import { ROLES } from '@modules/iam/roles.catalog';
 import { APPROVAL_POLICIES } from '../../prisma/seed/data/approval-policies';
 import { PRODUCT_TYPES } from '../../prisma/seed/data/catalog';
 import { SOD_RULES } from '../../prisma/seed/data/reference';
-import {
-  amendOrderMultipliersP3,
-  amendTiersP3,
-  SETTINGS,
-} from '../../prisma/seed/data/settings';
+import { amendOrderMultipliersP3, amendTiersP3, SETTINGS } from '../../prisma/seed/data/settings';
 import { assertSettingValue } from '../../prisma/seed/reference-seed';
 
 /** Decision ids that exist in docs/decisions.md. */
@@ -318,9 +314,7 @@ describe('seed data (B1.2 step 3)', () => {
     expect(m).toMatchObject({ ...p2, anniversary: { multiplier: '2.00' } });
     expect(amendOrderMultipliersP3(m)).toBeUndefined();
     expect(amendOrderMultipliersP3({ ...m, anniversary: { multiplier: '1.50' } })).toBeUndefined();
-    expect(() =>
-      assertSettingValue({ ...byKey('promotions.free_rush'), value: { daysSaved: 9 } }),
-    ).toThrow();
+    expect(() => assertSettingValue({ ...byKey('promotions.free_rush'), value: { daysSaved: 9 } })).toThrow();
   });
 
   it('D-490…D-495: seeds the P2 loyalty settings with owners, decisions and bounded shapes', () => {
