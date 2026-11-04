@@ -6,8 +6,8 @@ import { seedDev } from '../dev-seed';
 import { type EntitySeedInput, type SeedReport } from '../reference-seed';
 import { seedUatCatalog, SIGNED_INSTANT_TYPES } from './uat-catalog';
 import { UAT_CONSENT_TEXT } from './uat-data';
-import { seedUatErp, seedUatErpE2, seedUatErpE3, seedUatErpE4, seedUatErpE5 } from './uat-erp';
 import { seedUatDeals } from './uat-deals';
+import { seedUatErp, seedUatErpE2, seedUatErpE3, seedUatErpE4, seedUatErpE5 } from './uat-erp';
 import { seedUatLoyaltyP1 } from './uat-loyalty';
 
 /**
