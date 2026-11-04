@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+import { EntryMultipliersDto } from '../loyalty/loyalty.dto';
 import { MONEY_EXAMPLE, MoneyTotalsDto, ORDER_IDS, OrderLineDto } from '../orders/orders.dto';
 import { ScheduleOverrideDto } from '../payment-schedules/payment-schedules.dto';
 import { PAYMENT_METHODS } from '../payments/payments.dto';
@@ -318,26 +319,6 @@ export class PreviewScheduleDto {
   instalments!: PreviewInstalmentDto[];
 }
 
-export class PointsMultipliersDto {
-  @ApiProperty({ example: '1.25', description: 'Tier (D-134)' })
-  tier!: string;
-
-  @ApiProperty({ example: '1.00', description: 'QR / bank transfer bonus (D-490); 1 when not paid that way' })
-  paymentMethod!: string;
-
-  @ApiProperty({ example: '1.50', description: 'Reorder campaign (D-492); 1 without one' })
-  reorderCampaign!: string;
-
-  @ApiProperty({ example: '1.00', description: 'Best promotion points multiplier (D-494); 1 without one' })
-  promotion!: string;
-
-  @ApiProperty({ example: '1.88', description: 'The product, at most ×3.00 (D-495), 2 decimals' })
-  combined!: string;
-
-  @ApiProperty({ example: false, description: 'The product was above the cap and was cut to it' })
-  capped!: boolean;
-}
-
 export class PaymentBonusDto {
   @ApiProperty({ example: '1.20' })
   multiplier!: string;
@@ -380,8 +361,8 @@ export class PointsPreviewDto {
   })
   toEarn!: number;
 
-  @ApiProperty({ type: PointsMultipliersDto, description: 'The factors of `toEarn` (D-495); the web never computes points' })
-  multipliers!: PointsMultipliersDto;
+  @ApiProperty({ type: EntryMultipliersDto, description: 'The factors of `toEarn` (D-495); the web never computes points' })
+  multipliers!: EntryMultipliersDto;
 
   @ApiProperty({
     type: PaymentBonusDto,

@@ -13,20 +13,14 @@ import {
   MaxLength,
 } from 'class-validator';
 
+import { B2bCompanyDto } from '../b2b/b2b.dto';
+
 /** P2 engagement surfaces (API-CHANGES-P2.md "Data refresh", "Showcase consent"; D-490). */
 
 /** The PDPA consent text the showcase form shows; a grant of an older version is refused (`showcase.text_outdated`). */
 export const SHOWCASE_CONSENT_TEXT_VERSION = '2026-11-v1';
 export const SHOWCASE_SCOPES = ['brand_name', 'logo', 'packaging_photos', 'review_quote'] as const;
 export type ShowcaseScope = (typeof SHOWCASE_SCOPES)[number];
-
-export class DataRefreshCompanyDto {
-  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000c0001' })
-  id!: string;
-
-  @ApiProperty({ example: 'บริษัท ตัวอย่าง จำกัด' })
-  legalName!: string;
-}
 
 export class DataRefreshTaxProfileDto {
   @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000c0101' })
@@ -65,8 +59,8 @@ export class DataRefreshDto {
   })
   rewardPoints!: number;
 
-  @ApiProperty({ type: DataRefreshCompanyDto, nullable: true })
-  company!: DataRefreshCompanyDto | null;
+  @ApiProperty({ type: B2bCompanyDto, nullable: true })
+  company!: B2bCompanyDto | null;
 
   @ApiProperty({ type: [DataRefreshTaxProfileDto] })
   taxProfiles!: DataRefreshTaxProfileDto[];

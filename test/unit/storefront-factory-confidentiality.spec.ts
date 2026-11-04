@@ -9,14 +9,42 @@ import {
   PutPackagingProfileDto,
   TASKS_EXAMPLE,
 } from '@modules/loyalty/activity-rewards.dto';
+import {
+  CAMPAIGN_EXAMPLE,
+  LoyaltyCampaignDto,
+  LoyaltyCampaignListDto,
+} from '@modules/loyalty/campaigns.dto';
+import {
+  DATA_REFRESH_EXAMPLE,
+  DataRefreshAddressDto,
+  DataRefreshDto,
+  DataRefreshTaxProfileDto,
+  SHOWCASE_CONSENT_EXAMPLE,
+  ShowcaseConsentDto,
+} from '@modules/loyalty/engagement.dto';
+import {
+  BonusLotDto,
+  ENTRY_EXAMPLE,
+  EntryMultipliersDto,
+  LoyaltySummaryDto,
+  PointsEntryDto,
+  REVIEW_EXAMPLE,
+  ReviewDto,
+  ReviewPhotoDto,
+  SUMMARY_EXAMPLE,
+} from '@modules/loyalty/loyalty.dto';
+import { FOR_YOU_REASONS } from '@modules/promotions/audience';
 import { dealBenefit, dealConditions, NOT_YET_REASONS, notYetText } from '@modules/promotions/deals';
 import {
   APPLICABLE_CODES_EXAMPLE,
   ApplicableCodeDto,
   ApplicableCodesDto,
+  BUNDLE_DEAL_EXAMPLE,
   DEAL_DETAIL_EXAMPLE,
   DEAL_LIST_EXAMPLE,
   DealBenefitDto,
+  DealBundleDto,
+  DealBundleItemDto,
   DealConditionDto,
   DealCountsDto,
   DealDetailDto,
@@ -32,6 +60,19 @@ import {
   LadderRowDto,
   QuoteLadderDto,
 } from '@modules/quotes/quote-ladder.service';
+import {
+  ReorderBonusDto,
+  STORE_SUGGESTION_EXAMPLE,
+  StoreReorderSuggestionDto,
+} from '@modules/reorders/reorder-suggestions.dto';
+import {
+  SURVEY_EXAMPLE,
+  SurveyEnvelopeDto,
+  SurveyInstanceDto,
+  SurveyOptionViewDto,
+  SurveyQuestionViewDto,
+  SurveySubmittedDto,
+} from '@modules/surveys/surveys.dto';
 
 /**
  * Factory confidentiality on the storefront (D-435, GLOBAL-RULES §1, D-050): no `/v1/store/*` response — public,
@@ -378,5 +419,98 @@ describe('P1.5 deals store responses carry no factory data (D-435, D-481, GLOBAL
       ...Object.values(NOT_YET_REASONS).flatMap((r) => [notYetText(r, 'th'), notYetText(r, 'en')]),
     ];
     expect(words.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+  });
+});
+
+/**
+ * P2 (API-CHANGES-P2.md, D-490…D-495): surveys, campaigns, data refresh, showcase consent, reorder suggestions with the
+ * reorder bonus, review photos, bundle deals and the "สำหรับคุณ" reasons are store responses too.
+ */
+describe('P2 loyalty store responses carry no factory data (D-435, D-481, D-494, GLOBAL-RULES §1)', () => {
+  const P2_OPERATIONS = [
+    'store.surveys.next',
+    'store.surveys.get',
+    'store.surveys.markSeen',
+    'store.surveys.dismiss',
+    'store.surveys.submit',
+    'store.loyalty.campaigns',
+    'store.loyalty.getDataRefresh',
+    'store.loyalty.confirmDataRefresh',
+    'store.loyalty.getShowcaseConsent',
+    'store.loyalty.updateShowcaseConsent',
+    'store.reviews.addPhotos',
+    'store.promotions.addBundle',
+    'store.reorderSuggestions.list',
+  ];
+  const DTOS = [
+    SurveyEnvelopeDto,
+    SurveyInstanceDto,
+    SurveyQuestionViewDto,
+    SurveyOptionViewDto,
+    SurveySubmittedDto,
+    LoyaltyCampaignListDto,
+    LoyaltyCampaignDto,
+    DataRefreshDto,
+    DataRefreshTaxProfileDto,
+    DataRefreshAddressDto,
+    ShowcaseConsentDto,
+    StoreReorderSuggestionDto,
+    ReorderBonusDto,
+    DealBundleDto,
+    DealBundleItemDto,
+    LoyaltySummaryDto,
+    BonusLotDto,
+    PointsEntryDto,
+    EntryMultipliersDto,
+    ReviewDto,
+    ReviewPhotoDto,
+  ];
+  const EXAMPLES = [
+    { survey: SURVEY_EXAMPLE },
+    { items: [CAMPAIGN_EXAMPLE] },
+    DATA_REFRESH_EXAMPLE,
+    SHOWCASE_CONSENT_EXAMPLE,
+    [STORE_SUGGESTION_EXAMPLE],
+    BUNDLE_DEAL_EXAMPLE,
+    SUMMARY_EXAMPLE,
+    ENTRY_EXAMPLE,
+    REVIEW_EXAMPLE,
+  ];
+
+  it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
+    const ids = new Set(storeOperations.map(({ operation }) => operation.operationId));
+    expect(P2_OPERATIONS.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it('declare no factory field and show no factory word in their DTOs and examples', () => {
+    const fields = DTOS.flatMap((dto) =>
+      ((Reflect.getMetadata(SWAGGER_PROPERTIES, dto.prototype) as string[] | undefined) ?? []).map(
+        (name) => `${dto.name}.${name.replace(/^:/, '')}`,
+      ),
+    );
+    expect(fields.length).toBeGreaterThan(60);
+    expect(fields.filter((f) => FORBIDDEN.test(f.split('.').pop()!))).toEqual([]);
+    const texts = exampleStringsOf({ example: EXAMPLES });
+    expect(texts.length).toBeGreaterThan(30);
+    expect(texts.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+    expect(exampleKeysOf({ example: EXAMPLES }).filter((k) => FORBIDDEN.test(k))).toEqual([]);
+  });
+
+  it('never discloses an internal audience attribute as a "for you" reason or in deal words (D-494)', () => {
+    expect([...FOR_YOU_REASONS]).toEqual(['new_customer', 'tier', 'ordered_product_type']);
+    expect(FOR_YOU_REASONS.some((r) => /inactive|business/.test(r))).toBe(false);
+    const words = [
+      ...dealConditions(
+        { audience: { inactiveDaysGte: 90, businessTypes: ['food'] }, cartProductTypeCountGte: 2 },
+        'stackable',
+        'th',
+        new Map(),
+      ),
+      ...dealConditions({ audience: { businessTypes: ['food'] } }, 'stackable', 'en', new Map()),
+    ].flatMap((c) => [c.label, c.value]);
+    expect(words.filter((w) => /ไม่ได้สั่ง|ห่างหาย|inactive|ประเภทธุรกิจ|business|food|อาหาร/i.test(w))).toEqual([]);
+    expect([notYetText('audience', 'th'), notYetText('audience', 'en')].join(' ')).not.toMatch(
+      /inactive|business|ไม่ได้สั่ง|ประเภทธุรกิจ/i,
+    );
   });
 });

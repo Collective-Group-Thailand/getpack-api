@@ -215,6 +215,38 @@ export class CampaignListQuery extends PageQuery {
 
 // --- promotions ----------------------------------------------------------------------------------------
 
+export class PromotionAudienceDto {
+  @ApiPropertyOptional({ example: false, description: 'No paid order yet' })
+  newCustomer?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['member', 'silver', 'gold'],
+    enumName: 'LoyaltyTier',
+    isArray: true,
+    example: ['silver', 'gold'],
+  })
+  tiers?: string[];
+
+  @ApiPropertyOptional({
+    enum: ['food', 'beverage', 'cosmetics', 'apparel', 'electronics', 'ecommerce', 'industrial', 'other'],
+    enumName: 'PackagingProductCategory',
+    isArray: true,
+    example: ['food', 'cosmetics'],
+    description: 'Packaging-profile categories (no profile never matches); never named in deal copy',
+  })
+  businessTypes?: string[];
+
+  @ApiPropertyOptional({
+    type: 'integer',
+    example: 90,
+    description: 'Whole Bangkok days since the last paid order (no order never matches); never named in deal copy',
+  })
+  inactiveDaysGte?: number;
+
+  @ApiPropertyOptional({ type: [String], example: ['corrugated_rsc'], description: 'Product types of paid orders' })
+  orderedProductTypeCodes?: string[];
+}
+
 export class PromotionConditionsDto {
   @ApiPropertyOptional({
     type: [String],
@@ -271,31 +303,6 @@ export class PromotionConditionsDto {
   cartProductTypeCountGte?: number;
 }
 
-export class PromotionAudienceDto {
-  @ApiPropertyOptional({ example: false, description: 'No paid order yet' })
-  newCustomer?: boolean;
-
-  @ApiPropertyOptional({ type: [String], enum: ['member', 'silver', 'gold'], example: ['silver', 'gold'] })
-  tiers?: string[];
-
-  @ApiPropertyOptional({
-    type: [String],
-    enum: ['food', 'beverage', 'cosmetics', 'apparel', 'electronics', 'ecommerce', 'industrial', 'other'],
-    example: ['food', 'cosmetics'],
-    description: 'Packaging-profile categories (no profile never matches); never named in deal copy',
-  })
-  businessTypes?: string[];
-
-  @ApiPropertyOptional({
-    type: 'integer',
-    example: 90,
-    description: 'Whole Bangkok days since the last paid order (no order never matches); never named in deal copy',
-  })
-  inactiveDaysGte?: number;
-
-  @ApiPropertyOptional({ type: [String], example: ['corrugated_rsc'], description: 'Product types of paid orders' })
-  orderedProductTypeCodes?: string[];
-}
 
 export class BenefitTierDto {
   @ApiProperty({ example: '1000', description: 'Pieces or THB (basis)' })
@@ -398,6 +405,7 @@ export class CreatePromotionDto {
 
   @ApiPropertyOptional({
     enum: [1, 2],
+    enumName: 'PromotionConditionsSchemaVersion',
     example: 2,
     description: 'Conditions schema (D-494); inferred when absent (2 when `audience` or `cartProductTypeCountGte` is used)',
   })
@@ -443,6 +451,27 @@ export class LocalTextDto {
   en!: string | null;
 }
 
+export class BundlePresetItemDto {
+  @ApiProperty({ example: 'corrugated_rsc' })
+  productTypeCode!: string;
+
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: true,
+    example: { lengthMm: 300, widthMm: 200, heightMm: 150, flute: 'B', print: '1c_outside' },
+    description: "The product type's calculator configuration (validated as `store.quotes.calculate`)",
+  })
+  configuration!: Record<string, unknown>;
+
+  @ApiProperty({ type: 'integer', example: 500 })
+  quantity!: number;
+}
+
+export class BundlePresetDto {
+  @ApiProperty({ type: [BundlePresetItemDto], minItems: 2, maxItems: 4 })
+  items!: BundlePresetItemDto[];
+}
+
 /**
  * The deal copy of a promotion (P1.5, `display_schema_version` 1). Thai is required to publish; English falls back
  * to Thai. `slug` is the deal page's address (unique among promotions that are not hidden).
@@ -483,26 +512,6 @@ export class PromotionDisplayDto {
   bundle!: BundlePresetDto | null;
 }
 
-export class BundlePresetItemDto {
-  @ApiProperty({ example: 'corrugated_rsc' })
-  productTypeCode!: string;
-
-  @ApiProperty({
-    type: 'object',
-    additionalProperties: true,
-    example: { lengthMm: 300, widthMm: 200, heightMm: 150, flute: 'B', print: '1c_outside' },
-    description: "The product type's calculator configuration (validated as `store.quotes.calculate`)",
-  })
-  configuration!: Record<string, unknown>;
-
-  @ApiProperty({ type: 'integer', example: 500 })
-  quantity!: number;
-}
-
-export class BundlePresetDto {
-  @ApiProperty({ type: [BundlePresetItemDto], minItems: 2, maxItems: 4 })
-  items!: BundlePresetItemDto[];
-}
 
 export class PromotionHeroImageDto {
   @ApiProperty({
@@ -618,7 +627,12 @@ export class UpdatePromotionDto {
   @IsObject()
   conditions?: Record<string, unknown>;
 
-  @ApiPropertyOptional({ enum: [1, 2], example: 2, description: 'Conditions schema (D-494); inferred when absent' })
+  @ApiPropertyOptional({
+    enum: [1, 2],
+    enumName: 'PromotionConditionsSchemaVersion',
+    example: 2,
+    description: 'Conditions schema (D-494); inferred when absent',
+  })
   @IsOptional()
   @IsIn([1, 2])
   conditionsSchemaVersion?: 1 | 2;

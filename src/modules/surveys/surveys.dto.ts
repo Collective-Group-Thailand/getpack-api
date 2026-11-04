@@ -144,7 +144,7 @@ export class SubmitSurveyDto {
 }
 
 export class SurveySubmittedDto {
-  @ApiProperty({ enum: ['completed'], example: 'completed' })
+  @ApiProperty({ enum: ['completed'], enumName: 'SurveySubmittedStatus', example: 'completed' })
   status!: string;
 
   @ApiProperty({ type: 'integer', example: 8, description: 'Points written (0 without a reward or over the cap)' })
@@ -263,7 +263,7 @@ export class SurveyTemplateDto {
 
   @ApiProperty({
     enum: ['draft', 'published', 'retired'],
-    enumName: 'SurveyTemplateStatus',
+    enumName: 'TemplateVersionStatus',
     example: 'published',
   })
   status!: string;
@@ -341,7 +341,7 @@ export const SURVEY_TEMPLATE_EXAMPLE: SurveyTemplateDto = {
 };
 
 export class SurveyTemplateQuery extends PageQuery {
-  @ApiPropertyOptional({ enum: ['draft', 'published', 'retired'], enumName: 'SurveyTemplateStatus' })
+  @ApiPropertyOptional({ enum: ['draft', 'published', 'retired'], enumName: 'TemplateVersionStatus' })
   @IsOptional()
   @IsIn(['draft', 'published', 'retired'])
   status?: 'draft' | 'published' | 'retired';

@@ -761,6 +761,33 @@ describe('default posting rules (B5.1, accounting-design §5)', () => {
     expect(RULES.filter((r) => r.eventType === 'points.earning_cancelled')).toEqual([]);
   });
 
+  it('posts the P2 rewards and bonuses exactly like the sign-up reward, and nothing for pending ones (P10, D-490…D-493)', () => {
+    const payload = (entryType: string) => ({
+      userId: IDS.customer,
+      entryId: IDS.doc,
+      entryType,
+      points: 40,
+      bahtValue: '100.00',
+      expectedRedemptionRatePct: '60',
+    });
+    const signup = rendered('P10', payload('earn_signup'));
+    for (const entryType of [
+      'earn_review_photo',
+      'earn_first_sample',
+      'earn_survey',
+      'earn_showcase_consent',
+      'earn_data_refresh',
+      // First-order, win-back and promotion bonuses: `points.issued` when credited (the first-order and promotion
+      // bonuses are pending until the order's points are credited).
+      'earn_bonus',
+    ]) {
+      expect([entryType, ruleApplies(rule('P10').conditions, payload(entryType))]).toEqual([entryType, true]);
+      expect([entryType, rendered('P10', payload(entryType))]).toEqual([entryType, signup]);
+    }
+    // A pending bonus writes `points.earned` only: no rule posts it, so a cancelled one never touched the ledger.
+    expect(RULES.filter((r) => r.eventType === 'points.earned')).toEqual([]);
+  });
+
   it('never posts pending points or memo commitments', () => {
     expect(ruleApplies(rule('P10R').conditions, { earningStatus: 'pending' })).toBe(false);
     expect(renderJournal(rule('P13').template, FIXTURES['P13']!.payload).lines).toEqual([]);
