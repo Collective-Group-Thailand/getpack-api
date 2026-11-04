@@ -60,6 +60,37 @@ export class ExpiringPointsDto {
   expiresAt!: string;
 }
 
+export class BonusLotDto {
+  @ApiProperty({ type: 'integer', example: 40 })
+  points!: number;
+
+  @ApiProperty({ enum: ['winback'], enumName: 'BonusLotReason', example: 'winback' })
+  reason!: string;
+
+  @ApiProperty({ format: 'date-time', example: '2026-12-04T23:59:59+07:00' })
+  expiresAt!: string;
+}
+
+export class EntryMultipliersDto {
+  @ApiProperty({ example: '1.25' })
+  tier!: string;
+
+  @ApiProperty({ example: '1.20' })
+  paymentMethod!: string;
+
+  @ApiProperty({ example: '1.50' })
+  reorderCampaign!: string;
+
+  @ApiProperty({ example: '1.00' })
+  promotion!: string;
+
+  @ApiProperty({ example: '2.25', description: 'tier × payment × reorder × promotion, at most ×3.00 (D-495)' })
+  combined!: string;
+
+  @ApiProperty({ example: false })
+  capped!: boolean;
+}
+
 export class LoyaltySummaryDto {
   @ApiProperty({ enum: ['member', 'silver', 'gold'], enumName: 'LoyaltyTier', example: 'silver' })
   tier!: string;
@@ -138,6 +169,15 @@ export class LoyaltySummaryDto {
   })
   expiringSoon!: ExpiringPointsDto[];
 
+  @ApiProperty({
+    type: [BonusLotDto],
+    description: 'Win-back bonus lots still open (D-493: 40 points, 30 days), soonest expiry first',
+  })
+  bonusLots!: BonusLotDto[];
+
+  @ApiProperty({ type: 'integer', example: 1, description: 'My active points campaigns (reorder bonus, D-492)' })
+  activeCampaigns!: number;
+
   @ApiProperty({ example: 'THB' })
   currency!: string;
 }
@@ -159,6 +199,8 @@ export const SUMMARY_EXAMPLE: LoyaltySummaryDto = {
   pointValue: '2.50',
   availableValue: '320.00',
   expiringSoon: [{ points: 20, expiresAt: '2027-10-20T10:00:00+07:00' }],
+  bonusLots: [{ points: 40, reason: 'winback', expiresAt: '2026-12-04T23:59:59+07:00' }],
+  activeCampaigns: 1,
   currency: 'THB',
 };
 
@@ -206,6 +248,22 @@ export class PointsEntryDto {
   @ApiProperty({ type: String, nullable: true, example: null, description: 'Reason of a staff adjustment' })
   reason!: string | null;
 
+  @ApiProperty({
+    enum: ['first_order', 'winback', 'promotion'],
+    enumName: 'PointsBonusReason',
+    nullable: true,
+    example: null,
+    description: 'Why an `earn_bonus` was given (D-493, D-494); null for every other entry',
+  })
+  bonusReason!: string | null;
+
+  @ApiProperty({
+    type: EntryMultipliersDto,
+    nullable: true,
+    description: 'The D-495 multipliers of an `earn_order`; null for every other entry and for earlier orders',
+  })
+  multipliers!: EntryMultipliersDto | null;
+
   @ApiProperty({ format: 'date-time', example: '2026-10-21T10:00:00+07:00' })
   createdAt!: string;
 }
@@ -222,6 +280,15 @@ export const ENTRY_EXAMPLE: PointsEntryDto = {
   orderCode: 'OR-2610-0001',
   groupCode: 'OG-2610-0001',
   reason: null,
+  bonusReason: null,
+  multipliers: {
+    tier: '1.25',
+    paymentMethod: '1.20',
+    reorderCampaign: '1.50',
+    promotion: '1.00',
+    combined: '2.25',
+    capped: false,
+  },
   createdAt: '2026-10-21T10:00:00+07:00',
 };
 

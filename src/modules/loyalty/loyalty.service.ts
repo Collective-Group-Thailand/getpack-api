@@ -11,7 +11,8 @@ import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
 import { SettingsService } from '@platform/settings/settings.service';
 
-import { earnPoints, pointsAfterRefund, pointsForBaht, tierFor } from './points-math';
+import { orderFactors } from './order-multipliers';
+import { earnOrderPoints, pointsAfterRefund, pointsForBaht, tierFor } from './points-math';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 const DAY_MS = 86_400_000;
@@ -67,7 +68,7 @@ export class LoyaltyService {
 
   /** Available points (unexpired lots), pending earnings and lots expiring within the reminder window. */
   async summary(userId: bigint, now = new Date()) {
-    const [membership, lots, pending, value, expiry, tiers, uncounted] = await Promise.all([
+    const [membership, lots, pending, value, expiry, tiers, uncounted, campaigns] = await Promise.all([
       this.prisma.loyaltyMembership.findUnique({ where: { userId } }),
       this.prisma.pointsLot.findMany({
         where: { userId, remaining: { gt: 0 }, expiresAt: { gt: now } },
@@ -83,7 +84,21 @@ export class LoyaltyService {
           FROM orders o JOIN order_lines l ON l.order_id = o.id
          WHERE o.customer_user_id = ${userId} AND o.paid_for_production_at IS NOT NULL
            AND o.completed_at IS NULL AND o.cancelled_at IS NULL AND l.line_type <> 'shipping'`,
+      this.prisma.loyaltyCampaign.count({
+        where: { userId, status: 'active', startsAt: { lte: now }, endsAt: { gt: now } },
+      }),
     ]);
+    // D-493: open win-back lots (their own expiry, shown apart from the 12-month lots).
+    const bonusLots = await this.prisma.pointsLot.findMany({
+      where: {
+        userId,
+        remaining: { gt: 0 },
+        expiresAt: { gt: now },
+        earnEntry: { entryType: 'earn_bonus', meta: { path: ['reason'], equals: 'winback' } },
+      },
+      orderBy: { expiresAt: 'asc' },
+      select: { remaining: true, expiresAt: true },
+    });
     const available = lots.reduce((a, l) => a + l.remaining, 0);
     // Tier progress (D-134): the next tier above my 12-month spend, from the tier settings, never computed by the web.
     const spend = D(membership?.spend12m.toString() ?? '0');
@@ -113,6 +128,8 @@ export class LoyaltyService {
       expiringSoon: lots
         .filter((l) => l.expiresAt <= soon)
         .map((l) => ({ points: l.remaining, expiresAt: l.expiresAt })),
+      bonusLots: bonusLots.map((l) => ({ points: l.remaining, reason: 'winback', expiresAt: l.expiresAt })),
+      activeCampaigns: campaigns,
     };
   }
 
@@ -168,11 +185,27 @@ export class LoyaltyService {
       tx.loyaltyMembership.findUnique({ where: { userId: order.customerUserId } }),
     ]);
     const base = await this.earnBase(tx, orderId);
-    const points = earnPoints(base, rate.value.bahtPerPoint, membership?.multiplier.toString() ?? '1');
-    if (points <= 0) return null;
+    // D-495: tier × payment method × reorder campaign × best promotion multiplier, capped at `maxCombined`.
+    const resolved = await orderFactors(
+      tx,
+      this.settings,
+      order,
+      membership?.multiplier.toString() ?? '1',
+      now,
+    );
+    const { points, multipliers } = earnOrderPoints(
+      base,
+      rate.value.bahtPerPoint,
+      resolved.factors,
+      resolved.maxCombined,
+    );
     const completedAt = order.completedAt ?? now;
     const availableAt =
       order.claimWindowEndsAt ?? new Date(completedAt.getTime() + Number(window.value) * DAY_MS);
+    const actor = systemActor('loyalty.earn');
+    // Promotion `bonus_points` perks (D-494: advertised, now honoured): order-linked, not capped, credited with it.
+    await this.promotionBonuses(tx, order, resolved.perks, value, availableAt, actor, now);
+    if (points <= 0) return null;
     const entry = await tx.pointsEntry.create({
       data: {
         userId: order.customerUserId,
@@ -185,6 +218,11 @@ export class LoyaltyService {
         availableAt,
         orderId,
         orderGroupId: order.orderGroupId,
+        meta: {
+          multipliers,
+          multipliersSettingVersionId: String(resolved.settingVersionId),
+          ...(resolved.campaign && { campaignId: resolved.campaign.publicId }),
+        } as unknown as Prisma.InputJsonValue,
       },
     });
     await this.record(
@@ -196,10 +234,49 @@ export class LoyaltyService {
         points,
         base: formatMoney(base),
         availableAt: availableAt.toISOString(),
+        multipliers,
       },
-      systemActor('loyalty.earn'),
+      actor,
     );
     return entry;
+  }
+
+  /** One pending `earn_bonus` (reason `promotion`) per order × promotion with a `bonus_points` perk. */
+  private async promotionBonuses(
+    tx: Tx,
+    order: { id: bigint; customerUserId: bigint; orderGroupId: bigint },
+    perks: readonly { promotionId: string; type: string; value: unknown }[],
+    value: { value: unknown; versionId: bigint },
+    availableAt: Date,
+    actor: Actor,
+    now: Date,
+  ): Promise<void> {
+    for (const perk of perks) {
+      if (perk.type !== 'bonus_points' || typeof perk.value !== 'number' || perk.value <= 0) continue;
+      const exists = await tx.pointsEntry.findFirst({
+        where: {
+          orderId: order.id,
+          entryType: 'earn_bonus',
+          meta: { path: ['promotionId'], equals: perk.promotionId },
+        },
+        select: { id: true },
+      });
+      if (exists) continue;
+      await this.rewardPending(
+        tx,
+        order.customerUserId,
+        'earn_bonus',
+        formatMoney(D(perk.value).mul(String(value.value))),
+        {
+          orderId: order.id,
+          orderGroupId: order.orderGroupId,
+          meta: { reason: 'promotion', promotionId: perk.promotionId },
+        },
+        availableAt,
+        actor,
+        now,
+      );
+    }
   }
 
   /**

@@ -3,7 +3,11 @@ import fc from 'fast-check';
 
 import {
   activityCapCheck,
+  bestPromotionMultiplier,
+  combineMultipliers,
+  earnOrderPoints,
   earnPoints,
+  paymentMultiplier,
   pointsAfterRefund,
   pointsForBaht,
   redeemablePoints,
@@ -107,5 +111,93 @@ describe('points maths (D-130…D-134)', () => {
         expect(allowed).toBe(used + points <= cap);
       }),
     );
+  });
+});
+
+describe('order multipliers (D-490, D-492, D-495)', () => {
+  const ONE = { tier: '1', paymentMethod: '1', reorderCampaign: '1', promotion: '1' };
+
+  it('multiplies tier × payment × reorder × promotion and rounds the points down', () => {
+    // ฿6,000 → 12 units; Silver 1.25 × QR 1.20 × reorder 1.50 = 2.25 → 27 points.
+    const r = earnOrderPoints(
+      '6000.00',
+      '500.00',
+      { tier: '1.25', paymentMethod: '1.20', reorderCampaign: '1.50', promotion: '1' },
+      '3.00',
+    );
+    expect(r.points).toBe(27);
+    expect(r.multipliers).toEqual({
+      tier: '1.25',
+      paymentMethod: '1.20',
+      reorderCampaign: '1.50',
+      promotion: '1.00',
+      combined: '2.25',
+      capped: false,
+    });
+    // 12 × 1.875 = 22.5 → 22 (the exact product, never the rounded display value).
+    const s = earnOrderPoints('6000.00', '500.00', { ...ONE, tier: '1.25', reorderCampaign: '1.50' }, '3.00');
+    expect(s).toMatchObject({ points: 22, multipliers: { combined: '1.88', capped: false } });
+  });
+
+  it('caps the combined multiplier at ×3.00', () => {
+    // Gold 1.5 × QR 1.2 × reorder 1.5 × promotion 2 = 5.4 → 3.00.
+    const r = earnOrderPoints(
+      '10000.00',
+      '500.00',
+      { tier: '1.5', paymentMethod: '1.20', reorderCampaign: '1.50', promotion: '2' },
+      '3.00',
+    );
+    expect(r.multipliers).toMatchObject({ combined: '3.00', capped: true });
+    expect(r.points).toBe(60);
+    // Exactly at the cap is not "capped".
+    expect(combineMultipliers({ ...ONE, tier: '1.5', promotion: '2' }, '3.00').multipliers.capped).toBe(false);
+  });
+
+  it('gives ×1 without any factor and keeps the floor of the base units first', () => {
+    expect(earnOrderPoints('999.99', '500.00', ONE, '3.00').points).toBe(1);
+    expect(earnOrderPoints('0', '500.00', { ...ONE, tier: '2' }, '3.00').points).toBe(0);
+  });
+
+  it('never exceeds base units × 3 and never decreases when a factor grows (property)', () => {
+    const factor = fc.integer({ min: 100, max: 300 }).map((n) => (n / 100).toFixed(2));
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 5_000_000 }),
+        factor,
+        factor,
+        factor,
+        factor,
+        (baht, tier, pay, reorder, promo) => {
+          const f = { tier, paymentMethod: pay, reorderCampaign: reorder, promotion: promo };
+          const units = Math.floor(baht / 500);
+          const r = earnOrderPoints(String(baht), '500.00', f, '3.00');
+          expect(r.points).toBeLessThanOrEqual(units * 3);
+          expect(r.points).toBeGreaterThanOrEqual(units);
+          const more = earnOrderPoints(String(baht), '500.00', { ...f, promotion: '3.00' }, '3.00');
+          expect(more.points).toBeGreaterThanOrEqual(r.points);
+        },
+      ),
+    );
+  });
+
+  it('gives the payment bonus only when every non-store-credit payment used a listed method', () => {
+    const setting = { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] };
+    expect(paymentMultiplier(['scb_qr'], setting)).toBe('1.20');
+    expect(paymentMultiplier(['scb_qr', 'store_credit', 'bank_transfer_slip'], setting)).toBe('1.20');
+    expect(paymentMultiplier(['scb_qr', 'card_2c2p'], setting)).toBe('1');
+    expect(paymentMultiplier(['store_credit'], setting)).toBe('1');
+    expect(paymentMultiplier([], setting)).toBe('1');
+  });
+
+  it('takes the best promotion points multiplier and ignores other perks', () => {
+    expect(
+      bestPromotionMultiplier([
+        { type: 'points_multiplier', value: '1.5' },
+        { type: 'points_multiplier', value: '2' },
+        { type: 'bonus_points', value: 50 },
+        { type: 'free_design', value: null },
+      ]),
+    ).toBe('2');
+    expect(bestPromotionMultiplier([])).toBe('1');
   });
 });

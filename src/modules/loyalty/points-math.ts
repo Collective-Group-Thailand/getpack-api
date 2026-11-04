@@ -90,3 +90,74 @@ export function activityCapCheck(
   const remainingPoints = Math.max(capPoints - Math.max(usedPoints, 0), 0);
   return { allowed: points > 0 && points <= remainingPoints, remainingPoints };
 }
+
+/** D-495 the factors of an order's points; each a decimal string, 1 when it does not apply. */
+export interface OrderMultiplierFactors {
+  tier: string;
+  paymentMethod: string;
+  reorderCampaign: string;
+  promotion: string;
+}
+
+export interface OrderMultipliers extends OrderMultiplierFactors {
+  /** The multiplier applied: the product, at most `maxCombined` (2 decimals, half up, for display). */
+  combined: string;
+  /** True when the product was above `maxCombined` and was cut to it. */
+  capped: boolean;
+}
+
+/** tier × payment × reorder campaign × promotion, never above `maxCombined` (exact value + display form). */
+export function combineMultipliers(
+  f: OrderMultiplierFactors,
+  maxCombined: string,
+): { exact: MoneyValue; multipliers: OrderMultipliers } {
+  const product = D(f.tier).mul(f.paymentMethod).mul(f.reorderCampaign).mul(f.promotion);
+  const capped = product.gt(maxCombined);
+  const exact = capped ? D(maxCombined) : product;
+  const two = (v: string) => D(v).toFixed(2);
+  return {
+    exact,
+    multipliers: {
+      tier: two(f.tier),
+      paymentMethod: two(f.paymentMethod),
+      reorderCampaign: two(f.reorderCampaign),
+      promotion: two(f.promotion),
+      combined: exact.toDecimalPlaces(2, MoneyDecimal.ROUND_HALF_UP).toFixed(2),
+      capped,
+    },
+  };
+}
+
+/**
+ * D-495 points of an order: ⌊ ⌊base ÷ baht per point⌋ × min(tier × payment × reorder × promotion, maxCombined) ⌋ —
+ * `earnPoints` with the combined multiplier (rounded down, never a fraction the rules do not give).
+ */
+export function earnOrderPoints(
+  base: MoneyValue | string,
+  bahtPerPoint: string,
+  factors: OrderMultiplierFactors,
+  maxCombined: string,
+): { points: number; multipliers: OrderMultipliers } {
+  const { exact, multipliers } = combineMultipliers(factors, maxCombined);
+  return { points: earnPoints(base, bahtPerPoint, exact.toString()), multipliers };
+}
+
+/**
+ * D-490 payment-method bonus: applies when the group has at least one payment other than store credit and every such
+ * payment used one of `methods`; 1 otherwise (and when the setting's multiplier is 1).
+ */
+export function paymentMultiplier(
+  methodsUsed: readonly string[],
+  setting: { multiplier: string; methods: readonly string[] },
+): string {
+  const paid = methodsUsed.filter((m) => m !== 'store_credit');
+  if (paid.length === 0) return '1';
+  return paid.every((m) => setting.methods.includes(m)) ? setting.multiplier : '1';
+}
+
+/** The best (highest) promotion `points_multiplier` perk applied to the order, 1 without one. */
+export function bestPromotionMultiplier(perks: readonly { type: string; value: unknown }[]): string {
+  return perks
+    .filter((p) => p.type === 'points_multiplier' && typeof p.value === 'string')
+    .reduce((best, p) => (D(p.value as string).gt(best) ? (p.value as string) : best), '1');
+}

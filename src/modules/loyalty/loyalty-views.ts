@@ -17,6 +17,7 @@ export function summaryDto(s: Awaited<ReturnType<LoyaltyService['summary']>>): L
   return {
     ...s,
     expiringSoon: s.expiringSoon.map((e) => ({ points: e.points, expiresAt: toBangkokIso(e.expiresAt) })),
+    bonusLots: s.bonusLots.map((l) => ({ ...l, expiresAt: toBangkokIso(l.expiresAt) })),
     currency: 'THB',
   };
 }
@@ -34,8 +35,17 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
     orderCode: e.order?.orderCode ?? null,
     groupCode: e.orderGroup?.groupCode ?? null,
     reason: e.reason,
+    bonusReason: e.entryType === 'earn_bonus' ? (metaOf(e.meta).reason ?? null) : null,
+    multipliers:
+      e.entryType === 'earn_order'
+        ? ((metaOf(e.meta).multipliers as PointsEntryDto['multipliers'] | undefined) ?? null)
+        : null,
     createdAt: toBangkokIso(e.createdAt),
   };
+}
+
+function metaOf(meta: unknown): { reason?: string; multipliers?: unknown } {
+  return meta && typeof meta === 'object' ? (meta as { reason?: string; multipliers?: unknown }) : {};
 }
 
 const photoUrl = (id: string) => `/v1/store/catalog/images/${id}`;

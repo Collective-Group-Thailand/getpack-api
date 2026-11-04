@@ -9,7 +9,8 @@ import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { LoyaltyService } from './loyalty.service';
-import { earnPoints } from './points-math';
+import { reorderCampaignFor, type StoredPerk } from './order-multipliers';
+import { bestPromotionMultiplier, earnOrderPoints, type OrderMultipliers } from './points-math';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 
@@ -38,12 +39,20 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
     // No membership row yet (tiers are recomputed later) → the base tier, as when points are earned.
     const membership = await db.loyaltyMembership.findUnique({ where: { userId: draft.customerUserId } });
     const multiplier = membership?.multiplier.toString() ?? '1';
-    const [value, limits, rate, balance] = await Promise.all([
+    const [value, limits, rate, balance, orderMultipliers] = await Promise.all([
       this.settings.at('loyalty.point_value', { at: draft.at }),
       this.settings.at('loyalty.redemption_limits', { at: draft.at }),
       this.settings.at('loyalty.earn_rate', { at: draft.at }),
       this.loyalty.availableBalance(db, draft.customerUserId, draft.at),
+      this.settings.at('loyalty.order_multipliers', { at: draft.at }),
     ]);
+    // D-495 factors: the promotion perks the `promotions` extension (order 100) applied, the reorder campaign per order.
+    const applied =
+      (draft.state['promotions'] as { applied?: { snapshot?: { perks?: StoredPerk[] } }[] } | undefined)?.applied ??
+      [];
+    const promotion = bestPromotionMultiplier(applied.flatMap((a) => a.snapshot?.perks ?? []));
+    const { multiplier: bonus, methods } = orderMultipliers.value.paymentMethod;
+    const maxCombined = orderMultipliers.value.maxCombined;
     const pointValue = D(String(value.value));
     const redeemedPoints = (draft.state['points'] as { points?: number } | undefined)?.points ?? 0;
     const gross = draft.orders
@@ -51,12 +60,32 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
       .reduce((a, l) => a.add(l.grossAmount), D(0))
       .add(pointValue.mul(redeemedPoints));
     const byPct = gross.mul(limits.value.maxPctOfOrder).div(100).div(pointValue).floor().toNumber();
-    const toEarn = draft.orders.reduce((sum, o) => {
+    let toEarn = 0;
+    let withBonus = 0;
+    let shown: OrderMultipliers | null = null;
+    for (const o of draft.orders) {
       const base = o.lines
         .filter((l) => l.lineType !== 'shipping')
         .reduce((a, l) => a.add(D(l.netAmount).sub(l.discountAmount)), D(0));
-      return sum + earnPoints(base, rate.value.bahtPerPoint, multiplier);
-    }, 0);
+      const campaign = await reorderCampaignFor(db, {
+        customerUserId: draft.customerUserId,
+        reorderOfOrderId: o.reorderOfOrderId,
+        createdAt: draft.at,
+      });
+      const factors = {
+        tier: multiplier,
+        // No payment method is declared at checkout: `toEarn` carries no payment bonus (contract).
+        paymentMethod: '1',
+        reorderCampaign: campaign?.multiplier ?? '1',
+        promotion,
+      };
+      const now = earnOrderPoints(base, rate.value.bahtPerPoint, factors, maxCombined);
+      const paid = earnOrderPoints(base, rate.value.bahtPerPoint, { ...factors, paymentMethod: bonus }, maxCombined);
+      toEarn += now.points;
+      withBonus += paid.points;
+      // The breakdown shown: the order with the largest combined multiplier (one per checkout in practice).
+      if (!shown || D(now.multipliers.combined).gt(shown.combined)) shown = now.multipliers;
+    }
     draft.preview.points = {
       balance,
       pointValue: pointValue.toFixed(2),
@@ -64,6 +93,16 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
       maximumPoints: Math.max(Math.min(balance, byPct), 0),
       redeemedPoints,
       toEarn,
+      multipliers: shown ?? {
+        tier: D(multiplier).toFixed(2),
+        paymentMethod: '1.00',
+        reorderCampaign: '1.00',
+        promotion: D(promotion).toFixed(2),
+        combined: D(multiplier).mul(promotion).toDecimalPlaces(2).toFixed(2),
+        capped: false,
+      },
+      paymentBonus: D(bonus).gt(1) ? { multiplier: D(bonus).toFixed(2), methods: [...methods] } : null,
+      toEarnWithPaymentBonus: withBonus,
     };
   }
 }

@@ -1,21 +1,19 @@
 import { type Actor, systemActor, type UserActor } from '@common/context/actor';
-import { sha256 } from '@common/crypto/hashing';
 import { DomainException } from '@common/errors/domain.exception';
 import { bangkokDate, toBangkokIso } from '@common/time/bangkok';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type Prisma, type ReorderSuggestionStatus } from '@generated/prisma/client';
 import { CompaniesService } from '@modules/companies/companies.service';
-import { specificationHash } from '@modules/quotes/specification-hash';
 import { Injectable } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { type SkuOrder, type SuggestionResult, suggestReorder } from './reorder-suggestion';
+import { skuKeyOf } from './sku-key';
 import { type AdminReorderSuggestionDto, type ReorderSuggestionDto } from './reorder-suggestions.dto';
 
 const ACTOR = systemActor('reorder.suggestions');
-const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const date = (day: string) => new Date(`${day}T00:00:00Z`);
 const day = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -28,7 +26,7 @@ const INCLUDE = {
 } satisfies Prisma.ReorderSuggestionInclude;
 type SuggestionRow = Prisma.ReorderSuggestionGetPayload<{ include: typeof INCLUDE }>;
 
-interface SkuGroup {
+export interface SkuGroup {
   customerUserId: bigint | null;
   companyId: bigint | null;
   productTypeId: bigint;
@@ -79,8 +77,11 @@ export class ReorderSuggestionsService {
     return opened;
   }
 
-  /** Orders grouped by SKU, oldest first: standard orders not cancelled, instant specification, approved artwork. */
-  private async skus(): Promise<Map<string, SkuGroup>> {
+  /**
+   * Orders grouped by SKU (key = `skuKeyOf`, hex), oldest first: standard orders not cancelled, instant specification,
+   * approved artwork. Also read by the P2 reorder reminder (D-492).
+   */
+  async skus(): Promise<Map<string, SkuGroup>> {
     const orders = await this.prisma.order.findMany({
       where: { kind: 'standard', status: { not: 'cancelled' }, artworkApprovedAt: { not: null } },
       select: {
@@ -107,12 +108,13 @@ export class ReorderSuggestionsService {
       const artwork = o.proofs[0]?.approvedFileSha256;
       if (!input.productTypeCode || !input.configuration || !artwork) continue;
       const companyId = o.orderGroup.companyId;
-      const owner = companyId ? `company:${companyId}` : `customer:${o.customerUserId}`;
-      const key = hex(
-        sha256(
-          [owner, hex(specificationHash(input.productTypeCode, input.configuration)), hex(artwork)].join('|'),
-        ),
-      );
+      const key = skuKeyOf({
+        companyId,
+        customerUserId: o.customerUserId,
+        productTypeCode: input.productTypeCode,
+        configuration: input.configuration,
+        artworkSha256: artwork,
+      });
       const group = groups.get(key) ?? {
         customerUserId: companyId ? null : o.customerUserId,
         companyId,

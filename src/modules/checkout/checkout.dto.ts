@@ -318,6 +318,34 @@ export class PreviewScheduleDto {
   instalments!: PreviewInstalmentDto[];
 }
 
+export class PointsMultipliersDto {
+  @ApiProperty({ example: '1.25', description: 'Tier (D-134)' })
+  tier!: string;
+
+  @ApiProperty({ example: '1.00', description: 'QR / bank transfer bonus (D-490); 1 when not paid that way' })
+  paymentMethod!: string;
+
+  @ApiProperty({ example: '1.50', description: 'Reorder campaign (D-492); 1 without one' })
+  reorderCampaign!: string;
+
+  @ApiProperty({ example: '1.00', description: 'Best promotion points multiplier (D-494); 1 without one' })
+  promotion!: string;
+
+  @ApiProperty({ example: '1.88', description: 'The product, at most ×3.00 (D-495), 2 decimals' })
+  combined!: string;
+
+  @ApiProperty({ example: false, description: 'The product was above the cap and was cut to it' })
+  capped!: boolean;
+}
+
+export class PaymentBonusDto {
+  @ApiProperty({ example: '1.20' })
+  multiplier!: string;
+
+  @ApiProperty({ type: [String], example: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] })
+  methods!: string[];
+}
+
 export class PointsPreviewDto {
   @ApiProperty({ type: 'integer', example: 120, description: 'Points I can use now' })
   balance!: number;
@@ -347,9 +375,27 @@ export class PointsPreviewDto {
     type: 'integer',
     example: 25,
     description:
-      'Points the order earns once completed and past the claim window (D-130, D-132, tier multiplier)',
+      'Points the order earns once completed and past the claim window (D-130, D-132), with the D-495 multipliers ' +
+      '(no payment bonus while no payment method is declared)',
   })
   toEarn!: number;
+
+  @ApiProperty({ type: PointsMultipliersDto, description: 'The factors of `toEarn` (D-495); the web never computes points' })
+  multipliers!: PointsMultipliersDto;
+
+  @ApiProperty({
+    type: PaymentBonusDto,
+    nullable: true,
+    description: 'The QR / bank transfer bonus on offer (D-490); null when its multiplier is 1',
+  })
+  paymentBonus!: PaymentBonusDto | null;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 27,
+    description: 'Points when every payment uses one of `paymentBonus.methods` (= `toEarn` without a bonus)',
+  })
+  toEarnWithPaymentBonus!: number;
 }
 
 export class CompanyPreviewDto {
@@ -551,7 +597,17 @@ export const PREVIEW_EXAMPLE: CheckoutPreviewDto = {
     minimumPoints: 4,
     maximumPoints: 120,
     redeemedPoints: 0,
-    toEarn: 25,
+    toEarn: 22,
+    multipliers: {
+      tier: '1.25',
+      paymentMethod: '1.00',
+      reorderCampaign: '1.50',
+      promotion: '1.00',
+      combined: '1.88',
+      capped: false,
+    },
+    paymentBonus: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
+    toEarnWithPaymentBonus: 27,
   },
   company: null,
 };
