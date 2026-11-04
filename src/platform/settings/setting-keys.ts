@@ -5,6 +5,14 @@ import { type StyleLibraryContent } from '@modules/styles/style-library-content'
  * `unknown`; add a key when a module starts using it. Values are what `setting_versions.value`
  * holds: money and percentages are decimal strings.
  */
+/** D-500 one tier's perks (`loyalty.tier_perks`). */
+export interface TierPerkSetting {
+  freeShippingEveryOrder?: boolean;
+  prioritySupport?: boolean;
+  priorityProductionSlot?: boolean;
+  quarterly?: { item: string; qty: number }[];
+}
+
 export interface RefreshLifetime {
   absoluteHours: number;
   idleHours: number;
@@ -131,7 +139,23 @@ export interface SettingValues {
   'loyalty.expected_redemption_rate_pct': string;
   'loyalty.points_expiry': { monthsPerEarning: number; reminderDaysBefore: number };
   'loyalty.redemption_limits': { minimumBaht: string; maxPctOfOrder: string };
-  'loyalty.tiers': { tier: 'member' | 'silver' | 'gold'; minSpend12m: string; multiplier: string }[];
+  /** D-134 tiers; D-478 / D-500 (P3) adds Platinum. */
+  'loyalty.tiers': { tier: 'member' | 'silver' | 'gold' | 'platinum'; minSpend12m: string; multiplier: string }[];
+  /** D-500 tier perks: quarterly coupons per tier, Gold+ free shipping and priority support, Platinum slot. */
+  'loyalty.tier_perks': {
+    member?: TierPerkSetting;
+    silver?: TierPerkSetting;
+    gold?: TierPerkSetting;
+    platinum?: TierPerkSetting;
+    grantOnUpgrade: boolean;
+  };
+  /** D-498 reward catalogue rules. */
+  'loyalty.rewards': {
+    couponValidityDays: number;
+    cancelWindowDays: number;
+    maxOpenPerItem: number;
+    expiryReminderDaysBefore: number;
+  };
   /**
    * D-135 / D-475 activity rewards in baht. Keys added in P1 are optional for versions written before it;
    * `lineLinkingBaht` is the read alias of `identityLinkBaht` for those versions.
@@ -168,6 +192,10 @@ export interface SettingValues {
   'loyalty.order_multipliers': {
     paymentMethod: { multiplier: string; methods: string[] };
     maxCombined: string;
+    /** D-499 (P3); absent on versions written before P3 (= ×1). */
+    anniversary?: { multiplier: string };
+    earlyPay?: { multiplier: string; minDaysBeforeDue: number };
+    campaigns?: { best: 'single' };
   };
   /** D-493 first-order bonus and win-back lot. */
   'loyalty.lifecycle_bonuses': {
@@ -318,6 +346,25 @@ export interface SettingValues {
    * D-484 / PLAN §3.5.4 saved-quotation recovery: reminders on day `day1` and `day2` after a quotation was saved
    * (Bangkok days), the second with a single-use coupon of kind `coupon` valid `couponValidityDays`; off unless enabled.
    */
+  /** D-497 working days a free rush saves when the benefit names none. */
+  'promotions.free_rush': { daysSaved: number };
+  /** D-502 capacity-driven deals. */
+  'promotions.capacity_deal': {
+    enabled: boolean;
+    minFreePct: number;
+    discountPct: number;
+    leadTimeDaysSaved: number;
+    horizonWeeks: number;
+    minWeeklyCapacityUnits: number;
+    validityDays: number;
+  };
+  /** D-485 / D-501 credit-limit tier uplift. */
+  'b2b.credit_tier_uplift': {
+    enabled: boolean;
+    factors: Partial<Record<'silver' | 'gold' | 'platinum', string>>;
+    capAmount: string;
+    spendBasis: 'company_12m';
+  };
   'promotions.quote_recovery': {
     day1: number;
     day2: number;
