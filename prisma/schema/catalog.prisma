@@ -285,6 +285,7 @@ model ProductType {
   studioQuoteSnapshots StudioQuoteSnapshot[] @relation("StudioQuoteSnapshotProductType")
 
   reorderSuggestions ReorderSuggestion[] @relation("ReorderSuggestionProductType")
+  reorderReminders   ReorderReminder[]   @relation("ReorderReminderProductType")
 
   callOffAgreements CallOffAgreement[] @relation("CallOffProductType")
 

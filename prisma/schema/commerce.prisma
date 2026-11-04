@@ -195,6 +195,9 @@ model CustomerProfile {
   /// When the profile first met the D-475 completeness rule (display name, customer type confirmed by the customer's
   /// own save, phone verified): `customer.profile_completed` is emitted once, then (P1, `earn_profile_completed`).
   profileDetailsCompletedAt DateTime?       @map("profile_details_completed_at") @db.Timestamptz(6)
+  /// D-490 (P2): when the customer last confirmed their company, tax profiles and addresses (`earn_data_refresh` at most
+  /// once per `loyalty.data_refresh.monthsBetween`).
+  dataConfirmedAt           DateTime?       @map("data_confirmed_at") @db.Timestamptz(6)
   createdAt                 DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById               BigInt?         @map("created_by")
   updatedAt                 DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -707,7 +710,11 @@ model Order {
   toolingSourced  ToolingItem[] @relation("ToolingSourceOrder")
   toolingLastUsed ToolingItem[] @relation("ToolingLastOrder")
 
-  reorderSuggestions ReorderSuggestion[] @relation("ReorderSuggestionLastOrder")
+  reorderSuggestions        ReorderSuggestion[] @relation("ReorderSuggestionLastOrder")
+  // --- Loyalty P2 (D-491, D-492)
+  reorderReminders          ReorderReminder[]   @relation("ReorderReminderLastOrder")
+  reorderRemindersConverted ReorderReminder[]   @relation("ReorderReminderConvertedOrder")
+  surveyInstances           SurveyInstance[]    @relation("SurveyInstanceOrder")
 
   callOffRelease CallOffRelease? @relation("CallOffReleaseOrder")
 
@@ -1571,6 +1578,7 @@ model Promotion {
   startsAt                DateTime            @map("starts_at") @db.Timestamptz(6)
   endsAt                  DateTime?           @map("ends_at") @db.Timestamptz(6)
   conditions              Json
+  /// 1 or 2 (D-494: v2 adds `audience` and `cartProductTypeCountGte`; check constraint).
   conditionsSchemaVersion Int                 @default(1) @map("conditions_schema_version") @db.SmallInt
   benefit                 Json
   benefitSchemaVersion    Int                 @default(1) @map("benefit_schema_version") @db.SmallInt
@@ -1872,6 +1880,13 @@ enum PointsEntryType {
   earn_team_invite
   earn_packaging_profile
   earn_line_oa_friend
+  /// D-490 engagement rewards (P2): photo once per review, first sample and showcase once per account, a survey once
+  /// per instance (`meta.surveyInstanceId`), a data refresh at most once per `loyalty.data_refresh.monthsBetween`.
+  earn_review_photo
+  earn_first_sample
+  earn_survey
+  earn_showcase_consent
+  earn_data_refresh
   redeem
   redeem_reversal
   reversal_claim_refund
@@ -1978,8 +1993,13 @@ model PointsEntry {
   lot                 PointsLot?
   consumptions        PointsLotConsumption[]
 
-  // ux_points_ledger__one_off_rewards (migration 20261104000001): unique (user_id, entry_type,
-  // coalesce(meta->>'provider', '')) for the one-off rewards (D-475, D-477) — an expression index Prisma cannot declare.
+  // ux_points_ledger__one_off_rewards (migrations 20270101000003, 20270101000006): unique (user_id, entry_type,
+  // coalesce(meta->>'provider', '')) for the one-off rewards (D-475, D-477, D-490) — an expression index Prisma cannot
+  // declare. P2 (20270101000006), also hand-written: ux_points_ledger__review_photo_reward (review_id WHERE
+  // earn_review_photo), ux_points_ledger__survey_reward (meta->>'surveyInstanceId' WHERE earn_survey),
+  // ux_points_ledger__first_order_bonus (user_id WHERE earn_bonus AND meta->>'reason' = 'first_order'),
+  // ux_points_ledger__winback_bonus (user_id, meta->>'cycle' WHERE earn_bonus AND reason 'winback') and
+  // ix_points_ledger__earn_available (coalesce(available_at, created_at) WHERE earn%, D-488).
   @@unique([reviewId], map: "ux_points_ledger__review_reward", where: raw("(entry_type = 'earn_review'::points_entry_type)"))
   @@unique([orderId, entryType], map: "ux_points_ledger__order_earning", where: raw("(entry_type = 'earn_order'::points_entry_type)"))
   @@unique([referralAttributionId], map: "ux_points_ledger__referral_reward", where: raw("(entry_type = 'earn_referral'::points_entry_type)"))
@@ -2052,18 +2072,279 @@ model OrderReview {
   updatedAt     DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   rowVersion    Int          @default(1) @map("row_version")
 
-  order         Order         @relation("OrderReviewOrder", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__order_id")
-  user          User          @relation("OrderReviewUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__user_id")
-  moderatedBy   User?         @relation("OrderReviewModeratedBy", fields: [moderatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__moderated_by")
-  orderLine     OrderLine?    @relation("OrderReviewOrderLine", fields: [orderLineId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__order_line_id")
-  repliedBy     User?         @relation("OrderReviewRepliedBy", fields: [repliedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__replied_by")
+  order         Order              @relation("OrderReviewOrder", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__order_id")
+  user          User               @relation("OrderReviewUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__user_id")
+  moderatedBy   User?              @relation("OrderReviewModeratedBy", fields: [moderatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__moderated_by")
+  orderLine     OrderLine?         @relation("OrderReviewOrderLine", fields: [orderLineId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__order_line_id")
+  repliedBy     User?              @relation("OrderReviewRepliedBy", fields: [repliedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_reviews__replied_by")
   pointsEntries PointsEntry[]
+  photos        OrderReviewPhoto[]
 
   @@index([userId], map: "ix_order_reviews__user_id")
   @@index([moderatedById], map: "ix_order_reviews__moderated_by")
   @@index([repliedById], map: "ix_order_reviews__replied_by")
   @@index([status, createdAt], map: "ix_order_reviews__status__created_at")
   @@map("order_reviews")
+}
+
+// --- Loyalty P2: engagement, lifecycle, surveys (PLAN §2.2, §2.3; D-490…D-495) -------------------------------
+
+enum LoyaltyCampaignKind {
+  reorder_bonus
+  winback
+  admin
+
+  @@map("loyalty_campaign_kind")
+}
+
+enum LoyaltyCampaignStatus {
+  active
+  ended
+  cancelled
+
+  @@map("loyalty_campaign_status")
+}
+
+enum ReorderReminderStatus {
+  scheduled
+  sent
+  skipped
+  converted
+  expired
+
+  @@map("reorder_reminder_status")
+}
+
+enum SurveyTrigger {
+  post_delivery
+  quarterly
+
+  @@map("survey_trigger")
+}
+
+enum SurveyTemplateStatus {
+  draft
+  published
+  retired
+
+  @@map("survey_template_status")
+}
+
+enum SurveyInstanceStatus {
+  open
+  seen
+  completed
+  dismissed
+  expired
+
+  @@map("survey_instance_status")
+}
+
+enum ShowcaseConsentStatus {
+  requested
+  approved
+  rejected
+  withdrawn
+
+  @@map("showcase_consent_status")
+}
+
+/// D-492 the P2 reorder reminder of one SKU cycle (the D-288 SKU × its last order): predicted stock-out from the
+/// average daily usage, reminded `remindDaysBefore` days before; one per cycle (and never with D-288's own message).
+model ReorderReminder {
+  id                  BigInt                @id(map: "pk_reorder_reminders") @default(autoincrement())
+  publicId            String                @unique(map: "ux_reorder_reminders__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  /// The D-288 SKU key (hex sha256 of owner + specification + artwork, `reorder_suggestions.sku_sha256`).
+  skuKey              String                @map("sku_key")
+  lastOrderId         BigInt                @map("last_order_id")
+  /// The customer of the SKU's last order (who is reminded and earns the bonus).
+  customerUserId      BigInt                @map("customer_user_id")
+  companyId           BigInt?               @map("company_id")
+  productTypeId       BigInt                @map("product_type_id")
+  orderCount          Int                   @map("order_count")
+  /// Pieces per day (mean of the earlier intervals' quantity ÷ days to the next order).
+  avgDailyUsage       Decimal               @map("avg_daily_usage") @db.Decimal(12, 4)
+  /// max(floorDays, ⌊last quantity ÷ avgDailyUsage⌋).
+  coverDays           Int                   @map("cover_days")
+  predictedStockOutOn DateTime              @map("predicted_stock_out_on") @db.Date
+  remindOn            DateTime              @map("remind_on") @db.Date
+  status              ReorderReminderStatus @default(scheduled)
+  /// `opted_out | already_reminded | dismissed | reordered | disabled` while skipped.
+  skipReason          String?               @map("skip_reason")
+  sentAt              DateTime?             @map("sent_at") @db.Timestamptz(6)
+  convertedOrderId    BigInt?               @map("converted_order_id")
+  /// The `loyalty.reorder_reminder` version used (no FK, like reorder_suggestions.setting_version_ids).
+  settingVersionId    BigInt?               @map("setting_version_id")
+  createdAt           DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  lastOrder      Order            @relation("ReorderReminderLastOrder", fields: [lastOrderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reorder_reminders__last_order_id")
+  customer       User             @relation("ReorderReminderCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reorder_reminders__customer_user_id")
+  company        Company?         @relation("ReorderReminderCompany", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reorder_reminders__company_id")
+  productType    ProductType      @relation("ReorderReminderProductType", fields: [productTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reorder_reminders__product_type_id")
+  convertedOrder Order?           @relation("ReorderReminderConvertedOrder", fields: [convertedOrderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reorder_reminders__converted_order_id")
+  campaign       LoyaltyCampaign?
+
+  @@unique([skuKey, lastOrderId], map: "ux_reorder_reminders__sku_key__last_order_id")
+  @@index([status, remindOn], map: "ix_reorder_reminders__status__remind_on")
+  @@index([lastOrderId], map: "ix_reorder_reminders__last_order_id")
+  @@index([customerUserId], map: "ix_reorder_reminders__customer_user_id")
+  @@index([companyId], map: "ix_reorder_reminders__company_id")
+  @@index([productTypeId], map: "ix_reorder_reminders__product_type_id")
+  @@index([convertedOrderId], map: "ix_reorder_reminders__converted_order_id")
+  @@map("reorder_reminders")
+}
+
+/// D-492 / D-495 a points multiplier on `earn_order` for a time window. P2 writes only `reorder_bonus` (×1.5 for a
+/// D-153 reorder of the reminded SKU placed within `windowDays`); global (`user_id` null) and admin campaigns are P3.
+model LoyaltyCampaign {
+  id                BigInt                @id(map: "pk_loyalty_campaigns") @default(autoincrement())
+  publicId          String                @unique(map: "ux_loyalty_campaigns__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  userId            BigInt?               @map("user_id")
+  kind              LoyaltyCampaignKind
+  /// 1 < m ≤ 5 (check constraint).
+  multiplier        Decimal               @db.Decimal(4, 2)
+  /// Always `earn_order` in P2 (check constraint).
+  appliesTo         String                @default("earn_order") @map("applies_to")
+  skuKey            String?               @map("sku_key")
+  reorderReminderId BigInt?               @unique(map: "ux_loyalty_campaigns__reorder_reminder_id") @map("reorder_reminder_id")
+  startsAt          DateTime              @map("starts_at") @db.Timestamptz(6)
+  endsAt            DateTime              @map("ends_at") @db.Timestamptz(6)
+  status            LoyaltyCampaignStatus @default(active)
+  /// `reorder_reminder` for the P2 reorder bonus.
+  reason            String?
+  settingVersionId  BigInt?               @map("setting_version_id")
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById       BigInt?               @map("created_by")
+  updatedAt         DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            User?            @relation("LoyaltyCampaignUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__user_id")
+  reorderReminder ReorderReminder? @relation(fields: [reorderReminderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__reorder_reminder_id")
+  createdBy       User?            @relation("LoyaltyCampaignCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__created_by")
+
+  @@index([userId, status], map: "ix_loyalty_campaigns__user_id__status")
+  @@index([status, endsAt], map: "ix_loyalty_campaigns__status__ends_at")
+  @@index([createdById], map: "ix_loyalty_campaigns__created_by")
+  @@map("loyalty_campaigns")
+}
+
+/// D-491 an in-app survey template (3–5 questions); versioned by `code`; one published per trigger; a published row
+/// never changes (trigger) — a change is a new version.
+model SurveyTemplate {
+  id            BigInt               @id(map: "pk_survey_templates") @default(autoincrement())
+  publicId      String               @unique(map: "ux_survey_templates__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  code          String
+  version       Int                  @default(1)
+  trigger       SurveyTrigger
+  status        SurveyTemplateStatus @default(draft)
+  /// `{ th, en }`.
+  title         Json
+  /// `[{ key, kind: rating|single|multi|text, label: {th,en}, options?, min?, max?, maxLength?, required }]`, 3–5.
+  questions     Json
+  rewardEnabled Boolean              @default(true) @map("reward_enabled")
+  publishedAt   DateTime?            @map("published_at") @db.Timestamptz(6)
+  retiredAt     DateTime?            @map("retired_at") @db.Timestamptz(6)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById   BigInt?              @map("created_by")
+  updatedAt     DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion    Int                  @default(1) @map("row_version")
+
+  createdBy User?            @relation("SurveyTemplateCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_survey_templates__created_by")
+  instances SurveyInstance[]
+
+  // ux_survey_templates__trigger__published: unique (trigger) WHERE status = 'published' (partial index, migration).
+  @@unique([code, version], map: "ux_survey_templates__code__version")
+  @@index([createdById], map: "ix_survey_templates__created_by")
+  @@map("survey_templates")
+}
+
+/// D-491 a survey offered to one customer: once per template × trigger key (order public id or `2026-Q4`), shown
+/// once (`seen`), answerable until `expires_at`.
+model SurveyInstance {
+  id          BigInt               @id(map: "pk_survey_instances") @default(autoincrement())
+  publicId    String               @unique(map: "ux_survey_instances__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  templateId  BigInt               @map("template_id")
+  userId      BigInt               @map("user_id")
+  /// The delivered order of a post-delivery survey.
+  orderId     BigInt?              @map("order_id")
+  triggerKey  String               @map("trigger_key")
+  status      SurveyInstanceStatus @default(open)
+  openedAt    DateTime             @default(now()) @map("opened_at") @db.Timestamptz(6)
+  seenAt      DateTime?            @map("seen_at") @db.Timestamptz(6)
+  completedAt DateTime?            @map("completed_at") @db.Timestamptz(6)
+  dismissedAt DateTime?            @map("dismissed_at") @db.Timestamptz(6)
+  expiresAt   DateTime             @map("expires_at") @db.Timestamptz(6)
+
+  template SurveyTemplate  @relation(fields: [templateId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_survey_instances__template_id")
+  user     User            @relation("SurveyInstanceUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_survey_instances__user_id")
+  order    Order?          @relation("SurveyInstanceOrder", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_survey_instances__order_id")
+  response SurveyResponse?
+
+  @@unique([userId, templateId, triggerKey], map: "ux_survey_instances__user_id__template_id__trigger_key")
+  @@index([userId, status], map: "ix_survey_instances__user_id__status")
+  @@index([templateId], map: "ix_survey_instances__template_id")
+  @@index([orderId], map: "ix_survey_instances__order_id")
+  @@index([status, expiresAt], map: "ix_survey_instances__status__expires_at")
+  @@map("survey_instances")
+}
+
+/// D-491 the answers of a completed survey (append-only, trigger); internal to Marketing and Finance.
+model SurveyResponse {
+  instanceId  BigInt   @id(map: "pk_survey_responses") @map("instance_id")
+  answers     Json
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
+
+  instance SurveyInstance @relation(fields: [instanceId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_survey_responses__instance_id")
+
+  @@map("survey_responses")
+}
+
+/// D-490 photos attached to a review (files pipeline, purpose `image`, metadata stripped); at most 4 (trigger).
+model OrderReviewPhoto {
+  id        BigInt   @id(map: "pk_order_review_photos") @default(autoincrement())
+  reviewId  BigInt   @map("review_id")
+  fileId    BigInt   @map("file_id")
+  sort      Int      @db.SmallInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  review OrderReview @relation(fields: [reviewId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_review_photos__review_id")
+  file   FileObject  @relation("OrderReviewPhotoFile", fields: [fileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_order_review_photos__file_id")
+
+  @@unique([reviewId, fileId], map: "ux_order_review_photos__review_id__file_id")
+  @@index([fileId], map: "ix_order_review_photos__file_id")
+  @@map("order_review_photos")
+}
+
+/// D-490 a customer's consent to show their work (scope ⊆ brand_name, logo, packaging_photos, review_quote), reviewed
+/// by Marketing (`showcase_consent_review`); one requested or approved per customer; withdrawing never reverses the reward.
+model ShowcaseConsent {
+  id                 BigInt                @id(map: "pk_showcase_consents") @default(autoincrement())
+  publicId           String                @unique(map: "ux_showcase_consents__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  userId             BigInt                @map("user_id")
+  companyId          BigInt?               @map("company_id")
+  scope              String[]
+  status             ShowcaseConsentStatus @default(requested)
+  consentTextVersion String                @map("consent_text_version")
+  /// The `showcase_consent_review` request (no FK: approvals reference their subject, not the other way).
+  approvalRequestId  BigInt?               @map("approval_request_id")
+  requestedAt        DateTime              @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedAt          DateTime?             @map("decided_at") @db.Timestamptz(6)
+  decidedById        BigInt?               @map("decided_by")
+  withdrawnAt        DateTime?             @map("withdrawn_at") @db.Timestamptz(6)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion         Int                   @default(1) @map("row_version")
+
+  user      User     @relation("ShowcaseConsentUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_showcase_consents__user_id")
+  company   Company? @relation("ShowcaseConsentCompany", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_showcase_consents__company_id")
+  decidedBy User?    @relation("ShowcaseConsentDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_showcase_consents__decided_by")
+
+  // ux_showcase_consents__user_id__open: unique (user_id) WHERE status IN (requested, approved) (partial index, migration).
+  @@index([userId], map: "ix_showcase_consents__user_id")
+  @@index([companyId], map: "ix_showcase_consents__company_id")
+  @@index([decidedById], map: "ix_showcase_consents__decided_by")
+  @@index([status], map: "ix_showcase_consents__status")
+  @@map("showcase_consents")
 }
 
 // --- B2B companies & discount memos (D-120…D-125, D-052, B3.5; schema-design §3.6) -----------------
@@ -2186,6 +2467,9 @@ model Company {
   elementRights ElementRightDeclaration[] @relation("ElementRightCompany")
 
   reorderSuggestions ReorderSuggestion[] @relation("ReorderSuggestionCompany")
+  // --- Loyalty P2 (D-490, D-492)
+  reorderReminders   ReorderReminder[]   @relation("ReorderReminderCompany")
+  showcaseConsents   ShowcaseConsent[]   @relation("ShowcaseConsentCompany")
 
   apiClients           ApiClient[]           @relation("ApiClientCompany")
   webhookSubscriptions WebhookSubscription[] @relation("WebhookSubscriptionCompany")
