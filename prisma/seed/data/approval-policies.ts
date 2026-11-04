@@ -317,6 +317,15 @@ export const APPROVAL_POLICIES: readonly PolicySeed[] = [
     steps: [{ name: 'Marketing review', role: 'marketing' }],
   },
   {
+    key: 'loyalty_reward_review',
+    subjectType: 'points_entry',
+    description:
+      'Activity rewards held because the phone or tax ID matches another account, reviewed by Marketing (D-477): approve credits, reject reverses',
+    decisions: ['D-477', 'D-136'],
+    reason: 'Seed from D-477 — the referral review role (D-136) reviews held activity rewards',
+    steps: [{ name: 'Marketing review', role: 'marketing' }],
+  },
+  {
     key: 'style_library_change',
     subjectType: 'style_import_run',
     description:

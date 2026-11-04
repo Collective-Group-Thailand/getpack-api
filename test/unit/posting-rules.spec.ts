@@ -727,6 +727,40 @@ describe('default posting rules (B5.1, accounting-design §5)', () => {
     ]);
   });
 
+  it('posts the P1 activity rewards exactly like the sign-up reward (P10, D-475)', () => {
+    const payload = (entryType: string) => ({
+      userId: IDS.customer,
+      entryId: IDS.doc,
+      entryType,
+      points: 40,
+      bahtValue: '100.00',
+      expectedRedemptionRatePct: '60',
+    });
+    const signup = rendered('P10', payload('earn_signup'));
+    expect(signup).toEqual([
+      ['6120', 'dr', '60.00'],
+      ['2330', 'cr', '60.00'],
+    ]);
+    for (const entryType of [
+      'earn_identity_link',
+      'earn_phone_verified',
+      'earn_profile_completed',
+      'earn_tax_profile',
+      'earn_address',
+      'earn_brand_kit',
+      'earn_first_design',
+      'earn_team_invite',
+      'earn_packaging_profile',
+      'earn_line_oa_friend',
+    ]) {
+      expect([entryType, ruleApplies(rule('P10').conditions, payload(entryType))]).toEqual([entryType, true]);
+      expect([entryType, rendered('P10', payload(entryType))]).toEqual([entryType, signup]);
+    }
+    // A held reward (D-477) has no `points.issued` until Marketing approves it; nothing else posts points.
+    expect(RULES.filter((r) => r.eventType === 'points.reward_held')).toEqual([]);
+    expect(RULES.filter((r) => r.eventType === 'points.earning_cancelled')).toEqual([]);
+  });
+
   it('never posts pending points or memo commitments', () => {
     expect(ruleApplies(rule('P10R').conditions, { earningStatus: 'pending' })).toBe(false);
     expect(renderJournal(rule('P13').template, FIXTURES['P13']!.payload).lines).toEqual([]);

@@ -77,3 +77,16 @@ export function redeemablePoints(opts: {
     return { points: 0, reason: 'below_minimum' };
   return { points, reason };
 }
+
+/**
+ * D-476 cap on non-transactional points (activity + bonus, rolling 365 days): a reward is written only when it fits
+ * whole — the cap is never exceeded and never split. `capPoints` is the cap in baht at the point value, rounded down.
+ */
+export function activityCapCheck(
+  usedPoints: number,
+  points: number,
+  capPoints: number,
+): { allowed: boolean; remainingPoints: number } {
+  const remainingPoints = Math.max(capPoints - Math.max(usedPoints, 0), 0);
+  return { allowed: points > 0 && points <= remainingPoints, remainingPoints };
+}

@@ -132,7 +132,27 @@ export interface SettingValues {
   'loyalty.points_expiry': { monthsPerEarning: number; reminderDaysBefore: number };
   'loyalty.redemption_limits': { minimumBaht: string; maxPctOfOrder: string };
   'loyalty.tiers': { tier: 'member' | 'silver' | 'gold'; minSpend12m: string; multiplier: string }[];
-  'loyalty.activity_rewards': { signupBaht: string; lineLinkingBaht: string; reviewBaht: string };
+  /**
+   * D-135 / D-475 activity rewards in baht. Keys added in P1 are optional for versions written before it;
+   * `lineLinkingBaht` is the read alias of `identityLinkBaht` for those versions.
+   */
+  'loyalty.activity_rewards': {
+    signupBaht: string;
+    reviewBaht: string;
+    lineLinkingBaht?: string;
+    identityLinkBaht?: string;
+    phoneVerifiedBaht?: string;
+    profileCompletedBaht?: string;
+    taxProfileBaht?: string;
+    addressBaht?: string;
+    brandKitBaht?: string;
+    firstDesignBaht?: string;
+    teamInviteBaht?: string;
+    packagingProfileBaht?: string;
+    lineOaFriendBaht?: string;
+  };
+  /** D-476 cap on activity + bonus rewards per account in a rolling 365 days (baht at the point value). */
+  'loyalty.activity_cap': { bahtPer12m: string };
   /** D-120 */
   'b2b.kyc_certificate_max_age_months': number;
   'referral.rules': {

@@ -31,6 +31,8 @@ interface Links {
   reversesEntryId?: bigint | null;
   reason?: string | null;
   createdById?: bigint | null;
+  /** D-475 `points_ledger.meta` (identity-link provider). */
+  meta?: Record<string, unknown> | null;
 }
 
 /** What the 12-month tier spend counts (`recalculateTiers`), in the customer's words. */
@@ -224,6 +226,8 @@ export class LoyaltyService {
   private async credit(tx: Tx, entryId: bigint, now: Date): Promise<boolean> {
     const entry = await tx.pointsEntry.findUniqueOrThrow({ where: { id: entryId } });
     if (entry.status !== 'pending') return false;
+    // A reward held for Marketing (D-477) is credited by the review, never by the schedule.
+    if ((entry.meta as { reason?: string } | null)?.reason === 'held_duplicate_identity') return false;
     if (entry.orderGroupId !== null) {
       const unpaid = await tx.instalment.count({
         where: { schedule: { orderGroupId: entry.orderGroupId }, status: { in: [...OPEN_INSTALMENTS] } },
@@ -289,6 +293,8 @@ export class LoyaltyService {
         referralAttributionId: links.referralAttributionId ?? null,
         reason: links.reason ?? null,
         createdById: links.createdById ?? null,
+        ...(links.meta &&
+          Object.keys(links.meta).length > 0 && { meta: links.meta as Prisma.InputJsonValue }),
       },
     });
     await tx.pointsLot.create({
@@ -316,23 +322,7 @@ export class LoyaltyService {
     );
   }
 
-  /** LINE linking reward, once (D-135). */
-  @OnDomainEvent('customer.identity_linked', { consumer: 'loyalty.line_link' })
-  async onIdentityLinked(event: DomainEventEnvelope, tx: Tx): Promise<void> {
-    if (event.payload['provider'] !== 'line') return;
-    const user = await tx.user.findUnique({ where: { publicId: event.aggregateId } });
-    if (!user || user.kind !== 'customer') return;
-    if (await tx.pointsEntry.findFirst({ where: { userId: user.id, entryType: 'earn_line_link' } })) return;
-    const rewards = await this.settings.at('loyalty.activity_rewards', { tx });
-    await this.reward(
-      tx,
-      user.id,
-      'earn_line_link',
-      rewards.value.lineLinkingBaht,
-      {},
-      systemActor('loyalty.line_link'),
-    );
-  }
+  // LINE / Google / Apple linking (D-135 → D-475) and the other onboarding rewards: `ActivityRewardsService`.
 
   /** The referrer's reward once a referral qualifies (D-136); the referral becomes `rewarded`. */
   @OnDomainEvent('referral.qualified', { consumer: 'loyalty.referral' })
@@ -845,7 +835,8 @@ export class LoyaltyService {
 
   // --- helpers ------------------------------------------------------------------------------------------
 
-  private async issued(tx: Tx, entry: PointsEntry, points: number, actor: Actor) {
+  /** `points.issued` (P10) for a credited entry; also used by the activity rewards when Marketing approves one. */
+  async issued(tx: Tx, entry: PointsEntry, points: number, actor: Actor) {
     const rate = await this.settings.at('loyalty.expected_redemption_rate_pct', { tx });
     await this.record(
       tx,
@@ -864,7 +855,8 @@ export class LoyaltyService {
     );
   }
 
-  private async record(
+  /** One ledger movement: its domain event (amounts for P10–P12) and the customer-visible activity row. */
+  async record(
     tx: Tx,
     userId: bigint,
     entry: PointsEntry,

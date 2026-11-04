@@ -23,6 +23,14 @@ import {
 import { ApiBody, ApiParam } from '@nestjs/swagger';
 
 import {
+  EarnTasksDto,
+  PACKAGING_PROFILE_EXAMPLE,
+  PackagingProfileDto,
+  PutPackagingProfileDto,
+  TASKS_EXAMPLE,
+} from './activity-rewards.dto';
+import { ActivityRewardsService } from './activity-rewards.service';
+import {
   AdjustPointsDto,
   ADMIN_REVIEW_EXAMPLE,
   AdminReviewDto,
@@ -43,7 +51,8 @@ import {
   SUMMARY_EXAMPLE,
 } from './loyalty.dto';
 import { LoyaltyService } from './loyalty.service';
-import { adminReviewDto, entryDto, publicReviewDto, reviewDto, summaryDto } from './loyalty-views';
+import { adminReviewDto, entryDto, publicReviewDto, reviewDto, summaryDto, tasksDto } from './loyalty-views';
+import { packagingProfileDto, PackagingProfileService } from './packaging-profile.service';
 import { ReviewsService } from './reviews.service';
 
 const DECISIONS = ['D-130', 'D-131', 'D-132', 'D-133', 'D-134'];
@@ -56,7 +65,11 @@ function customer(actor: Actor): UserActor {
 @ApiSurface('store', 'loyalty')
 @Controller('loyalty')
 export class StoreLoyaltyController {
-  constructor(private readonly loyalty: LoyaltyService) {}
+  constructor(
+    private readonly loyalty: LoyaltyService,
+    private readonly activityRewards: ActivityRewardsService,
+    private readonly packagingProfiles: PackagingProfileService,
+  ) {}
 
   @Get()
   @ApiEndpoint({
@@ -86,6 +99,83 @@ export class StoreLoyaltyController {
   async ledger(@CurrentActor() actor: Actor, @Query() q: PageQuery) {
     const [rows, total] = await this.loyalty.ledger(customer(actor).userId, q.page, q.perPage);
     return { data: rows.map(entryDto), meta: { page: q.page, perPage: q.perPage, total } };
+  }
+
+  @Get('tasks')
+  @ApiEndpoint({
+    id: 'store.loyalty.tasks',
+    summary: 'List my earn checklist',
+    description:
+      'The onboarding rewards I can still earn and the ones I earned (D-475), derived from the reward settings and ' +
+      'my points ledger. `todo` and `held` tasks come first by points, then `done` ones, newest first; exactly one ' +
+      'todo task is `recommended`. A task is `held` while Marketing reviews it (D-477: the reward matched another ' +
+      'account; the UI shows only "รอตรวจสอบ"). Activity and bonus rewards are capped at 600 points (THB 1,500) per ' +
+      'rolling 365 days (D-476): `remainingPoints` is the todo total within `capRemainingPoints`. Tasks worth 0 ' +
+      'points are omitted, and `line_oa_friend` when the LINE OA is not configured. No titles or links: the web ' +
+      'owns the copy and routes per `code`.',
+    implements: ['D-475', 'D-476', 'D-477', 'D-131'],
+  })
+  @ApiSuccess(200, { description: 'Earn checklist', type: EarnTasksDto, example: TASKS_EXAMPLE })
+  @ApiStandardErrors('validation.failed')
+  async tasks(@CurrentActor() actor: Actor): Promise<EarnTasksDto> {
+    return tasksDto(await this.activityRewards.tasks(customer(actor).userId));
+  }
+
+  @Get('packaging-profile')
+  @ApiEndpoint({
+    id: 'store.loyalty.getPackagingProfile',
+    summary: 'Get my packaging profile',
+    description:
+      'Monthly box volume, product categories, ship-to regions and peak months I shared for demand planning ' +
+      '(D-475 packaging profile reward). Never 404: every field is null until the first save. Internal data, shown ' +
+      'only to its owner here (PDPA purpose on the form).',
+    implements: ['D-475'],
+  })
+  @ApiSuccess(200, {
+    description: 'Packaging profile (null fields before the first save)',
+    type: PackagingProfileDto,
+    example: PACKAGING_PROFILE_EXAMPLE,
+  })
+  @ApiStandardErrors('validation.failed')
+  async packagingProfile(@CurrentActor() actor: Actor): Promise<PackagingProfileDto> {
+    return packagingProfileDto(await this.packagingProfiles.get(customer(actor).userId));
+  }
+
+  @Put('packaging-profile')
+  @ApiEndpoint({
+    id: 'store.loyalty.updatePackagingProfile',
+    summary: 'Save my packaging profile',
+    description:
+      'Replaces the whole profile. `purposeAccepted` must be `true` (the PDPA purpose shown on the form). The first ' +
+      'save sets `completedAt`, emits `customer.packaging_profile_completed` and earns the packaging profile reward ' +
+      'once (D-475: THB 100 = 40 points, subject to the D-476 cap and the D-477 hold); later saves only update it.',
+    implements: ['D-475', 'D-476', 'D-477'],
+  })
+  @ApiBody({
+    type: PutPackagingProfileDto,
+    examples: {
+      default: {
+        value: {
+          monthlyBoxVolume: '500_2000',
+          productCategories: ['food', 'cosmetics'],
+          shipToRegions: ['bangkok_metro', 'north'],
+          peakMonths: [11, 12],
+          purposeAccepted: true,
+        },
+      },
+    },
+  })
+  @ApiSuccess(200, {
+    description: 'Packaging profile',
+    type: PackagingProfileDto,
+    example: PACKAGING_PROFILE_EXAMPLE,
+  })
+  @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'validation.failed')
+  async putPackagingProfile(
+    @CurrentActor() actor: Actor,
+    @Body() body: PutPackagingProfileDto,
+  ): Promise<PackagingProfileDto> {
+    return packagingProfileDto(await this.packagingProfiles.put(customer(actor), body));
   }
 }
 

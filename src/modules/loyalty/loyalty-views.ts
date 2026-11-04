@@ -79,3 +79,36 @@ export function publicReviewDto(r: ReviewRow): PublicReviewDto {
 export function adminReviewDto(r: ReviewRow): AdminReviewDto {
   return { ...reviewDto(r), customer: { id: r.user.publicId, displayName: r.user.displayName } };
 }
+
+/** `store.loyalty.tasks` (API-CHANGES-P1.md): dates in Bangkok offset. */
+export function tasksDto(t: {
+  tasks: {
+    code: string;
+    points: number;
+    status: string;
+    doneAt: Date | null;
+    heldReason: string | null;
+    recommended: boolean;
+  }[];
+  earnedPoints: number;
+  remainingPoints: number;
+  capPoints: number;
+  capRemainingPoints: number;
+  pointValue: string;
+}) {
+  return {
+    tasks: t.tasks.map((task) => ({
+      code: task.code,
+      points: task.points,
+      status: task.status,
+      doneAt: task.doneAt ? toBangkokIso(task.doneAt) : null,
+      heldReason: task.heldReason,
+      recommended: task.recommended,
+    })),
+    earnedPoints: t.earnedPoints,
+    remainingPoints: t.remainingPoints,
+    capPoints: t.capPoints,
+    capRemainingPoints: t.capRemainingPoints,
+    pointValue: t.pointValue,
+  };
+}

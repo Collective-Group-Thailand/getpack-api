@@ -181,22 +181,25 @@ enum CancelReasonAppliesTo {
 /// One per customer user (`users.kind = customer`), created on first use. `customer_code` is assigned
 /// from the `customer` series when the customer first orders or CS creates the account (Q-2).
 model CustomerProfile {
-  userId             BigInt          @id(map: "pk_customer_profiles") @map("user_id")
-  customerCode       String?         @unique(map: "ux_customer_profiles__customer_code") @map("customer_code")
-  customerType       CustomerType    @default(individual) @map("customer_type")
+  userId                    BigInt          @id(map: "pk_customer_profiles") @map("user_id")
+  customerCode              String?         @unique(map: "ux_customer_profiles__customer_code") @map("customer_code")
+  customerType              CustomerType    @default(individual) @map("customer_type")
   /// UTM / channel of the first touch (D-102 acquisition); no PII.
-  firstTouch         Json?           @map("first_touch")
-  createdVia         CreationChannel @map("created_via")
+  firstTouch                Json?           @map("first_touch")
+  createdVia                CreationChannel @map("created_via")
   /// Shared by the customer to invite others (D-136); generated on first use.
-  referralCode       String?         @unique(map: "ux_customer_profiles__referral_code") @map("referral_code")
-  referredByUserId   BigInt?         @map("referred_by_user_id")
+  referralCode              String?         @unique(map: "ux_customer_profiles__referral_code") @map("referral_code")
+  referredByUserId          BigInt?         @map("referred_by_user_id")
   /// When the customer first saved their profile (U-B0.1): the storefront stops prompting for it.
-  profileCompletedAt DateTime?       @map("profile_completed_at") @db.Timestamptz(6)
-  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdById        BigInt?         @map("created_by")
-  updatedAt          DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedById        BigInt?         @map("updated_by")
-  rowVersion         Int             @default(1) @map("row_version")
+  profileCompletedAt        DateTime?       @map("profile_completed_at") @db.Timestamptz(6)
+  /// When the profile first met the D-475 completeness rule (display name, customer type confirmed by the customer's
+  /// own save, phone verified): `customer.profile_completed` is emitted once, then (P1, `earn_profile_completed`).
+  profileDetailsCompletedAt DateTime?       @map("profile_details_completed_at") @db.Timestamptz(6)
+  createdAt                 DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById               BigInt?         @map("created_by")
+  updatedAt                 DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById               BigInt?         @map("updated_by")
+  rowVersion                Int             @default(1) @map("row_version")
 
   user       User  @relation("CustomerProfileUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_customer_profiles__user_id")
   createdBy  User? @relation("CustomerProfileCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_customer_profiles__created_by")
@@ -1764,6 +1767,17 @@ enum PointsEntryType {
   earn_review
   earn_referral
   earn_bonus
+  /// D-475 onboarding rewards (P1): one per account; identity links once per provider (`meta.provider`).
+  earn_identity_link
+  earn_phone_verified
+  earn_profile_completed
+  earn_tax_profile
+  earn_address
+  earn_brand_kit
+  earn_first_design
+  earn_team_invite
+  earn_packaging_profile
+  earn_line_oa_friend
   redeem
   redeem_reversal
   reversal_claim_refund
@@ -1809,6 +1823,28 @@ model LoyaltyMembership {
   @@map("loyalty_memberships")
 }
 
+/// The customer's packaging profile (D-475 `earn_packaging_profile`, P1): internal demand data — never on a public
+/// response, never exported outside the Marketing and Finance roles (PDPA purpose accepted on the form).
+model PackagingProfile {
+  userId            BigInt    @id(map: "pk_packaging_profiles") @map("user_id")
+  /// `lt_500 | 500_2000 | 2000_10000 | gt_10000` (check constraint; not a Prisma enum because values start with digits).
+  monthlyBoxVolume  String    @map("monthly_box_volume")
+  productCategories String[]  @map("product_categories")
+  shipToRegions     String[]  @map("ship_to_regions")
+  peakMonths        Int[]     @map("peak_months") @db.SmallInt
+  purposeAcceptedAt DateTime  @map("purpose_accepted_at") @db.Timestamptz(6)
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion        Int       @default(1) @map("row_version")
+
+  user User @relation("PackagingProfileUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_packaging_profiles__user_id")
+
+  @@index([productCategories], type: Gin, map: "ix_packaging_profiles__product_categories")
+  @@index([shipToRegions], type: Gin, map: "ix_packaging_profiles__ship_to_regions")
+  @@map("packaging_profiles")
+}
+
 /// Append-only points ledger (D-130…D-133): signed points at the point value in force; only the status
 /// of an earning moves (pending → available | reversed, available → expired).
 model PointsEntry {
@@ -1830,6 +1866,9 @@ model PointsEntry {
   reversesEntryId            BigInt?         @map("reverses_entry_id")
   reason                     String?
   domainEventId              String?         @map("domain_event_id") @db.Uuid
+  /// D-475…D-477 (P1): `{ provider }` for identity links, `{ reason: 'held_duplicate_identity', matches }` for a
+  /// reward held for Marketing review. Fixed once written (append-only guard).
+  meta                       Json?           @db.JsonB
   createdAt                  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById                BigInt?         @map("created_by")
 
@@ -1845,7 +1884,8 @@ model PointsEntry {
   lot                 PointsLot?
   consumptions        PointsLotConsumption[]
 
-  @@unique([userId, entryType], map: "ux_points_ledger__one_off_rewards", where: raw("(entry_type = ANY (ARRAY['earn_signup'::points_entry_type, 'earn_line_link'::points_entry_type]))"))
+  // ux_points_ledger__one_off_rewards (migration 20261104000001): unique (user_id, entry_type,
+  // coalesce(meta->>'provider', '')) for the one-off rewards (D-475, D-477) — an expression index Prisma cannot declare.
   @@unique([reviewId], map: "ux_points_ledger__review_reward", where: raw("(entry_type = 'earn_review'::points_entry_type)"))
   @@unique([orderId, entryType], map: "ux_points_ledger__order_earning", where: raw("(entry_type = 'earn_order'::points_entry_type)"))
   @@unique([referralAttributionId], map: "ux_points_ledger__referral_reward", where: raw("(entry_type = 'earn_referral'::points_entry_type)"))

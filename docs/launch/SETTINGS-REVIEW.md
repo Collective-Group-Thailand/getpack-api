@@ -5,7 +5,7 @@
 > (a new effective-dated version, audited — D-063) and signs item 5 of `docs/LAUNCH-CHECKLIST.md`. A *proposed* or
 > *pending* value is not a decision: it goes live only once its owner confirms it.
 
-**132 settings** — 78 confirmed · 22 proposed · 4 pending the CPA (⚖) · 3 pending the business · 25 defined without a value (not set until their owner sets them).
+**133 settings** — 79 confirmed · 22 proposed · 4 pending the CPA (⚖) · 3 pending the business · 25 defined without a value (not set until their owner sets them).
 
 ## Settings
 
@@ -73,9 +73,10 @@
 | `fulfilment.dimensional_tolerance_mm` | `{"folding":"1","tag_sleeve":"1","corrugate":"3"}` | confirmed | superadmin | D-186 | D-186 published dimensional tolerance ± mm per calculator (folding cartons incl. tags & sleeves ± 1, corrugated ± 3); a calculator not listed publishes none |
 | `fulfilment.tolerance_default_pct` | `5` | confirmed | superadmin | D-163, D-021 | D-163 default quantity tolerance ± % (shortage and overage) until a factory sets its own |
 | `logistics.handover_link_ttl_days` | `7` | confirmed | admin | D-463 | D-463 how long a driver handover link (`<web>/l/<token>`, the only place outside staff that shows the recipient’s name, phone and address) stays valid at most, in calendar days from issue; it also ends when the trip is delivered, cancelled or returned. Applies to links issued from the version’s effective date; links already issued keep their expiry. 7 = the D-463 default (business lead 2026-10-30), 1–30 |
-| `loyalty.activity_rewards` | `{"signupBaht":"50.00","lineLinkingBaht":"20.00","reviewBaht":"10.00"}` | confirmed | superadmin | D-135, D-131 | D-135 activity rewards in baht, converted to points at the point value (rounded down) |
+| `loyalty.activity_cap` | `{"bahtPer12m":"1500.00"}` | confirmed | superadmin | D-476, D-131 | D-476 cap on non-transactional points: activity and bonus rewards per account in a rolling 365 days, in baht at the point value (THB 1,500 = 600 points); order and referral earnings are not capped |
+| `loyalty.activity_rewards` | `{"signupBaht":"50.00","identityLinkBaht":"20.00","lineLinkingBaht":"20.00","phoneVerifiedBaht":"20.00","profileCompletedBaht":"50.00","taxProfileBaht":"100.00","addressBaht":"20.00","brandKitBaht":"50.00","firstDesignBaht":"20.00","teamInviteBaht":"50.00","packagingProfileBaht":"100.00","lineOaFriendBaht":"20.00","reviewBaht":"10.00"}` | confirmed | superadmin | D-135, D-475, D-131 | D-135 / D-475 activity rewards in baht, converted to points at the point value (rounded down, D-131); one per account (identity links once per provider); `lineLinkingBaht` is kept for rows written before P1 |
 | `loyalty.earn_rate` | `{"bahtPerPoint":"500.00","basis":"paid_before_vat_excluding_shipping"}` | confirmed | superadmin | D-130 | D-130 one point per THB 500 paid (before VAT, excluding shipping) |
-| `loyalty.expected_redemption_rate_pct` | `100` | pending_cpa | superadmin | D-131, D-033 | D-131 / P10 expected redemption rate for the points liability (accounting-design.md §5, ⚖ points liability method) |
+| `loyalty.expected_redemption_rate_pct` | `60` | pending_cpa | superadmin | D-131, D-033, D-480 | D-131 / P10 expected redemption rate for the points liability (accounting-design.md §5, ⚖ points liability method); 60 % provisional until the PLAN §6 breakage report has 12 months of data (D-480) |
 | `loyalty.point_value` | `2.50` | confirmed | superadmin | D-131 | D-131 value of one point (THB); posting rule P10 |
 | `loyalty.points_expiry` | `{"monthsPerEarning":12,"reminderDaysBefore":30}` | confirmed | superadmin | D-132 | D-132 points expire 12 months per earning, reminder 30 days before |
 | `loyalty.redemption_limits` | `{"minimumBaht":"10.00","maxPctOfOrder":"20"}` | confirmed | superadmin | D-133 | D-133 minimum redemption (THB equivalent) and maximum share of the order value |
@@ -187,6 +188,7 @@ Seeded per entity from the `SEED_ENTITY_*` environment variables — never from 
 | `document_series_change` | document_series | Finance Manager approval: **finance_manager** | D-033, D-169 | Seed from D-169 — Finance Manager approves |
 | `company_order_approval` | order_group | Company approver: **company_approver** (subject_company) | D-123 | Seed from D-123 |
 | `referral_review` | referral_attribution | Marketing review: **marketing** | D-136 | Seed from D-136 |
+| `loyalty_reward_review` | points_entry | Marketing review: **marketing** | D-477, D-136 | Seed from D-477 — the referral review role (D-136) reviews held activity rewards |
 | `style_library_change` | style_import_run | Prepress approval: **prepress**<br>Marketing approval: **marketing** | D-242, D-212 | Seed from D-242 — Prepress then Marketing approve |
 
 ## Feature flags (seeded off)

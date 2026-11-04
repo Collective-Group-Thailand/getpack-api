@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 
 import { systemActor } from '@common/context/actor';
 import { MoneyDecimal } from '@common/money/money';
+import { CustomersService } from '@modules/customers/customers.service';
+import { ActivityRewardsService, REWARD_REVIEW_POLICY } from '@modules/loyalty/activity-rewards.service';
 import { LoyaltyService } from '@modules/loyalty/loyalty.service';
 import { OrdersService } from '@modules/orders/orders.service';
 import { PaymentSchedulesService } from '@modules/payment-schedules/payment-schedules.service';
@@ -15,6 +17,7 @@ import {
   bootCommerceApp,
   type CommerceApp,
   customerToken,
+  fakeTaxId,
   foldingBackToRfq,
   foldingReady,
   postcodes,
@@ -441,5 +444,300 @@ describe('loyalty points (e2e, B3.4)', () => {
     );
     const summary = await as(ctx, marketing).get(`/v1/admin/customers/${user.publicId}/loyalty`).expect(200);
     expect(summary.body.availablePoints).toBeGreaterThanOrEqual(44);
+  });
+
+  // --- P1 onboarding rewards and the earn checklist (D-475…D-477, API-CHANGES-P1.md) ---------------------
+
+  describe('P1 activity rewards', () => {
+    let activity: ActivityRewardsService;
+    let province: string;
+
+    beforeAll(async () => {
+      activity = ctx.app.get(ActivityRewardsService);
+      province = (await ctx.prisma.geoProvince.findUniqueOrThrow({ where: { code: 'DEV1' } })).publicId;
+    });
+
+    const onActivity = (e: DomainEventEnvelope, tx: never) => activity.onActivityEvent(e, tx);
+    const taxProfile = (token: string, taxId: string) =>
+      as(ctx, token)
+        .post('/v1/store/tax-profiles', {
+          taxType: 'juristic',
+          name: 'บริษัท ทดสอบแต้ม จำกัด',
+          taxId,
+          branchType: 'head_office',
+          line1: '1 ถนนทดสอบ',
+          provinceId: province,
+          postcode,
+        })
+        .expect(201);
+    const entries = (userId: bigint, entryType: string) =>
+      ctx.prisma.pointsEntry.findMany({ where: { userId, entryType: entryType as never } });
+    const tasksOf = async (token: string) =>
+      (await as(ctx, token).get('/v1/store/loyalty/tasks').expect(200)).body as {
+        tasks: {
+          code: string;
+          points: number;
+          status: string;
+          heldReason: string | null;
+          recommended: boolean;
+        }[];
+        earnedPoints: number;
+        remainingPoints: number;
+        capPoints: number;
+        capRemainingPoints: number;
+        pointValue: string;
+      };
+
+    it('earns each onboarding reward once at the setting value and lists it on the checklist (D-475)', async () => {
+      const { phone, token } = await customerToken(ctx, 21);
+      const user = await userOf(phone);
+      await deliver('customer.registered', user.publicId, (e, tx) => loyalty.onRegistered(e, tx));
+      // OTP sign-up verified the phone: `customer.phone_verified` was emitted with the account.
+      expect(await deliver('customer.phone_verified', user.publicId, onActivity)).toBe(1);
+      await addAddress(ctx, token, postcode);
+      await taxProfile(token, fakeTaxId(ctx, 21));
+      for (let round = 0; round < 2; round++) {
+        await deliver('customer.address_created', user.publicId, onActivity);
+        await deliver('customer.tax_profile_created', user.publicId, onActivity);
+        await deliver('customer.phone_verified', user.publicId, onActivity);
+      }
+      expect((await entries(user.id, 'earn_phone_verified')).map((e) => e.points)).toEqual([8]);
+      expect((await entries(user.id, 'earn_address')).map((e) => e.points)).toEqual([8]);
+      expect((await entries(user.id, 'earn_tax_profile')).map((e) => [e.points, e.status])).toEqual([
+        [40, 'available'],
+      ]);
+      // P10: every credited reward is one `points.issued`.
+      expect(
+        await ctx.prisma.domainEvent.count({ where: { type: 'points.issued', aggregateId: user.publicId } }),
+      ).toBe(4);
+
+      const list = await tasksOf(token);
+      const byCode = Object.fromEntries(list.tasks.map((t) => [t.code, t]));
+      expect(byCode['signup']).toMatchObject({ status: 'done', points: 20 });
+      expect(byCode['phone_verified']).toMatchObject({ status: 'done', points: 8 });
+      expect(byCode['address']).toMatchObject({ status: 'done', points: 8 });
+      expect(byCode['tax_profile']).toMatchObject({ status: 'done', points: 40 });
+      expect(byCode['packaging_profile']).toMatchObject({ status: 'todo', points: 40, recommended: true });
+      expect(list.tasks.filter((t) => t.recommended)).toHaveLength(1);
+      expect(list).toMatchObject({
+        earnedPoints: 76,
+        capPoints: 600,
+        capRemainingPoints: 524,
+        pointValue: '2.50',
+      });
+      // Done tasks come last; the web owns copy and routes, so no title or href is sent.
+      expect(list.tasks.slice(-4).every((t) => t.status === 'done')).toBe(true);
+      expect(Object.keys(list.tasks[0]!).sort()).toEqual(
+        ['code', 'doneAt', 'heldReason', 'points', 'recommended', 'status'].sort(),
+      );
+
+      // The partial unique index refuses a second one-off reward even past the service.
+      const [first] = await entries(user.id, 'earn_address');
+      await expect(
+        ctx.prisma.pointsEntry.create({
+          data: {
+            userId: user.id,
+            entryType: 'earn_address',
+            points: 8,
+            pointValue: first!.pointValue,
+            bahtValue: first!.bahtValue,
+            status: 'available',
+          },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it('rewards LINE, Google and Apple links once per provider; a pre-P1 LINE reward counts', async () => {
+      const { phone } = await customerToken(ctx, 22);
+      const user = await userOf(phone);
+      const earn = (provider: 'line' | 'google' | 'apple') =>
+        ctx.prisma.withTx((tx) => activity.earn(tx, user, 'earn_identity_link', provider));
+      expect((await earn('google')).outcome).toBe('credited');
+      expect((await earn('google')).outcome).toBe('skipped');
+      expect((await earn('apple')).outcome).toBe('credited');
+      await ctx.prisma.withTx((tx) =>
+        loyalty.reward(tx, user.id, 'earn_line_link', '20.00', {}, systemActor('e2e')),
+      );
+      expect(await earn('line')).toEqual({ outcome: 'skipped', reason: 'already_earned' });
+      const links = await entries(user.id, 'earn_identity_link');
+      expect(links.map((e) => (e.meta as { provider: string }).provider).sort()).toEqual(['apple', 'google']);
+    });
+
+    it('saves the packaging profile, earns its reward once and never 404s (D-475)', async () => {
+      const { phone, token } = await customerToken(ctx, 23);
+      const user = await userOf(phone);
+      const empty = await as(ctx, token).get('/v1/store/loyalty/packaging-profile').expect(200);
+      expect(empty.body).toEqual({
+        monthlyBoxVolume: null,
+        productCategories: null,
+        shipToRegions: null,
+        peakMonths: null,
+        purposeAccepted: null,
+        completedAt: null,
+        updatedAt: null,
+      });
+      const body = {
+        monthlyBoxVolume: '500_2000',
+        productCategories: ['food', 'cosmetics'],
+        shipToRegions: ['bangkok_metro', 'north'],
+        peakMonths: [12, 11],
+        purposeAccepted: true,
+      };
+      await as(ctx, token)
+        .put('/v1/store/loyalty/packaging-profile', { ...body, purposeAccepted: false })
+        .expect(422);
+      await as(ctx, token)
+        .put('/v1/store/loyalty/packaging-profile', { ...body, productCategories: ['toys'] })
+        .expect(422);
+      const saved = await as(ctx, token).put('/v1/store/loyalty/packaging-profile', body).expect(200);
+      expect(saved.body).toMatchObject({ ...body, peakMonths: [11, 12], completedAt: expect.any(String) });
+      const again = await as(ctx, token)
+        .put('/v1/store/loyalty/packaging-profile', { ...body, monthlyBoxVolume: 'gt_10000' })
+        .expect(200);
+      expect(again.body).toMatchObject({ monthlyBoxVolume: 'gt_10000', completedAt: saved.body.completedAt });
+      expect(
+        await ctx.prisma.domainEvent.count({
+          where: { type: 'customer.packaging_profile_completed', aggregateId: user.publicId },
+        }),
+      ).toBe(1);
+      await deliver('customer.packaging_profile_completed', user.publicId, onActivity);
+      await deliver('customer.packaging_profile_completed', user.publicId, onActivity);
+      expect((await entries(user.id, 'earn_packaging_profile')).map((e) => e.points)).toEqual([40]);
+      // Customer audience only.
+      const cs = await staffToken(ctx, 'cs');
+      await as(ctx, cs).get('/v1/store/loyalty/packaging-profile').expect(403);
+      await as(ctx, cs).get('/v1/store/loyalty/tasks').expect(403);
+    });
+
+    it('emits customer.profile_completed once the profile is saved by the customer with a verified phone', async () => {
+      const { phone, token } = await customerToken(ctx, 24);
+      const user = await userOf(phone);
+      const got = await as(ctx, token).get('/v1/store/customer-profile').expect(200);
+      await as(ctx, token)
+        .patch('/v1/store/customer-profile', { customerType: 'juristic', displayName: 'ร้านทดสอบแต้ม' })
+        .set('If-Match', got.headers['etag'] as string)
+        .expect(200);
+      const completed = () =>
+        ctx.prisma.domainEvent.count({
+          where: { type: 'customer.profile_completed', aggregateId: user.publicId },
+        });
+      expect(await completed()).toBe(1);
+      await ctx.prisma.withTx((tx) =>
+        ctx.app.get(CustomersService).completeProfileIfReady(tx, user.id, systemActor('e2e')),
+      );
+      expect(await completed()).toBe(1);
+      await deliver('customer.profile_completed', user.publicId, onActivity);
+      expect((await entries(user.id, 'earn_profile_completed')).map((e) => e.points)).toEqual([20]);
+    });
+
+    it('credits the 600th activity point and refuses the 601st with an audit note (D-476)', async () => {
+      const { phone, token } = await customerToken(ctx, 25);
+      const user = await userOf(phone);
+      // 592 bonus points this year (counted by the cap like any activity reward).
+      await ctx.prisma.withTx(async (tx) => {
+        const bonus = await tx.pointsEntry.create({
+          data: {
+            userId: user.id,
+            entryType: 'earn_bonus',
+            points: 592,
+            pointValue: '2.500000',
+            bahtValue: '1480.00',
+            status: 'available',
+            expiresAt: new Date(Date.now() + 300 * DAY),
+          },
+        });
+        await tx.pointsLot.create({
+          data: {
+            earnEntryId: bonus.id,
+            userId: user.id,
+            points: 592,
+            remaining: 592,
+            expiresAt: bonus.expiresAt!,
+          },
+        });
+      });
+      await addAddress(ctx, token, postcode);
+      await deliver('customer.address_created', user.publicId, onActivity);
+      expect((await entries(user.id, 'earn_address')).map((e) => e.points)).toEqual([8]);
+      await taxProfile(token, fakeTaxId(ctx, 25));
+      await deliver('customer.tax_profile_created', user.publicId, onActivity);
+      expect(await entries(user.id, 'earn_tax_profile')).toEqual([]);
+      const refused = await ctx.prisma.auditLog.findFirstOrThrow({
+        where: { action: 'loyalty.activity_reward_refused', resourcePublicId: user.publicId },
+      });
+      expect(refused).toMatchObject({ category: 'finance', outcome: 'denied' });
+      expect(refused.data).toMatchObject({ entryType: 'earn_tax_profile', points: 40, usedPoints: 600 });
+      const list = await tasksOf(token);
+      expect(list).toMatchObject({ capRemainingPoints: 0, remainingPoints: 0 });
+    });
+
+    it('holds a reward whose tax ID is another account’s for Marketing: approve credits, reject reverses (D-477)', async () => {
+      const shared = fakeTaxId(ctx, 26);
+      const first = await customerToken(ctx, 26);
+      const firstUser = await userOf(first.phone);
+      await taxProfile(first.token, shared);
+      await deliver('customer.tax_profile_created', firstUser.publicId, onActivity);
+      expect((await entries(firstUser.id, 'earn_tax_profile'))[0]?.status).toBe('available');
+
+      const marketing = await staffToken(ctx, 'marketing');
+      const holdFor = async (n: number) => {
+        const c = await customerToken(ctx, n);
+        const u = await userOf(c.phone);
+        await taxProfile(c.token, shared);
+        await deliver('customer.tax_profile_created', u.publicId, onActivity);
+        const [held] = await entries(u.id, 'earn_tax_profile');
+        expect(held).toMatchObject({ status: 'pending', points: 40, availableAt: null });
+        expect(held!.meta).toMatchObject({ reason: 'held_duplicate_identity', matches: ['tax_id'] });
+        const request = await ctx.prisma.approvalRequest.findFirstOrThrow({
+          where: { subjectType: 'points_entry', subjectId: held!.id },
+          include: { policy: true },
+        });
+        expect(request.policy.key).toBe(REWARD_REVIEW_POLICY);
+        // The customer sees "held" only — no other account, no reason beyond the enum.
+        const list = await tasksOf(c.token);
+        expect(list.tasks.find((t) => t.code === 'tax_profile')).toMatchObject({
+          status: 'held',
+          heldReason: 'duplicate_identity',
+          recommended: false,
+        });
+        expect(JSON.stringify(list)).not.toContain(firstUser.publicId);
+        // No credit date: the hourly credit job (`available_at <= now`) never picks it up.
+        return { c, u, held: held!, request };
+      };
+
+      const approved = await holdFor(27);
+      await as(ctx, marketing)
+        .post(`/v1/admin/approvals/${approved.request.publicId}/actions/approve`, {})
+        .expect(200);
+      await deliver('approval.approved', approved.request.publicId, (e, tx) =>
+        activity.onReviewOutcome(e, tx),
+      );
+      const credited = await ctx.prisma.pointsEntry.findUniqueOrThrow({
+        where: { id: approved.held.id },
+        include: { lot: true },
+      });
+      expect(credited).toMatchObject({ status: 'available', lot: expect.objectContaining({ points: 40 }) });
+      expect(
+        await ctx.prisma.domainEvent.count({
+          where: { type: 'points.issued', aggregateId: approved.u.publicId },
+        }),
+      ).toBeGreaterThanOrEqual(1);
+      expect((await tasksOf(approved.c.token)).tasks.find((t) => t.code === 'tax_profile')?.status).toBe(
+        'done',
+      );
+
+      const rejected = await holdFor(28);
+      await as(ctx, marketing)
+        .post(`/v1/admin/approvals/${rejected.request.publicId}/actions/reject`, { comment: 'บัญชีซ้ำ' })
+        .expect(200);
+      await deliver('approval.rejected', rejected.request.publicId, (e, tx) =>
+        activity.onReviewOutcome(e, tx),
+      );
+      expect(
+        (await ctx.prisma.pointsEntry.findUniqueOrThrow({ where: { id: rejected.held.id } })).status,
+      ).toBe('reversed');
+      expect(await ctx.prisma.pointsLot.count({ where: { earnEntryId: rejected.held.id } })).toBe(0);
+      expect((await tasksOf(rejected.c.token)).tasks.find((t) => t.code === 'tax_profile')).toBeUndefined();
+    });
   });
 });
