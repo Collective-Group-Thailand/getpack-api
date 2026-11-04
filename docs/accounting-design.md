@@ -115,6 +115,18 @@ rewards credited at once are in the liability roll-forward from the month they w
 outstanding points at `loyalty.expected_redemption_rate_pct` in force (60 %, `pending_cpa`) and shows ledger 2330 and
 account 6120 of the period beside it (memo only — never in the statement's lines or totals).
 
+**Note — P3 reward catalogue (D-498, D-500, D-504, 2026-11-05).** Redeeming a catalogue reward is `points.redeemed`
+with context `catalogue` → **P11** (Dr 2330 · Cr 4930 at the points' baht value; no order group yet, the journal carries
+the customer and the points entry). The coupon's discount, when used on an order, is a discount line of source
+`points_reward` → **P09** (Dr 4930 · Cr revenue on the delivery document; P09 version 2 maps `points_reward` like
+`points_redemption`), so 4930 rolls forward to zero for a used coupon. Cancelling an unused coupon within 7 days is
+`points.redemption_reversed` → **P11R** (Dr 4930 · Cr 2330) for the points that came back to unexpired lots. An unused
+coupon that expires — or the share of a cancelled one whose lots had expired — is `reward.coupon_expired` → **P12C**
+(new: Dr 4930 · Cr 4990 at the redemption's baht value). Tier-perk coupons (D-500) spend no points: their discount is a
+normal promotion (4910, P09) and P12C posts nothing for them (baht value 0). Early-pay points (D-499) are an `earn_bonus`
+credited with the order's points → P10 as every earning. D-504: the checkout's margin guard now uses a reorder's
+actual job cost and refuses a discount stack below the floor, so no order is placed with a negative margin.
+
 ## 6. Sub-ledgers & processes
 - **Customer AR**: instalment schedule per order/group, dunning (LINE/email reminders), credit limits & overdue blocking (B2B), aging, statements, store-credit wallet, customer WHT certificate tracking.
 - **Supplier AP**: factory PO (system cost snapshot), GR from POD + quantity, generated billing statement → factory confirmation → factory tax invoice captured → payable; claim deductions; retention; vendor statements; 50 ทวิ generation.
