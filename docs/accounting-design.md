@@ -94,6 +94,14 @@ Notation: Dr / Cr, amounts incl. VAT where stated. Nature = hire of work unless 
 | P30 | Bad-debt allowance / write-off | Dr 6130 · Cr 1219 ; write-off Dr 1219 · Cr 1210 |
 Each rule is data (`posting_rules` + versions) with unit tests: every event fixture must produce a balanced entry, the expected accounts, and the expected tax report lines.
 
+**Note — P1 activity rewards (D-475…D-477, 2026-11-04).** The onboarding rewards (`earn_identity_link`,
+`earn_phone_verified`, `earn_profile_completed`, `earn_tax_profile`, `earn_address`, `earn_brand_kit`,
+`earn_first_design`, `earn_team_invite`, `earn_packaging_profile`, `earn_line_oa_friend`) post exactly like the sign-up
+reward: one `points.issued` event when the reward is credited → P10 (Dr 6120 · Cr 2330 at bahtValue × expected
+redemption rate). P10 does not switch on the entry type, so no rule changed. A reward held for Marketing review (D-477)
+is `pending` and posts nothing until it is approved (then P10); a rejected one is reversed while pending and never
+posts. The D-476 cap (600 points per rolling 365 days, activity + bonus) bounds the 6120 expense per account.
+
 ## 6. Sub-ledgers & processes
 - **Customer AR**: instalment schedule per order/group, dunning (LINE/email reminders), credit limits & overdue blocking (B2B), aging, statements, store-credit wallet, customer WHT certificate tracking.
 - **Supplier AP**: factory PO (system cost snapshot), GR from POD + quantity, generated billing statement → factory confirmation → factory tax invoice captured → payable; claim deductions; retention; vendor statements; 50 ทวิ generation.
