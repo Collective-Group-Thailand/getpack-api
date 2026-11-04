@@ -1,6 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import {
+  EarnTaskDto,
+  EarnTasksDto,
+  PACKAGING_PROFILE_EXAMPLE,
+  PackagingProfileDto,
+  PutPackagingProfileDto,
+  TASKS_EXAMPLE,
+} from '@modules/loyalty/activity-rewards.dto';
+
 /**
  * Factory confidentiality on the storefront (D-435, GLOBAL-RULES §1, D-050): no `/v1/store/*` response — public,
  * customer or sales agent — carries a field about the factories that make getpack orders: their ids, names, codes,
@@ -237,5 +246,38 @@ describe('storefront responses never carry factory data (D-435, GLOBAL-RULES §1
     expect(exampleStringsOf({ example: { statusLabelAdminTh: 'รอโรงงานรับงาน' } })).toContain(
       'รอโรงงานรับงาน',
     );
+  });
+});
+
+/** `@nestjs/swagger`'s metadata key for a DTO's documented property names (`DECORATORS.API_MODEL_PROPERTIES_ARRAY`). */
+const SWAGGER_PROPERTIES = 'swagger/apiModelPropertiesArray';
+
+/** P1 loyalty (API-CHANGES-P1.md): the earn checklist and the packaging profile are store responses too. */
+describe('P1 loyalty store responses carry no factory data (D-435, GLOBAL-RULES §1)', () => {
+  const P1_OPERATIONS = [
+    'store.loyalty.tasks',
+    'store.loyalty.packagingProfile.get',
+    'store.loyalty.packagingProfile.put',
+  ];
+
+  it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
+    const ids = new Set(storeOperations.map(({ operation }) => operation.operationId));
+    expect(P1_OPERATIONS.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it('declare no factory field and show no factory word in their DTOs and examples', () => {
+    const fields = [EarnTasksDto, EarnTaskDto, PackagingProfileDto, PutPackagingProfileDto].flatMap((dto) =>
+      ((Reflect.getMetadata(SWAGGER_PROPERTIES, dto.prototype) as string[] | undefined) ?? []).map(
+        (name) => `${dto.name}.${name.replace(/^:/, '')}`,
+      ),
+    );
+    expect(fields.length).toBeGreaterThan(15);
+    expect(fields.filter((f) => FORBIDDEN.test(f.split('.').pop()!))).toEqual([]);
+    const texts = exampleStringsOf({ example: [TASKS_EXAMPLE, PACKAGING_PROFILE_EXAMPLE] });
+    expect(texts.length).toBeGreaterThan(5);
+    expect(texts.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+    expect(
+      exampleKeysOf({ example: [TASKS_EXAMPLE, PACKAGING_PROFILE_EXAMPLE] }).filter((k) => FORBIDDEN.test(k)),
+    ).toEqual([]);
   });
 });

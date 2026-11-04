@@ -2,6 +2,7 @@ import { MoneyDecimal } from '@common/money/money';
 import fc from 'fast-check';
 
 import {
+  activityCapCheck,
   earnPoints,
   pointsAfterRefund,
   pointsForBaht,
@@ -90,5 +91,21 @@ describe('points maths (D-130…D-134)', () => {
       points: 0,
       reason: 'below_minimum',
     });
+  });
+
+  it('D-476: the activity cap admits the 600th point and refuses the 601st, never splitting a reward', () => {
+    const cap = pointsForBaht('1500.00', '2.50');
+    expect(cap).toBe(600);
+    expect(activityCapCheck(592, 8, cap)).toEqual({ allowed: true, remainingPoints: 8 });
+    expect(activityCapCheck(593, 8, cap)).toEqual({ allowed: false, remainingPoints: 7 });
+    expect(activityCapCheck(600, 1, cap)).toEqual({ allowed: false, remainingPoints: 0 });
+    expect(activityCapCheck(0, 0, cap).allowed).toBe(false);
+    expect(activityCapCheck(700, 8, cap)).toEqual({ allowed: false, remainingPoints: 0 });
+    fc.assert(
+      fc.property(fc.nat(1000), fc.integer({ min: 1, max: 200 }), (used, points) => {
+        const { allowed } = activityCapCheck(used, points, cap);
+        expect(allowed).toBe(used + points <= cap);
+      }),
+    );
   });
 });
