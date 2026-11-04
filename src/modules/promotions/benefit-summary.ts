@@ -40,9 +40,9 @@ export function benefitSummary(benefit: unknown): { th: string; en: string } {
         en: `${String(b['rounds'])} free revision rounds`,
       };
     case 'points_multiplier':
-      return { th: `คะแนน x${String(b['multiplier'])}`, en: `${String(b['multiplier'])}× points` };
+      return { th: `แต้ม x${String(b['multiplier'])}`, en: `${String(b['multiplier'])}× points` };
     case 'bonus_points':
-      return { th: `รับคะแนนพิเศษ ${String(b['points'])} คะแนน`, en: `${String(b['points'])} bonus points` };
+      return { th: `รับแต้มพิเศษ ${String(b['points'])} แต้ม`, en: `${String(b['points'])} bonus points` };
     case 'free_shipping':
       return { th: 'ส่งฟรี', en: 'Free shipping' };
     case 'free_design':

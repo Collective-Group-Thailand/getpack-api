@@ -24,7 +24,7 @@ describe('benefitSummary (U-B0.2)', () => {
       en: '1000+ pieces: 5% off; 5000+ pieces: 8% off',
     });
     expect(benefitSummary({ type: 'free_shipping' }).en).toBe('Free shipping');
-    expect(benefitSummary({ type: 'bonus_points', points: 50 }).th).toBe('รับคะแนนพิเศษ 50 คะแนน');
+    expect(benefitSummary({ type: 'bonus_points', points: 50 }).th).toBe('รับแต้มพิเศษ 50 แต้ม');
     expect(benefitSummary(null)).toEqual({ th: '—', en: '—' });
   });
 });

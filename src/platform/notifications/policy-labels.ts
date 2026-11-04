@@ -35,6 +35,7 @@ const LABELS: Record<string, { th: string; en: string }> = {
   company_order_approval: { th: 'คำสั่งซื้อของบริษัท', en: 'company order' },
   referral_review: { th: 'ตรวจสอบการแนะนำเพื่อน', en: 'referral review' },
   loyalty_reward_review: { th: 'ตรวจสอบแต้มสะสมที่รอตรวจสอบ', en: 'held points review' },
+  showcase_consent_review: { th: 'ตรวจสอบการขอแสดงผลงานลูกค้า', en: 'showcase consent review' },
   recurring_journal: { th: 'รายการบัญชีประจำ', en: 'recurring journal' },
   style_library_change: { th: 'เปลี่ยนคลังแบบกล่อง', en: 'style library change' },
 };

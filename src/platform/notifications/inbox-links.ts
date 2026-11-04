@@ -20,6 +20,12 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     quote: () => '/account/quotes',
     // D-459: a finished file check opens its workspace on the upload page.
     file_check: (id) => `/studio/upload?check=${id}`,
+    // P2 (D-490…D-493): the reorder reminder, a survey, the showcase consent, points (win-back, data refresh).
+    reorder_reminder: () => '/account/replenishment',
+    survey_instance: (id) => `/account/surveys/${id}`,
+    showcase_consent: () => '/account/showcase',
+    user: (_id, p) =>
+      p['dueOn'] !== undefined ? '/account/confirm-data' : p['expiresOn'] !== undefined ? '/account/points' : null,
     conversation: (id) => `/account/messages/${id}`,
     claim: (id, p) =>
       typeof p['orderId'] === 'string' ? `/account/orders/${p['orderId']}/claims/${id}` : null,
@@ -37,6 +43,7 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     shipment: (id) => `/shipments/${id}`,
     company: (id) => `/companies/${id}`,
     approval_request: (id) => `/approvals/${id}`,
+    showcase_consent: () => '/approvals?policy=showcase_consent_review',
     price_proposal: (id) => `/partners/proposals/${id}`,
     billing_statement: (id) => `/finance/payables/statements/${id}`,
     purchase_order: (id) => `/finance/payables/purchase-orders/${id}`,

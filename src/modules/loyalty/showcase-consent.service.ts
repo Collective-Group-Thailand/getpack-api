@@ -189,7 +189,7 @@ export class ShowcaseConsentService {
       row,
       row.user.publicId,
       'showcase_consent.decided',
-      { outcome: approved ? 'approved' : 'rejected', points },
+      { outcome: approved ? 'approved' : 'rejected', approved, points },
       systemActor('loyalty.showcase_review'),
     );
   }

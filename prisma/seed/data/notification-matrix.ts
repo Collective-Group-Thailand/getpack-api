@@ -385,12 +385,84 @@ const ROWS: Row[] = [
   C(
     'points.expiring',
     ['email'],
-    { th: 'คะแนนสะสมใกล้หมดอายุ', en: 'Points about to expire' },
+    // D-489: customer copy says "แต้ม" (new databases; the seed never overwrites an existing template).
+    { th: 'แต้มสะสมใกล้หมดอายุ', en: 'Points about to expire' },
     {
-      th: 'คะแนนสะสมบางส่วนของคุณจะหมดอายุเร็ว ๆ นี้ ใช้เป็นส่วนลดได้ที่ getpack',
+      th: 'แต้มสะสมบางส่วนของคุณจะหมดอายุเร็ว ๆ นี้ ใช้เป็นส่วนลดได้ที่ getpack',
       en: 'Some of your points expire soon; use them as a discount on getpack',
     },
-    'Customer: points expiring (D-130)',
+    'Customer: points expiring (D-130, D-489)',
+  ),
+  // P2 lifecycle and engagement (PLAN §2.2–§2.3, plans/P2-PLAN.md §5): marketing — consent, opt-out and quiet hours
+  // apply (D-144); the static dates are the store's own words (no countdown, D-481).
+  {
+    ...C(
+      'reorder.reminder',
+      ['email', 'line'],
+      {
+        th: 'ใกล้ถึงเวลาสั่ง{{payload.productTypeNameTh}}อีกครั้ง',
+        en: 'Time to reorder your {{payload.productTypeNameEn}} soon',
+      },
+      {
+        th: 'สั่งซ้ำภายใน {{payload.windowDays}} วัน รับแต้ม ×{{payload.multiplier}} (ถึง {{payload.endsOn}}) คำสั่งซื้อล่าสุด {{payload.orderCode}}',
+        en: 'Reorder within {{payload.windowDays}} days for ×{{payload.multiplier}} points (until {{payload.endsOnEn}}); last order {{payload.orderCode}}',
+      },
+      'Customer: P2 reorder reminder 14 days before the predicted stock-out, with the ×1.5 points window (D-492) — marketing (D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'สั่งซ้ำ', en: 'Reorder' },
+  },
+  {
+    ...C(
+      'loyalty.winback_bonus',
+      ['email', 'line'],
+      { th: 'เราเก็บ {{payload.points}} แต้มไว้ให้คุณ', en: 'We kept {{payload.points}} points for you' },
+      {
+        th: 'ใช้เป็นส่วนลดได้ถึง {{payload.expiresOn}}',
+        en: 'Use them as a discount until {{payload.expiresOnEn}}',
+      },
+      'Customer: win-back bonus lot after 90 days without an order, expiring in 30 days (D-493) — marketing (D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'ดูแต้มของฉัน', en: 'My points' },
+  },
+  {
+    ...C(
+      'survey.available',
+      ['email', 'line'],
+      { th: 'ขอเวลา 1 นาที บอกเราหน่อย', en: 'One minute to tell us?' },
+      {
+        th: 'ตอบแบบสอบถามสั้น ๆ{{#if payload.points}} รับ {{payload.points}} แต้ม{{/if}}',
+        en: 'Answer a short survey{{#if payload.points}} and get {{payload.points}} points{{/if}}',
+      },
+      'Customer: an in-app survey opened (post-delivery or quarterly, D-491) — marketing (D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'ตอบแบบสอบถาม', en: 'Answer the survey' },
+  },
+  {
+    ...C(
+      'loyalty.data_refresh_due',
+      ['email', 'line'],
+      { th: 'ข้อมูลบริษัทและที่อยู่ยังถูกต้องไหม', en: 'Are your company details still right?' },
+      {
+        th: 'ตรวจและยืนยันข้อมูล{{#if payload.points}} รับ {{payload.points}} แต้ม{{/if}}',
+        en: 'Check and confirm your details{{#if payload.points}} for {{payload.points}} points{{/if}}',
+      },
+      'Customer: the yearly data refresh is due (D-490) — marketing (D-144)',
+    ),
+    category: 'marketing',
+    linkLabel: { th: 'ตรวจข้อมูล', en: 'Check my details' },
+  },
+  C(
+    'showcase_consent.decided',
+    ['email'],
+    { th: 'ผลการพิจารณาการแสดงผลงานของคุณ', en: 'About showing your work' },
+    {
+      th: '{{#if payload.approved}}เราได้รับความยินยอมให้แสดงผลงานของคุณแล้ว{{#if payload.points}} รับ {{payload.points}} แต้ม{{/if}} ขอบคุณที่ไว้วางใจ getpack{{else}}ขอบคุณที่ยินยอมให้แสดงผลงาน ครั้งนี้เรายังไม่ได้นำผลงานไปแสดง{{/if}}',
+      en: '{{#if payload.approved}}Thank you: we may now show your work{{#if payload.points}} and you get {{payload.points}} points{{/if}}.{{else}}Thank you for your consent; we will not show your work this time.{{/if}}',
+    },
+    'Customer: Marketing decided a showcase consent (D-490) — transactional',
   ),
   // P1.5 saved-quotation recovery (D-484, PLAN §3.5.4): marketing — consent, opt-out and quiet hours apply (D-144).
   {
@@ -423,6 +495,17 @@ const ROWS: Row[] = [
   },
 
   // --- staff teams -----------------------------------------------------------------------------------------
+  T(
+    'showcase_consent.submitted',
+    'marketing',
+    ['in_app', 'line'],
+    { th: 'คำขอแสดงผลงานลูกค้ารอตรวจ', en: 'A showcase consent to review' },
+    {
+      th: 'ลูกค้าให้ความยินยอมแสดงผลงาน รอตรวจในคิวอนุมัติ (showcase_consent_review)',
+      en: 'A customer consented to show their work; it waits in the approvals queue (showcase_consent_review)',
+    },
+    'Marketing: a showcase consent waits for review (D-490)',
+  ),
   T(
     'order_group.placed',
     'cs',
