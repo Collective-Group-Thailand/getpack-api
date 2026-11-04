@@ -307,7 +307,8 @@ export class NotYetCodeDto {
     description:
       '`min_quantity`, `min_order_value`, `product_type`, `first_order_only`, `segment`, `channel`, `zone`, ' +
       '`payment_method`, `not_combinable`, `used_up`, `too_many_codes`, `capped`, `cart_empty`, `cart_unavailable`, ' +
-      '`audience`, `product_type_count` (P2)',
+      '`audience`, `product_type_count` (P2), `no_sample_line`, `addon_not_selected`, `rush_unavailable`, ' +
+      '`no_design_service`, `points_cap` (P3, D-497)',
   })
   reason!: string;
 

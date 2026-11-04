@@ -8,7 +8,7 @@ import { MoneyDecimal, type MoneyValue } from '@common/money/money';
 const D = (v: MoneyValue | string | number) => new MoneyDecimal(v.toString());
 
 export interface TierRule {
-  tier: 'member' | 'silver' | 'gold';
+  tier: 'member' | 'silver' | 'gold' | 'platinum';
   minSpend12m: string;
   multiplier: string;
 }
@@ -58,8 +58,16 @@ export function redeemablePoints(opts: {
   maxPctOfOrder: string;
   minimumBaht: string;
   marginRoom: MoneyValue | string;
+  /** D-498: reward-catalogue coupon discounts already on the order count toward the same % cap. */
+  rewardDiscounts?: MoneyValue | string;
 }): { points: number; reason: 'ok' | 'below_minimum' | 'capped_pct' | 'capped_margin' | 'capped_balance' } {
-  const byPct = D(opts.orderValue).mul(opts.maxPctOfOrder).div(100);
+  const byPct = MoneyDecimal.max(
+    D(opts.orderValue)
+      .mul(opts.maxPctOfOrder)
+      .div(100)
+      .sub(D(opts.rewardDiscounts ?? '0')),
+    D(0),
+  );
   const caps: [number, 'capped_pct' | 'capped_margin' | 'capped_balance'][] = [
     [D(byPct).div(opts.pointValue).floor().toNumber(), 'capped_pct'],
     [MoneyDecimal.max(D(opts.marginRoom), D(0)).div(opts.pointValue).floor().toNumber(), 'capped_margin'],

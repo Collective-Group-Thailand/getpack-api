@@ -76,6 +76,18 @@ export function promotionDto(
     heroImageFileId: p.heroImage?.publicId ?? null,
     heroImageUrl: imageUrl(p.heroImage?.publicId),
     systemKey: p.systemKey,
+    benefitSchemaVersion: p.benefitSchemaVersion,
+    origin: p.origin,
+    capacityDeal: p.capacityDeal
+      ? {
+          weekStart: p.capacityDeal.weekStart.toISOString().slice(0, 10),
+          productTypeCode: p.capacityDeal.productType.code,
+          freePct: p.capacityDeal.freePct.toFixed(2),
+          approval: p.capacityDeal.approvalRequest
+            ? { id: p.capacityDeal.approvalRequest.publicId, status: p.capacityDeal.approvalRequest.status }
+            : null,
+        }
+      : null,
     updatedAt: toBangkokIso(p.updatedAt),
   };
 }

@@ -41,7 +41,13 @@ export const BENEFIT_TYPES = [
   'free_mockup',
   'points_multiplier',
   'bonus_points',
+  // benefit v2 (D-497)
+  'free_sample',
+  'free_rush',
+  'free_addon',
+  'revision_round',
 ] as const;
+export const PROMOTION_ORIGINS = ['manual', 'system', 'capacity_deal'] as const;
 const MONEY = /^\d{1,12}(\.\d{1,2})?$/;
 
 const IDS = {
@@ -422,6 +428,18 @@ export class CreatePromotionDto {
   @IsObject()
   benefit!: Record<string, unknown>;
 
+  @ApiPropertyOptional({
+    enum: [1, 2],
+    enumName: 'PromotionBenefitSchemaVersion',
+    example: 1,
+    description:
+      'Benefit schema (D-497): 2 adds `free_sample`, `free_rush`, `free_addon`, `revision_round` and a capped ' +
+      '`free_shipping`; inferred when absent; a v2 benefit sent as 1 is refused (`version_required`)',
+  })
+  @IsOptional()
+  @IsIn([1, 2])
+  benefitSchemaVersion?: 1 | 2;
+
   @ApiPropertyOptional({ type: 'integer', nullable: true, example: 1000 })
   @IsOptional()
   @Type(() => Number)
@@ -646,6 +664,18 @@ export class UpdatePromotionDto {
   @IsObject()
   benefit?: Record<string, unknown>;
 
+  @ApiPropertyOptional({
+    enum: [1, 2],
+    enumName: 'PromotionBenefitSchemaVersion',
+    example: 1,
+    description:
+      'Benefit schema (D-497): 2 adds `free_sample`, `free_rush`, `free_addon`, `revision_round` and a capped ' +
+      '`free_shipping`; inferred when absent; a v2 benefit sent as 1 is refused (`version_required`)',
+  })
+  @IsOptional()
+  @IsIn([1, 2])
+  benefitSchemaVersion?: 1 | 2;
+
   @ApiPropertyOptional({ type: 'integer', nullable: true, example: 2000 })
   @IsOptional()
   @Type(() => Number)
@@ -812,8 +842,56 @@ export class PromotionDto {
   })
   systemKey!: string | null;
 
+  @ApiProperty({ type: 'integer', example: 1, description: '1 or 2 (D-497 benefit v2)' })
+  benefitSchemaVersion!: number;
+
+  @ApiProperty({
+    enum: PROMOTION_ORIGINS,
+    enumName: 'PromotionOrigin',
+    example: 'manual',
+    description: 'Who made it (D-502): a person, the system (`systemKey`) or the capacity-deal worker',
+  })
+  origin!: (typeof PROMOTION_ORIGINS)[number];
+
+  @ApiProperty({
+    type: () => PromotionCapacityDealDto,
+    nullable: true,
+    description: 'Only for `origin = capacity_deal` (D-502); free capacity is per product type only',
+  })
+  capacityDeal!: PromotionCapacityDealDto | null;
+
   @ApiProperty({ format: 'date-time', example: '2026-10-20T10:00:00+07:00' })
   updatedAt!: string;
+}
+
+export class CapacityDealApprovalRefDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000a9001' })
+  id!: string;
+
+  @ApiProperty({
+    enum: ['pending', 'approved', 'rejected', 'withdrawn', 'expired'],
+    enumName: 'CapacityDealApprovalStatus',
+    example: 'pending',
+  })
+  status!: string;
+}
+
+export class PromotionCapacityDealDto {
+  @ApiProperty({ format: 'date', example: '2026-11-09' })
+  weekStart!: string;
+
+  @ApiProperty({ example: 'corrugated_rsc' })
+  productTypeCode!: string;
+
+  @ApiProperty({ example: '41.50', description: 'Free share of next week, aggregated per product type' })
+  freePct!: string;
+
+  @ApiProperty({
+    type: CapacityDealApprovalRefDto,
+    nullable: true,
+    description: '`capacity_deal_publish`; null until a Marketing user requests publication',
+  })
+  approval!: CapacityDealApprovalRefDto | null;
 }
 
 export const PROMOTION_EXAMPLE: PromotionDto = {
@@ -854,6 +932,9 @@ export const PROMOTION_EXAMPLE: PromotionDto = {
   heroImageFileId: null,
   heroImageUrl: null,
   systemKey: null,
+  benefitSchemaVersion: 1,
+  origin: 'manual',
+  capacityDeal: null,
   updatedAt: '2026-10-20T10:00:00+07:00',
 };
 
@@ -885,6 +966,11 @@ export class PromotionListQuery extends PageQuery {
   @IsOptional()
   @IsUUID()
   campaignId?: string;
+
+  @ApiPropertyOptional({ enum: PROMOTION_ORIGINS, enumName: 'PromotionOrigin', description: 'D-502' })
+  @IsOptional()
+  @IsIn(PROMOTION_ORIGINS)
+  origin?: (typeof PROMOTION_ORIGINS)[number];
 }
 
 // --- coupons --------------------------------------------------------------------------------------------

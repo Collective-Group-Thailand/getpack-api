@@ -254,8 +254,10 @@ export class AdminPromotionsController {
   @ApiEndpoint({
     id: 'admin.promotions.list',
     summary: 'List promotions',
-    description: 'Filter by status, kind or campaign; ordered by status then priority (D-053).',
-    implements: ['D-053'],
+    description:
+      'Filter by status, kind, campaign or origin (D-502: `capacity_deal` drafts); ordered by status then priority ' +
+      '(D-053).',
+    implements: ['D-053', 'D-502'],
   })
   @ApiPaginated(PromotionDto, { example: PROMOTION_EXAMPLE })
   @ApiStandardErrors('validation.failed')
@@ -264,6 +266,7 @@ export class AdminPromotionsController {
       ...(q.status && { status: q.status }),
       ...(q.kind && { kind: q.kind }),
       ...(q.campaignId && { campaign: { publicId: q.campaignId } }),
+      ...(q.origin && { origin: q.origin }),
     };
     const [rows, total] = await this.promotions.listPromotions(where, q.page, q.perPage);
     const usage = await this.promotions.usage(rows.map((r) => r.id));

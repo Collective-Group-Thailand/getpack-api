@@ -48,13 +48,18 @@ export type PromotionBenefit =
       tiers: { min: string; pct?: string; amount?: string }[];
       maxAmount?: string;
     }
-  | { type: 'free_shipping' }
+  | { type: 'free_shipping'; maxAmount?: string }
   | { type: 'unit_price_override'; unitPrice: string }
   | { type: 'free_design' }
   | { type: 'free_revision_rounds'; rounds: number }
   | { type: 'free_mockup' }
   | { type: 'points_multiplier'; multiplier: string }
-  | { type: 'bonus_points'; points: number };
+  | { type: 'bonus_points'; points: number }
+  // --- benefit v2 (D-497) ---
+  | { type: 'free_sample'; maxAmount?: string }
+  | { type: 'free_rush'; daysSaved: number }
+  | { type: 'free_addon'; addonCode: string; maxAmount?: string }
+  | { type: 'revision_round'; rounds: number };
 
 export interface PromotionCandidate {
   id: string;
@@ -80,6 +85,13 @@ export interface CartLine {
   /** VAT-exclusive net and the VAT rate of the line. */
   net: string;
   vatPct: string;
+  /** D-497: the line belongs to a standalone sample order (the `samples` extension ran before promotions). */
+  sampleOrder?: boolean;
+  /**
+   * D-497 `free_addon`: the finish / coating codes the line's configuration selects, each with the line net the addon
+   * adds (line net − the quote engine's net of the same configuration without it). Present only when selected.
+   */
+  addons?: Record<string, string>;
 }
 
 export interface CartOrder {
@@ -98,6 +110,11 @@ export interface PromotionContext {
   marginFloorPct: string;
   /** D-494 the customer's audience facts, loaded once per checkout when a candidate has an audience. */
   audience?: AudienceFacts | null;
+  /**
+   * D-497 `free_rush`: per order index, how many working days earlier than its standard promise the production
+   * calendar can ship it (0 or absent = none). Loaded by the checkout only when a candidate is a free rush.
+   */
+  rushDaysAvailable?: Record<number, number>;
 }
 
 export interface LineDiscount {
@@ -113,8 +130,64 @@ export interface LineDiscount {
 
 export interface Perk {
   promotionId: string;
-  type: 'free_design' | 'free_revision_rounds' | 'free_mockup' | 'points_multiplier' | 'bonus_points';
+  type:
+    | 'free_design'
+    | 'free_revision_rounds'
+    | 'free_mockup'
+    | 'points_multiplier'
+    | 'bonus_points'
+    | 'free_rush'
+    | 'revision_round';
   value: string | number | null;
+  /** D-497: the order index a free rush or revision round applies to. */
+  order?: number;
+}
+
+/** D-497 benefit kinds that need benefit schema v2. */
+export const V2_BENEFIT_TYPES = ['free_sample', 'free_rush', 'free_addon', 'revision_round'] as const;
+
+/**
+ * D-497: why a v2 benefit cannot apply to the cart (after the conditions held), or null. `rush_unavailable` replaces
+ * the contract's `capacity` (a store response never names capacity, D-440 — see API-CHANGES-P3.md deviations).
+ */
+export function benefitReason(
+  b: PromotionBenefit,
+  matching: readonly CartLine[],
+  lines: readonly CartLine[],
+  ctx: PromotionContext,
+): string | null {
+  switch (b.type) {
+    case 'free_sample':
+      return matching.some((l) => l.sampleOrder) ? null : 'no_sample_line';
+    case 'free_addon':
+      return matching.some((l) => l.addons?.[b.addonCode] !== undefined) ? null : 'addon_not_selected';
+    case 'free_rush':
+      return rushOrder(b.daysSaved, matching, ctx) === null ? 'rush_unavailable' : null;
+    case 'revision_round':
+      return designOrder(matching, lines) === null ? 'no_design_service' : null;
+    default:
+      return null;
+  }
+}
+
+/** The first order of the matching lines the calendar can ship `daysSaved` working days earlier, or null. */
+export function rushOrder(
+  daysSaved: number,
+  matching: readonly CartLine[],
+  ctx: PromotionContext,
+): number | null {
+  const orders = [...new Set(matching.map((l) => l.order))].sort((a, b) => a - b);
+  return orders.find((o) => (ctx.rushDaysAvailable?.[o] ?? 0) >= daysSaved) ?? null;
+}
+
+/** The first order of the matching lines with a design service (`design_fee` line), or null. */
+export function designOrder(matching: readonly CartLine[], lines: readonly CartLine[]): number | null {
+  const orders = new Set(matching.map((l) => l.order));
+  const hit = lines
+    .filter((l) => l.lineType === 'design_fee' && orders.has(l.order))
+    .map((l) => l.order)
+    .sort((a, b) => a - b);
+  return hit[0] ?? null;
 }
 
 export interface EvaluationResult {
@@ -215,8 +288,36 @@ export function standalone(p: PromotionCandidate, lines: readonly CartLine[]): M
     }
     case 'free_shipping': {
       const orders = new Set(targets.map((l) => l.order));
-      for (const l of lines.filter((x) => x.lineType === 'shipping' && orders.has(x.order)))
-        out.set(key(l), D(l.net));
+      const shipping = lines.filter((x) => x.lineType === 'shipping' && orders.has(x.order));
+      allocate(
+        shipping.map((l) => [key(l), D(l.net)] as const),
+        b.maxAmount ? D(b.maxAmount) : null,
+        out,
+      );
+      break;
+    }
+    case 'free_sample': {
+      // D-497: the product lines of a sample order (the samples extension priced them first).
+      const orders = new Set(targets.filter((l) => l.sampleOrder).map((l) => l.order));
+      // A sample order's mock-up is priced on its product line (checkout line types: product, fees, shipping).
+      const sample = lines.filter((x) => orders.has(x.order) && x.sampleOrder && x.lineType === 'product');
+      allocate(
+        sample.map((l) => [key(l), D(l.net)] as const),
+        b.maxAmount ? D(b.maxAmount) : null,
+        out,
+      );
+      break;
+    }
+    case 'free_addon': {
+      const withAddon = targets.filter((l) => l.addons?.[b.addonCode] !== undefined);
+      allocate(
+        withAddon.map(
+          (l) =>
+            [key(l), MoneyDecimal.min(MoneyDecimal.max(D(l.addons![b.addonCode]!), ZERO), D(l.net))] as const,
+        ),
+        b.maxAmount ? D(b.maxAmount) : null,
+        out,
+      );
       break;
     }
     case 'unit_price_override':
@@ -233,6 +334,24 @@ export function standalone(p: PromotionCandidate, lines: readonly CartLine[]): M
   return out;
 }
 
+/** Each line its wanted amount, in order, until `cap` (null = no cap) is used up. */
+function allocate(
+  wanted: readonly (readonly [string, MoneyValue])[],
+  cap: MoneyValue | null,
+  out: Map<string, MoneyValue>,
+): void {
+  let left = cap;
+  for (const [k, amount] of wanted) {
+    let take = amount;
+    if (left !== null) {
+      take = MoneyDecimal.min(take, left);
+      left = left.sub(take);
+    }
+    if (take.lte(0)) continue;
+    out.set(k, (out.get(k) ?? ZERO).add(take));
+  }
+}
+
 const total = (m: Map<string, MoneyValue>) => [...m.values()].reduce((a, v) => a.add(v), ZERO);
 
 /** Evaluates the candidates over the cart (see file comment for the rules). Pure and order-independent. */
@@ -246,7 +365,9 @@ export function evaluatePromotions(
   const eligible: { p: PromotionCandidate; money: Map<string, MoneyValue> }[] = [];
   const sorted = [...candidates].sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
   for (const p of sorted) {
-    const failed = failedCondition(p.conditions, lines, ctx);
+    const failed =
+      failedCondition(p.conditions, lines, ctx) ??
+      benefitReason(p.benefit, matchingLines(p.conditions, lines), lines, ctx);
     if (failed) rejected.push({ promotionId: p.id, reason: failed });
     else eligible.push({ p, money: standalone(p, lines) });
   }
@@ -318,6 +439,14 @@ export function evaluatePromotions(
         return [{ promotionId: e.p.id, type: b.type, value: b.multiplier }];
       case 'bonus_points':
         return [{ promotionId: e.p.id, type: b.type, value: b.points }];
+      case 'free_rush': {
+        const order = rushOrder(b.daysSaved, matchingLines(e.p.conditions, lines), ctx);
+        return order === null ? [] : [{ promotionId: e.p.id, type: b.type, value: b.daysSaved, order }];
+      }
+      case 'revision_round': {
+        const order = designOrder(matchingLines(e.p.conditions, lines), lines);
+        return order === null ? [] : [{ promotionId: e.p.id, type: b.type, value: b.rounds, order }];
+      }
       default:
         return [];
     }

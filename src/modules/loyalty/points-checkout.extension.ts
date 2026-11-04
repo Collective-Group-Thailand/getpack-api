@@ -69,6 +69,11 @@ export class PointsCheckout implements CheckoutExtension, OnModuleInit {
       maxPctOfOrder: limits.value.maxPctOfOrder,
       minimumBaht: limits.value.minimumBaht,
       marginRoom: rooms.reduce((a, r) => a.add(r), D(0)),
+      // D-498: reward coupons (applied by promotions, order 100) share the 20 % cap with checkout points.
+      rewardDiscounts: draft.orders
+        .flatMap((o) => o.discounts)
+        .filter((d) => d.source === 'points_reward')
+        .reduce((a, d) => a.add(d.amount), D(0)),
     });
     if (result.points === 0) {
       draft.notices.push({

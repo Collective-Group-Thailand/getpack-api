@@ -8,7 +8,11 @@ import {
   type PlacedGroup,
 } from '@modules/checkout/checkout.extensions';
 import { discountLine } from '@modules/checkout/order-pricing';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { CapacityService } from '@modules/partners/capacity/capacity.service';
+import { QuoteEngineService } from '@modules/pricing/quotes/quote-engine.service';
+import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { BusinessCalendarService } from '@platform/calendar/business-calendar.service';
+import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { loadAudienceFacts } from './audience';
@@ -26,6 +30,11 @@ import { type AppliedPromotion, PromotionRedemptions } from './promotion-redempt
 import { ReferralsService } from './referrals.service';
 
 const D = (v: { toString(): string } | string) => new MoneyDecimal(v.toString());
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** D-498: the system promotions behind reward-catalogue coupons (`reward.<code>`). */
+export const REWARD_SYSTEM_KEY_PREFIX = 'reward.';
+const isReward = (row: { systemKey: string | null }) =>
+  row.systemKey?.startsWith(REWARD_SYSTEM_KEY_PREFIX) === true;
 /** Scheme of the customer rate cards; its zones are the ones promotions name (D-053 "shipping zone"). */
 const CUSTOMER_ZONE_SCHEME = 'customer_default';
 
@@ -83,6 +92,7 @@ export function livePromotionWhere(at: Date): Prisma.PromotionWhereInput {
 export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
   readonly key = 'promotions';
   readonly order = 100;
+  private readonly logger = new Logger(PromotionCheckout.name);
 
   constructor(
     private readonly extensions: CheckoutExtensions,
@@ -90,6 +100,10 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     private readonly identity: IdentityFingerprints,
     private readonly redemptions: PromotionRedemptions,
     private readonly referrals: ReferralsService,
+    private readonly capacity: CapacityService,
+    private readonly calendars: BusinessCalendarService,
+    private readonly quoteEngine: QuoteEngineService,
+    private readonly events: DomainEvents,
   ) {}
 
   onModuleInit(): void {
@@ -114,12 +128,16 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     if (usable.length === 0) return;
 
     const floor = await this.settings.at('pricing.margin_floor_pct', { at });
-    const lines = await this.cartLines(draft, db);
+    const benefits = usable.map((c) => c.row.benefit as PromotionBenefit);
+    const addonCodes = [...new Set(benefits.flatMap((b) => (b.type === 'free_addon' ? [b.addonCode] : [])))];
+    const lines = await this.cartLines(draft, db, addonCodes);
     const orders: CartOrder[] = draft.orders.map((o, i) => ({
       order: i,
       buyCostNet: o.buyCostNet ? formatMoney(o.buyCostNet) : null,
     }));
     const ctx = await this.context(draft, db, String(floor.value));
+    // D-497: how much earlier each order could ship, only when a free rush is on the cart.
+    if (benefits.some((b) => b.type === 'free_rush')) ctx.rushDaysAvailable = await this.rushDays(draft, db);
     // D-494: audience facts once per checkout (cached on the draft), only when a candidate has an audience.
     if (usable.some((c) => (c.row.conditions as PromotionConditions | null)?.audience)) {
       const cached = draft.state[AUDIENCE_STATE] as Awaited<ReturnType<typeof loadAudienceFacts>> | undefined;
@@ -142,10 +160,26 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
           params: { promotionId: r.promotionId, code: c.code, reason: r.reason },
         });
     }
+    // D-498 / D-133: reward coupons count toward the 20 % points cap; one over it is not applied (`points_cap`).
+    const limits = (await this.settings.at('loyalty.redemption_limits', { at })).value;
+    const pctCap = D(draft.totals.grossAmount).mul(limits.maxPctOfOrder).div(100);
+    let rewardUsed = D(0);
     const applied: AppliedPromotion[] = [];
     for (const promotionId of result.applied) {
       const c = byId.get(promotionId)!;
       const mine = result.discounts.filter((d) => d.promotionId === promotionId);
+      if (isReward(c.row)) {
+        const gross = mine.reduce((a, d) => a.add(d.amount), D(0));
+        if (rewardUsed.add(gross).gt(pctCap)) {
+          if (c.code)
+            draft.notices.push({
+              code: 'promotion.rejected',
+              params: { promotionId, code: c.code, reason: 'points_cap' },
+            });
+          continue;
+        }
+        rewardUsed = rewardUsed.add(gross);
+      }
       let amount = D(0);
       let capped = D(0);
       for (const d of mine) {
@@ -156,8 +190,10 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
         order.lines[d.line] = discountLine(order.lines[d.line]!, d.amount);
         order.discounts.push({
           lineIndex: d.line,
-          source:
-            c.row.kind === 'coupon'
+          // D-498: a reward-catalogue coupon was paid for with points (P09 → 4930).
+          source: isReward(c.row)
+            ? 'points_reward'
+            : c.row.kind === 'coupon'
               ? 'coupon'
               : c.row.kind === 'referral'
                 ? 'referral'
@@ -188,6 +224,12 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
             },
           });
         continue;
+      }
+      // D-497: a free rush takes `daysSaved` working days off the order's promise (the calendar allowed it).
+      for (const perk of perks.filter((p) => p.type === 'free_rush' && p.order !== undefined)) {
+        const order = draft.orders[perk.order!]!;
+        if (order.earliestShipDate)
+          order.earliestShipDate = await this.rushDate(order.earliestShipDate, Number(perk.value));
       }
       draft.notices.push({
         code: 'promotion.applied',
@@ -222,6 +264,8 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
           benefitSchemaVersion: c.row.benefitSchemaVersion,
           campaignId: c.row.campaign?.publicId ?? null,
           perks,
+          // D-497 perks the order keeps: the order public ids are known only at placement (`placed`).
+          reward: isReward(c.row),
           marginFloorPct: String(floor.value),
           marginFloorVersionId: String(floor.versionId),
         },
@@ -241,6 +285,182 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     const state = draft.state[this.key] as PromotionState | undefined;
     if (!state?.applied.length) return;
     await this.redemptions.reserve(tx, draft, placed, state.applied);
+    await this.keepPerks(tx, draft, placed, state.applied);
+    await this.useRewardCoupons(tx, draft, placed, state.applied);
+  }
+
+  /** D-497: free rush → the order's priority flag; revision rounds are read by design services from the snapshot. */
+  private async keepPerks(
+    tx: Tx,
+    draft: CheckoutDraft,
+    placed: PlacedGroup,
+    applied: readonly AppliedPromotion[],
+  ): Promise<void> {
+    for (const a of applied) {
+      const perks = ((a.snapshot as { perks?: { type: string; value: unknown; order?: number }[] }).perks ??
+        []) as { type: string; value: unknown; order?: number }[];
+      // The order each perk belongs to, by public id, for the subscribers (design services reads revision rounds).
+      if (perks.some((p) => p.order !== undefined)) {
+        const withOrders = perks.map((p) =>
+          p.order === undefined ? p : { ...p, orderId: placed.orders[p.order]?.publicId ?? null },
+        );
+        await tx.promotionRedemption.updateMany({
+          where: { orderGroupId: placed.groupId, promotionId: a.promotionId },
+          data: { snapshot: { ...a.snapshot, perks: withOrders } as Prisma.InputJsonValue },
+        });
+      }
+      for (const perk of perks) {
+        if (perk.type !== 'free_rush' || perk.order === undefined) continue;
+        const order = placed.orders[perk.order];
+        if (!order) continue;
+        await tx.order.update({
+          where: { id: order.id },
+          data: { priorityProduction: true, priorityReason: 'free_rush' },
+        });
+        await this.events.record(
+          tx,
+          {
+            type: 'order.priority_production_set',
+            aggregateType: 'order',
+            aggregateId: order.publicId,
+            payload: { orderId: order.publicId, reason: 'free_rush', daysSaved: perk.value },
+          },
+          draft.actor,
+        );
+      }
+    }
+  }
+
+  /** D-498: a reward coupon used on the order — its redemption becomes `used` (`reward.coupon_used`). */
+  private async useRewardCoupons(
+    tx: Tx,
+    draft: CheckoutDraft,
+    placed: PlacedGroup,
+    applied: readonly AppliedPromotion[],
+  ): Promise<void> {
+    const couponIds = applied.map((a) => a.couponCodeId).filter((id): id is bigint => id !== null);
+    if (couponIds.length === 0) return;
+    const rows = await tx.rewardRedemption.findMany({
+      where: { couponCodeId: { in: couponIds }, status: 'issued' },
+      include: { user: { select: { publicId: true } } },
+    });
+    const firstOrder = placed.orders[0];
+    for (const r of rows) {
+      const discounted = placed.orders.find((o) =>
+        o.draft.discounts.some((d) => d.couponCodeId === r.couponCodeId),
+      );
+      const order = discounted ?? firstOrder;
+      await tx.rewardRedemption.update({
+        where: { id: r.id },
+        data: { status: 'used', usedAt: draft.at, usedOrderId: order?.id ?? null },
+      });
+      await this.events.record(
+        tx,
+        {
+          type: 'reward.coupon_used',
+          aggregateType: 'user',
+          aggregateId: r.user.publicId,
+          payload: {
+            userId: r.user.publicId,
+            redemptionId: r.publicId,
+            orderId: order?.publicId ?? null,
+            groupId: placed.groupPublicId,
+          },
+        },
+        draft.actor,
+      );
+    }
+  }
+
+  /**
+   * D-497: per order, the working days the order could ship earlier than its standard promise — the days between the
+   * first day production can start (`CapacityService.nextAvailable`) and the promise, less one production day; 0 when
+   * the order has no promise or no producer yet, or capacity is not configured. Never more than 5 (the schema bound).
+   */
+  private async rushDays(draft: CheckoutDraft, db: Tx): Promise<Record<number, number>> {
+    const calendar = await this.calendars.calendar();
+    const out: Record<number, number> = {};
+    for (const [i, o] of draft.orders.entries()) {
+      if (!o.selectedFactoryId || !o.earliestShipDate) continue;
+      try {
+        const next = await this.capacity.nextAvailable(o.selectedFactoryId, o.productTypeId, 1, draft.at, db);
+        if (!next.available) continue;
+        const promise = o.earliestShipDate.toISOString().slice(0, 10);
+        let days = 0;
+        let day = next.earliestDate;
+        while (day < promise && days < 6) {
+          day = calendar.nextWorkingDay(day);
+          if (day <= promise) days += 1;
+        }
+        out[i] = Math.max(0, Math.min(5, days - 1));
+      } catch (error) {
+        this.logger.warn(`free rush availability not known for order ${i}: ${(error as Error).message}`);
+      }
+    }
+    return out;
+  }
+
+  /** The promise `days` working days earlier (national calendar). */
+  private async rushDate(promise: Date, days: number): Promise<Date> {
+    const calendar = await this.calendars.calendar();
+    let day = promise.toISOString().slice(0, 10);
+    let left = days;
+    while (left > 0) {
+      const prev = new Date(new Date(`${day}T00:00:00Z`).getTime() - 86_400_000).toISOString().slice(0, 10);
+      day = prev;
+      if (calendar.isWorkingDay(day)) left -= 1;
+    }
+    return new Date(`${day}T00:00:00Z`);
+  }
+
+  /**
+   * D-497 `free_addon`: for each product line whose configuration selects one of `codes` (a finish code or kind), the
+   * line net the addon adds — the line net less the quote engine's price of the same configuration without it
+   * (product amount, VAT removed). Unpriceable configurations give no addon (the code stays `addon_not_selected`).
+   */
+  private async addonDeltas(
+    draft: CheckoutDraft,
+    db: Tx,
+    codes: readonly string[],
+  ): Promise<Map<number, Record<string, string>>> {
+    const out = new Map<number, Record<string, string>>();
+    if (codes.length === 0) return out;
+    for (const [i, o] of draft.orders.entries()) {
+      try {
+        const quote = await db.quote.findUnique({
+          where: { id: o.quoteId },
+          select: { input: true, productType: { select: { calculatorKey: true } } },
+        });
+        const key = quote?.productType.calculatorKey;
+        if (!quote || !key) continue;
+        const refs = finishRefs(quote.input);
+        if (refs.length === 0) continue;
+        const finishes = await db.finish.findMany({
+          where: { publicId: { in: refs } },
+          select: { publicId: true, code: true, finishKind: true },
+        });
+        const product = o.lines.find((l) => l.lineType === 'product');
+        if (!product) continue;
+        for (const code of codes) {
+          const hit = finishes.filter((f) => f.code === code || f.finishKind === code).map((f) => f.publicId);
+          if (hit.length === 0) continue;
+          const view = await this.quoteEngine.price(
+            key,
+            withoutFinishes(quote.input, new Set(hit)),
+            { channel: draft.channel, at: draft.at, log: false },
+          );
+          const step = view.steps.find((x) => x.quantity === o.quantity && x.instant && x.productAmount);
+          if (!step) continue;
+          const without = D(step.productAmount!).mul(100).div(D(100).add(product.vatRatePct));
+          const delta = D(product.netAmount).sub(without).toDecimalPlaces(2, MoneyDecimal.ROUND_DOWN);
+          if (delta.lte(0)) continue;
+          out.set(i, { ...(out.get(i) ?? {}), [code]: formatMoney(delta) });
+        }
+      } catch (error) {
+        this.logger.warn(`addon not priced for order ${i}: ${(error as Error).message}`);
+      }
+    }
+    return out;
   }
 
   // --- helpers ------------------------------------------------------------------------------------------
@@ -364,7 +584,12 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     };
   }
 
-  private async cartLines(draft: CheckoutDraft, db: Tx): Promise<CartLine[]> {
+  private async cartLines(
+    draft: CheckoutDraft,
+    db: Tx,
+    addonCodes: readonly string[] = [],
+  ): Promise<CartLine[]> {
+    const addons = await this.addonDeltas(draft, db, addonCodes);
     const typeIds = [...new Set(draft.orders.map((o) => o.productTypeId))];
     const types = await db.productType.findMany({
       where: { id: { in: typeIds } },
@@ -390,6 +615,9 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
         quantity: l.quantity,
         net: formatMoney(D(l.netAmount).sub(l.discountAmount)),
         vatPct: l.vatRatePct,
+        // D-497: a standalone sample order; the addons its product line selects.
+        sampleOrder: o.quoteSource === 'sample',
+        ...(l.lineType === 'product' && addons.has(order) && { addons: addons.get(order) }),
       })),
     );
   }
@@ -471,4 +699,45 @@ export function couponReason(
   if (p.campaign && p.campaign.status !== 'active')
     return p.campaign.status === 'exhausted' ? 'budget_exhausted' : 'inactive';
   return null;
+}
+
+/** Public ids of the finishes a quote input names (any key containing "finish", at any depth). */
+export function finishRefs(input: unknown, under = false, out: string[] = []): string[] {
+  if (typeof input === 'string') {
+    if (under && UUID.test(input)) out.push(input);
+    return out;
+  }
+  if (Array.isArray(input)) {
+    for (const x of input) finishRefs(x, under, out);
+    return out;
+  }
+  if (input && typeof input === 'object')
+    for (const [k, v] of Object.entries(input as Record<string, unknown>))
+      finishRefs(v, under || /finish/i.test(k), out);
+  return out;
+}
+
+/**
+ * The quote input without the given finishes (only under keys naming a finish): a finish key is removed, a finish
+ * array keeps its other entries; every other id is kept.
+ */
+export function withoutFinishes(input: unknown, drop: ReadonlySet<string>, under = false): unknown {
+  const named = (v: unknown): boolean =>
+    (typeof v === 'string' && drop.has(v)) ||
+    (!!v &&
+      typeof v === 'object' &&
+      !Array.isArray(v) &&
+      Object.entries(v).some(([k, x]) => /finish/i.test(k) && typeof x === 'string' && drop.has(x)));
+  if (Array.isArray(input))
+    return (under ? input.filter((x) => !named(x)) : input).map((x) => withoutFinishes(x, drop, under));
+  if (input && typeof input === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+      const finishKey = under || /finish/i.test(k);
+      if (finishKey && typeof v === 'string' && drop.has(v)) continue;
+      out[k] = withoutFinishes(v, drop, finishKey);
+    }
+    return out;
+  }
+  return input;
 }

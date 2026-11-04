@@ -4,7 +4,7 @@ import { Ajv } from 'ajv';
 import { AUDIENCE_TIERS, PACKAGING_CATEGORIES } from './audience';
 
 /**
- * JSON schemas (v1) of promotion conditions and benefits (D-053); stored with their schema version on
+ * JSON schemas (v1, v2) of promotion conditions and benefits (D-053, D-494, D-497); stored with their schema version on
  * each promotion. The engine (`promotion-engine.ts`) reads exactly these shapes.
  */
 const MONEY = { type: 'string', pattern: '^\\d{1,12}(\\.\\d{1,2})?$' };
@@ -159,11 +159,90 @@ export const BENEFIT_SCHEMA_V1 = {
   ],
 } as const;
 
+/**
+ * Benefit v2 (D-497, API-CHANGES-P3.md): every v1 kind, `free_shipping` with an optional `maxAmount`, plus
+ * `free_sample`, `free_rush` (perk), `free_addon` and `revision_round` (perk). A v1 benefit stays v1.
+ */
+export const BENEFIT_SCHEMA_V2 = {
+  oneOf: [
+    ...BENEFIT_SCHEMA_V1.oneOf.slice(0, -1),
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type'],
+      properties: { type: { enum: ['free_design', 'free_mockup'] } },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type'],
+      properties: { type: { const: 'free_shipping' }, maxAmount: MONEY },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type'],
+      properties: { type: { const: 'free_sample' }, maxAmount: MONEY },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'daysSaved'],
+      properties: { type: { const: 'free_rush' }, daysSaved: { type: 'integer', minimum: 1, maximum: 5 } },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'addonCode'],
+      properties: {
+        type: { const: 'free_addon' },
+        addonCode: { type: 'string', pattern: '^[a-z0-9_]{2,40}$' },
+        maxAmount: MONEY,
+      },
+    },
+    {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type', 'rounds'],
+      properties: { type: { const: 'revision_round' }, rounds: { type: 'integer', minimum: 1, maximum: 3 } },
+    },
+  ],
+} as const;
+
+const V2_ONLY = new Set(['free_sample', 'free_rush', 'free_addon', 'revision_round']);
+
+/** The benefit schema version a benefit needs: 2 for a v2 kind or a capped free shipping (D-497), else 1. */
+export function benefitVersionOf(benefit: unknown): 1 | 2 {
+  const b = (benefit ?? {}) as Record<string, unknown>;
+  if (V2_ONLY.has(String(b['type']))) return 2;
+  return b['type'] === 'free_shipping' && b['maxAmount'] !== undefined ? 2 : 1;
+}
+
+/**
+ * D-497: the benefit schema version to store. A requested v1 with a v2 benefit is refused (`version_required`);
+ * without a request the version the benefit needs is used.
+ */
+export function assertBenefitVersion(benefit: unknown, requested?: 1 | 2): 1 | 2 {
+  const needed = benefitVersionOf(benefit);
+  if (requested === 1 && needed === 2)
+    throw new DomainException('validation.failed', {
+      errors: [
+        {
+          path: 'benefitSchemaVersion',
+          code: 'version_required',
+          message: 'this benefit needs benefitSchemaVersion 2',
+        },
+      ],
+    });
+  return requested ?? needed;
+}
+
 const ajv = new Ajv({ allErrors: true, strict: false });
 ajv.addFormat('uuid', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const validateConditions = ajv.compile(CONDITIONS_SCHEMA_V1);
 const validateConditionsV2 = ajv.compile(CONDITIONS_SCHEMA_V2);
 const validateBenefit = ajv.compile(BENEFIT_SCHEMA_V1);
+const validateBenefitV2 = ajv.compile(BENEFIT_SCHEMA_V2);
 
 type FieldError = { path: string; code: string; message: string };
 
@@ -230,6 +309,8 @@ export function assertPromotionShape(
     version?: 1 | 2;
     stackGroup?: string | null;
     display?: { listing?: string; bundle?: unknown } | null;
+    /** D-497: the benefit schema version (default: what the benefit needs). */
+    benefitVersion?: 1 | 2;
   } = {},
 ): 1 | 2 {
   const version = opts.version ?? conditionsVersionOf(conditions);
@@ -242,8 +323,14 @@ export function assertPromotionShape(
         code: e.keyword,
         message: e.message ?? 'invalid',
       });
-  if (!validateBenefit(benefit))
-    errors.push({ path: 'benefit', code: 'schema', message: 'not a known benefit (D-053)' });
+  const benefitVersion = opts.benefitVersion ?? benefitVersionOf(benefit);
+  const checkBenefit = benefitVersion === 2 ? validateBenefitV2 : validateBenefit;
+  if (!checkBenefit(benefit))
+    errors.push(
+      benefitVersion === 1 && validateBenefitV2(benefit)
+        ? { path: 'benefitSchemaVersion', code: 'version_required', message: 'this benefit needs version 2' }
+        : { path: 'benefit', code: 'schema', message: 'not a known benefit (D-053, D-497)' },
+    );
   if (version === 2 || opts.stackGroup !== undefined || opts.display)
     errors.push(
       ...crossErrors({ conditions, stackGroup: opts.stackGroup ?? null, display: opts.display ?? null }),
