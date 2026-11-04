@@ -201,6 +201,7 @@ Seeded per entity from the `SEED_ENTITY_*` environment variables — never from 
 | `company_order_approval` | order_group | Company approver: **company_approver** (subject_company) | D-123 | Seed from D-123 |
 | `referral_review` | referral_attribution | Marketing review: **marketing** | D-136 | Seed from D-136 |
 | `loyalty_reward_review` | points_entry | Marketing review: **marketing** | D-477, D-136 | Seed from D-477 — the referral review role (D-136) reviews held activity rewards |
+| `capacity_deal_publish` | promotion | Marketing approval: **marketing** | D-502 | Seed from D-502 — Marketing approves capacity deals (plans/P3-PLAN.md §4) |
 | `showcase_consent_review` | showcase_consent | Marketing review: **marketing** | D-490 | Seed from D-490 — Marketing reviews showcase consents (PLAN §2.2) |
 | `style_library_change` | style_import_run | Prepress approval: **prepress**<br>Marketing approval: **marketing** | D-242, D-212 | Seed from D-242 — Prepress then Marketing approve |
 
