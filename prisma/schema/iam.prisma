@@ -886,6 +886,15 @@ model User {
   documentCorrectionsRequested DocumentCorrectionRequest[] @relation("DocumentCorrectionRequestRequestedBy")
   documentCorrectionsDecided   DocumentCorrectionRequest[] @relation("DocumentCorrectionRequestDecidedBy")
 
+  // --- Loyalty P3 (D-498…D-501)
+  rewardCatalogItemsCreated  RewardCatalogItem[]  @relation("RewardCatalogItemCreatedBy")
+  rewardCatalogItemsUpdated  RewardCatalogItem[]  @relation("RewardCatalogItemUpdatedBy")
+  rewardRedemptions          RewardRedemption[]   @relation("RewardRedemptionUser")
+  rewardRedemptionsCancelled RewardRedemption[]   @relation("RewardRedemptionCancelledBy")
+  tierPerkGrants             TierPerkGrant[]      @relation("TierPerkGrantUser")
+  loyaltyCampaignsCancelled  LoyaltyCampaign[]    @relation("LoyaltyCampaignCancelledBy")
+  creditUpliftModesSet       CompanyCreditLimit[] @relation("CompanyCreditLimitUpliftModeSetBy")
+
   @@unique([kind, email], map: "ux_users__kind__email", where: raw("((email IS NOT NULL) AND (anonymised_at IS NULL))"))
   @@unique([kind, phone], map: "ux_users__kind__phone", where: raw("((phone IS NOT NULL) AND (anonymised_at IS NULL))"))
   @@index([createdById], map: "ix_users__created_by")

@@ -164,6 +164,8 @@ enum DiscountSource {
   points_redemption
   /// D-257: the approved standalone sample credited on its bulk order.
   sample_credit
+  /// D-498: a reward-catalogue coupon (points already spent at redemption; P09 → 4930).
+  points_reward
 
   @@map("discount_source")
 }
@@ -616,6 +618,10 @@ model Order {
   createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedById             BigInt?              @map("updated_by")
+  /// D-497 / D-500: production goes first (free rush coupon or the Platinum slot); `priority_reason` says why.
+  priorityProduction      Boolean              @default(false) @map("priority_production")
+  /// `free_rush` | `platinum_slot` (check constraint).
+  priorityReason          String?              @map("priority_reason")
   rowVersion              Int                  @default(1) @map("row_version")
   companyId               BigInt?              @map("company_id")
 
@@ -721,6 +727,8 @@ model Order {
   // --- Sales agents D-416 (generated back-relations)
   salesAgentCommissions SalesAgentCommission[] @relation("SalesAgentCommissionOrder")
   // --- end Sales agents
+
+  rewardRedemptions RewardRedemption[] @relation("RewardRedemptionUsedOrder")
 
   @@index([companyId, createdAt(sort: Desc)], map: "ix_orders__company_id__created_at")
   @@index([orderGroupId], map: "ix_orders__order_group_id")
@@ -1598,6 +1606,8 @@ model Promotion {
   heroImageFileId         BigInt?             @map("hero_image_file_id")
   /// Promotions the system owns (e.g. `quote_recovery.free_shipping`, D-484); always hidden.
   systemKey               String?             @unique(map: "ux_promotions__system_key") @map("system_key")
+  /// D-502: who made it — a person, the system (`system_key`) or the capacity-deal worker.
+  origin                  PromotionOrigin     @default(manual)
   createdAt               DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById             BigInt?             @map("created_by")
   updatedAt               DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1622,8 +1632,12 @@ model Promotion {
   journalLines JournalLine[] @relation("JournalLinePromotion")
   // --- end Finance B5.1
 
+  rewardItem   RewardCatalogItem? @relation("RewardCatalogItemPromotion")
+  capacityDeal CapacityDealDraft? @relation("CapacityDealDraftPromotion")
+
   @@unique([slug], map: "ux_promotions__slug__shown", where: raw("(visibility <> 'hidden'::promotion_visibility)"))
   @@index([status, kind, startsAt], map: "ix_promotions__status__kind__starts_at")
+  @@index([origin], map: "ix_promotions__origin")
   @@index([entityId], map: "ix_promotions__entity_id")
   @@index([campaignId], map: "ix_promotions__campaign_id")
   @@index([createdById], map: "ix_promotions__created_by")
@@ -1676,6 +1690,8 @@ model CouponCode {
   quoteRecoveries QuoteRecoveryState[]
   cartCodes       CartCode[]            @relation("CartCodeCoupon")
   discounts       OrderDiscount[]       @relation("OrderDiscountCoupon")
+
+  rewardRedemption RewardRedemption? @relation("RewardRedemptionCouponCode")
 
   @@index([promotionId], map: "ix_coupon_codes__promotion_id")
   @@index([batchId], map: "ix_coupon_codes__batch_id")
@@ -1858,6 +1874,8 @@ enum LoyaltyTier {
   member
   silver
   gold
+  /// D-478 / D-500: ≥ THB 500,000 in 12 months, ×2.
+  platinum
 
   @@map("loyalty_tier")
 }
@@ -2000,6 +2018,9 @@ model PointsEntry {
   // ux_points_ledger__first_order_bonus (user_id WHERE earn_bonus AND meta->>'reason' = 'first_order'),
   // ux_points_ledger__winback_bonus (user_id, meta->>'cycle' WHERE earn_bonus AND reason 'winback') and
   // ix_points_ledger__earn_available (coalesce(available_at, created_at) WHERE earn%, D-488).
+  rewardRedemption RewardRedemption? @relation("RewardRedemptionPointsEntry")
+  rewardReversal   RewardRedemption? @relation("RewardRedemptionReversalEntry")
+
   @@unique([reviewId], map: "ux_points_ledger__review_reward", where: raw("(entry_type = 'earn_review'::points_entry_type)"))
   @@unique([orderId, entryType], map: "ux_points_ledger__order_earning", where: raw("(entry_type = 'earn_order'::points_entry_type)"))
   @@unique([referralAttributionId], map: "ux_points_ledger__referral_reward", where: raw("(entry_type = 'earn_referral'::points_entry_type)"))
@@ -2093,6 +2114,10 @@ enum LoyaltyCampaignKind {
   reorder_bonus
   winback
   admin
+  /// D-499: a Marketing campaign by window, product types and audience (no customer).
+  admin_rule
+  /// D-499: the anniversary month; virtual (from `loyalty.order_multipliers`), never a row.
+  anniversary
 
   @@map("loyalty_campaign_kind")
 }
@@ -2198,33 +2223,43 @@ model ReorderReminder {
 /// D-492 / D-495 a points multiplier on `earn_order` for a time window. P2 writes only `reorder_bonus` (×1.5 for a
 /// D-153 reorder of the reminded SKU placed within `windowDays`); global (`user_id` null) and admin campaigns are P3.
 model LoyaltyCampaign {
-  id                BigInt                @id(map: "pk_loyalty_campaigns") @default(autoincrement())
-  publicId          String                @unique(map: "ux_loyalty_campaigns__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
-  userId            BigInt?               @map("user_id")
-  kind              LoyaltyCampaignKind
+  id                    BigInt                @id(map: "pk_loyalty_campaigns") @default(autoincrement())
+  publicId              String                @unique(map: "ux_loyalty_campaigns__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  userId                BigInt?               @map("user_id")
+  kind                  LoyaltyCampaignKind
   /// 1 < m ≤ 5 (check constraint).
-  multiplier        Decimal               @db.Decimal(4, 2)
+  multiplier            Decimal               @db.Decimal(4, 2)
   /// Always `earn_order` in P2 (check constraint).
-  appliesTo         String                @default("earn_order") @map("applies_to")
-  skuKey            String?               @map("sku_key")
-  reorderReminderId BigInt?               @unique(map: "ux_loyalty_campaigns__reorder_reminder_id") @map("reorder_reminder_id")
-  startsAt          DateTime              @map("starts_at") @db.Timestamptz(6)
-  endsAt            DateTime              @map("ends_at") @db.Timestamptz(6)
-  status            LoyaltyCampaignStatus @default(active)
-  /// `reorder_reminder` for the P2 reorder bonus.
-  reason            String?
-  settingVersionId  BigInt?               @map("setting_version_id")
-  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdById       BigInt?               @map("created_by")
-  updatedAt         DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  appliesTo             String                @default("earn_order") @map("applies_to")
+  skuKey                String?               @map("sku_key")
+  reorderReminderId     BigInt?               @unique(map: "ux_loyalty_campaigns__reorder_reminder_id") @map("reorder_reminder_id")
+  startsAt              DateTime              @map("starts_at") @db.Timestamptz(6)
+  endsAt                DateTime              @map("ends_at") @db.Timestamptz(6)
+  status                LoyaltyCampaignStatus @default(active)
+  /// `reorder_reminder` for the P2 reorder bonus; the admin rule's reason code (D-499).
+  reason                String?
+  settingVersionId      BigInt?               @map("setting_version_id")
+  /// D-499 admin rule: the customer-facing name, product types (null = all) and audience (conditions v2).
+  name                  String?
+  productTypeCodes      String[]              @map("product_type_codes")
+  audience              Json?
+  audienceSchemaVersion Int?                  @map("audience_schema_version") @db.SmallInt
+  cancelledById         BigInt?               @map("cancelled_by")
+  rowVersion            Int                   @default(1) @map("row_version")
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById           BigInt?               @map("created_by")
+  updatedAt             DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   user            User?            @relation("LoyaltyCampaignUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__user_id")
   reorderReminder ReorderReminder? @relation(fields: [reorderReminderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__reorder_reminder_id")
-  createdBy       User?            @relation("LoyaltyCampaignCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__created_by")
+  createdBy       User?            @relation("LoyaltyCampaignCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__created_by") // client: keep
+  cancelledBy     User?            @relation("LoyaltyCampaignCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_loyalty_campaigns__cancelled_by")
 
   @@index([userId, status], map: "ix_loyalty_campaigns__user_id__status")
   @@index([status, endsAt], map: "ix_loyalty_campaigns__status__ends_at")
   @@index([createdById], map: "ix_loyalty_campaigns__created_by")
+  @@index([kind, status, startsAt], map: "ix_loyalty_campaigns__kind__status__starts_at")
+  @@index([cancelledById], map: "ix_loyalty_campaigns__cancelled_by")
   @@map("loyalty_campaigns")
 }
 
@@ -2622,14 +2657,21 @@ model CompanyKycDocument {
 
 /// Credit limit identity per company; limits and terms are effective-dated versions (D-121).
 model CompanyCreditLimit {
-  id        BigInt   @id(map: "pk_company_credit_limits") @default(autoincrement())
-  publicId  String   @unique(map: "ux_company_credit_limits__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
-  companyId BigInt   @unique(map: "ux_company_credit_limits__company_id") @map("company_id")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                BigInt           @id(map: "pk_company_credit_limits") @default(autoincrement())
+  publicId          String           @unique(map: "ux_company_credit_limits__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  companyId         BigInt           @unique(map: "ux_company_credit_limits__company_id") @map("company_id")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// D-501: `auto` the nightly job manages the tier uplift; `frozen` it writes nothing; `off` back to base, nothing.
+  upliftMode        CreditUpliftMode @default(auto) @map("uplift_mode")
+  upliftModeReason  String?          @map("uplift_mode_reason")
+  upliftModeSetById BigInt?          @map("uplift_mode_set_by")
+  upliftModeSetAt   DateTime?        @map("uplift_mode_set_at") @db.Timestamptz(6)
 
-  company  Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limits__company_id")
-  versions CompanyCreditLimitVersion[]
+  company         Company                     @relation(fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limits__company_id")
+  versions        CompanyCreditLimitVersion[]
+  upliftModeSetBy User?                       @relation("CompanyCreditLimitUpliftModeSetBy", fields: [upliftModeSetById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limits__uplift_mode_set_by")
 
+  @@index([upliftModeSetById], map: "ix_company_credit_limits__uplift_mode_set_by")
   @@map("company_credit_limits")
 }
 
@@ -2650,18 +2692,31 @@ model CompanyCreditLimitVersion {
   /// D-462: the term is outside `b2b.credit_terms.allowedDays`, within `b2b.credit_custom_terms` (staff only).
   customTerm        Boolean             @default(false) @map("custom_term")
   approvalRequestId BigInt?             @map("approval_request_id")
+  /// D-501: `request` (approved through `credit_limit`), `tier_uplift` (the nightly job) or `tier_uplift_override`.
+  origin            CreditLimitOrigin   @default(request)
+  /// The `request` version an uplift was derived from (null for `request`, check constraint).
+  baseVersionId     BigInt?             @map("base_version_id")
+  upliftFactor      Decimal?            @map("uplift_factor") @db.Decimal(4, 2)
+  companyTier       LoyaltyTier?        @map("company_tier")
+  companySpend12m   Decimal?            @map("company_spend_12m") @db.Decimal(14, 2)
+  /// The uplift target above `b2b.credit_tier_uplift.capAmount` (Finance may request it through `credit_limit`).
+  aboveCapTarget    Decimal?            @map("above_cap_target") @db.Decimal(14, 2)
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById       BigInt?             @map("created_by")
   decidedAt         DateTime?           @map("decided_at") @db.Timestamptz(6)
 
-  creditLimit     CompanyCreditLimit @relation(fields: [creditLimitId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__credit_limit_id")
-  approvalRequest ApprovalRequest?   @relation("CompanyCreditLimitVersionApprovalRequest", fields: [approvalRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__approval_request_id")
-  createdBy       User?              @relation("CompanyCreditLimitVersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__created_by") // client: keep
+  baseVersion     CompanyCreditLimitVersion?  @relation("CompanyCreditLimitVersionBase", fields: [baseVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__base_version_id")
+  derivedVersions CompanyCreditLimitVersion[] @relation("CompanyCreditLimitVersionBase")
+  creditLimit     CompanyCreditLimit          @relation(fields: [creditLimitId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__credit_limit_id")
+  approvalRequest ApprovalRequest?            @relation("CompanyCreditLimitVersionApprovalRequest", fields: [approvalRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__approval_request_id")
+  createdBy       User?                       @relation("CompanyCreditLimitVersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_company_credit_limit_versions__created_by") // client: keep
 
   @@unique([creditLimitId, versionNo], map: "ux_company_credit_limit_versions__credit_limit_id__version_no")
   @@index([creditLimitId, effectiveFrom(sort: Desc), versionNo(sort: Desc)], map: "ix_company_credit_limit_versions__resolution", where: raw("(status = 'approved'::config_version_status)"))
   @@index([approvalRequestId], map: "ix_company_credit_limit_versions__approval_request_id")
   @@index([createdById], map: "ix_company_credit_limit_versions__created_by")
+  @@index([baseVersionId], map: "ix_company_credit_limit_versions__base_version_id")
+  @@index([origin], map: "ix_company_credit_limit_versions__origin")
   @@map("company_credit_limit_versions")
 }
 
@@ -2884,4 +2939,199 @@ model WebhookDelivery {
   @@index([status, nextAttemptAt], map: "ix_webhook_deliveries__status__next_attempt_at")
   @@index([domainEventId], map: "ix_webhook_deliveries__domain_event_id")
   @@map("webhook_deliveries")
+}
+
+// =====================================================================================================
+// Loyalty P3 — reward catalogue, tier perks, capacity deals (plans/P3-PLAN.md §3; D-497…D-503)
+// =====================================================================================================
+
+enum RewardItemKind {
+  cash_off
+  free_shipping
+  free_sample
+  free_rush
+  free_addon
+  revision_round
+
+  @@map("reward_item_kind")
+}
+
+enum RewardItemStatus {
+  draft
+  active
+  paused
+  archived
+
+  @@map("reward_item_status")
+}
+
+enum RewardRedemptionStatus {
+  issued
+  used
+  cancelled
+  expired
+
+  @@map("reward_redemption_status")
+}
+
+enum RewardRedemptionSource {
+  catalogue
+  tier_perk
+
+  @@map("reward_redemption_source")
+}
+
+enum CreditLimitOrigin {
+  request
+  tier_uplift
+  tier_uplift_override
+
+  @@map("credit_limit_origin")
+}
+
+enum CreditUpliftMode {
+  auto
+  frozen
+  off
+
+  @@map("credit_uplift_mode")
+}
+
+enum PromotionOrigin {
+  manual
+  system
+  capacity_deal
+
+  @@map("promotion_origin")
+}
+
+/// D-498 a reward the customer buys with points; backed by one hidden system promotion (`system_key reward.<code>`).
+model RewardCatalogItem {
+  id           BigInt           @id(map: "pk_reward_catalog_items") @default(autoincrement())
+  publicId     String           @unique(map: "ux_reward_catalog_items__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  /// `^[a-z0-9_]{3,40}$`, immutable after activation.
+  code         String           @unique(map: "ux_reward_catalog_items__code")
+  kind         RewardItemKind
+  /// `{ th, en }`.
+  name         Json
+  description  Json             @default("{}")
+  /// 1–100,000 (check constraint).
+  costPoints   Int              @map("cost_points")
+  /// The benefit v2 of the backing promotion (D-497).
+  value        Json
+  /// `{ minOrderValue, productTypeCodes, perUserEveryMonths, addonCode }`.
+  constraints  Json             @default("{}")
+  tierRequired LoyaltyTier?     @map("tier_required")
+  /// 7–365 days a coupon stays valid (check constraint).
+  validityDays Int              @map("validity_days") @db.SmallInt
+  activeFrom   DateTime         @map("active_from") @db.Timestamptz(6)
+  activeTo     DateTime?        @map("active_to") @db.Timestamptz(6)
+  status       RewardItemStatus @default(draft)
+  sortOrder    Int              @default(100) @map("sort_order")
+  promotionId  BigInt           @unique(map: "ux_reward_catalog_items__promotion_id") @map("promotion_id")
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdById  BigInt?          @map("created_by")
+  updatedAt    DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedById  BigInt?          @map("updated_by")
+  rowVersion   Int              @default(1) @map("row_version")
+
+  promotion   Promotion          @relation("RewardCatalogItemPromotion", fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_catalog_items__promotion_id")
+  createdBy   User?              @relation("RewardCatalogItemCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_catalog_items__created_by")
+  updatedBy   User?              @relation("RewardCatalogItemUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_catalog_items__updated_by")
+  redemptions RewardRedemption[]
+
+  @@index([status, sortOrder], map: "ix_reward_catalog_items__status__sort_order")
+  @@index([createdById], map: "ix_reward_catalog_items__created_by")
+  @@index([updatedById], map: "ix_reward_catalog_items__updated_by")
+  @@map("reward_catalog_items")
+}
+
+/// D-498 / D-500 one reward coupon issued to a customer (catalogue: bought with points; tier perk: free). Append-only
+/// except the status transition columns (trigger).
+model RewardRedemption {
+  id               BigInt                 @id(map: "pk_reward_redemptions") @default(autoincrement())
+  publicId         String                 @unique(map: "ux_reward_redemptions__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  userId           BigInt                 @map("user_id")
+  itemId           BigInt                 @map("item_id")
+  source           RewardRedemptionSource
+  /// 0 for tier perks (check constraint).
+  pointsSpent      Int                    @map("points_spent")
+  /// The points' baht value at redemption (P11 / P12C amount); 0 for tier perks.
+  bahtValue        Decimal                @default(0) @map("baht_value") @db.Decimal(14, 2)
+  pointsEntryId    BigInt?                @unique(map: "ux_reward_redemptions__points_entry_id") @map("points_entry_id")
+  reversalEntryId  BigInt?                @unique(map: "ux_reward_redemptions__reversal_entry_id") @map("reversal_entry_id")
+  couponCodeId     BigInt                 @unique(map: "ux_reward_redemptions__coupon_code_id") @map("coupon_code_id")
+  status           RewardRedemptionStatus @default(issued)
+  cancellableUntil DateTime?              @map("cancellable_until") @db.Timestamptz(6)
+  expiresAt        DateTime               @map("expires_at") @db.Timestamptz(6)
+  usedOrderId      BigInt?                @map("used_order_id")
+  usedAt           DateTime?              @map("used_at") @db.Timestamptz(6)
+  cancelledAt      DateTime?              @map("cancelled_at") @db.Timestamptz(6)
+  cancelledById    BigInt?                @map("cancelled_by")
+  cancelReason     String?                @map("cancel_reason")
+  expiredAt        DateTime?              @map("expired_at") @db.Timestamptz(6)
+  remindedAt       DateTime?              @map("reminded_at") @db.Timestamptz(6)
+  /// `YYYY-Qn` for tier perks.
+  perkPeriod       String?                @map("perk_period")
+  /// The store request's `Idempotency-Key` (one redemption per user × key).
+  idempotencyKey   String?                @map("idempotency_key")
+  itemSnapshot     Json                   @map("item_snapshot")
+  createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user          User              @relation("RewardRedemptionUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__user_id")
+  item          RewardCatalogItem @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__item_id")
+  pointsEntry   PointsEntry?      @relation("RewardRedemptionPointsEntry", fields: [pointsEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__points_entry_id")
+  reversalEntry PointsEntry?      @relation("RewardRedemptionReversalEntry", fields: [reversalEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__reversal_entry_id")
+  couponCode    CouponCode        @relation("RewardRedemptionCouponCode", fields: [couponCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__coupon_code_id")
+  usedOrder     Order?            @relation("RewardRedemptionUsedOrder", fields: [usedOrderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__used_order_id")
+  cancelledBy   User?             @relation("RewardRedemptionCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_redemptions__cancelled_by")
+  perkGrant     TierPerkGrant?
+
+  @@unique([userId, idempotencyKey], map: "ux_reward_redemptions__user_id__idempotency_key")
+  @@index([userId, itemId, createdAt(sort: Desc)], map: "ix_reward_redemptions__user_id__item_id__created_at")
+  @@index([status, expiresAt], map: "ix_reward_redemptions__status__expires_at")
+  @@index([itemId], map: "ix_reward_redemptions__item_id")
+  @@index([usedOrderId], map: "ix_reward_redemptions__used_order_id")
+  @@index([cancelledById], map: "ix_reward_redemptions__cancelled_by")
+  @@map("reward_redemptions")
+}
+
+/// D-500 a quarterly tier perk granted once per user × tier × quarter × perk (the idempotency key).
+model TierPerkGrant {
+  id           BigInt      @id(map: "pk_tier_perk_grants") @default(autoincrement())
+  userId       BigInt      @map("user_id")
+  tier         LoyaltyTier
+  /// `YYYY-Qn` (Bangkok quarter).
+  period       String
+  perkCode     String      @map("perk_code")
+  redemptionId BigInt?     @unique(map: "ux_tier_perk_grants__redemption_id") @map("redemption_id")
+  grantedAt    DateTime    @default(now()) @map("granted_at") @db.Timestamptz(6)
+
+  user       User              @relation("TierPerkGrantUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_tier_perk_grants__user_id")
+  redemption RewardRedemption? @relation(fields: [redemptionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_tier_perk_grants__redemption_id")
+
+  @@unique([userId, tier, period, perkCode], map: "ux_tier_perk_grants__user_id__tier__period__perk_code")
+  @@map("tier_perk_grants")
+}
+
+/// D-502 one hidden automatic promotion drafted for a product type's free capacity next week. Internal only.
+model CapacityDealDraft {
+  id                BigInt   @id(map: "pk_capacity_deal_drafts") @default(autoincrement())
+  productTypeId     BigInt   @map("product_type_id")
+  /// Monday (Bangkok) of the week the deal is for.
+  weekStart         DateTime @map("week_start") @db.Date
+  /// Aggregated over every factory of the product type (never per factory).
+  freePct           Decimal  @map("free_pct") @db.Decimal(5, 2)
+  promotionId       BigInt   @unique(map: "ux_capacity_deal_drafts__promotion_id") @map("promotion_id")
+  approvalRequestId BigInt?  @map("approval_request_id")
+  provider          String
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  productType     ProductType      @relation("CapacityDealDraftProductType", fields: [productTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_capacity_deal_drafts__product_type_id")
+  promotion       Promotion        @relation("CapacityDealDraftPromotion", fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_capacity_deal_drafts__promotion_id")
+  approvalRequest ApprovalRequest? @relation("CapacityDealDraftApprovalRequest", fields: [approvalRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_capacity_deal_drafts__approval_request_id")
+
+  @@unique([productTypeId, weekStart], map: "ux_capacity_deal_drafts__product_type_id__week_start")
+  @@index([approvalRequestId], map: "ix_capacity_deal_drafts__approval_request_id")
+  @@map("capacity_deal_drafts")
 }
