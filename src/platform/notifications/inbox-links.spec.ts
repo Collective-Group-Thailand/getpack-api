@@ -28,3 +28,14 @@ describe('in-app notification links (U-B0.3)', () => {
     expect(inboxLink('store', 'approval_request', ID, null)).toBeNull();
   });
 });
+
+describe('P3 inbox links (D-498, D-500, D-502)', () => {
+  it('opens my coupons, my points and the drafted promotion', () => {
+    expect(inboxLink('store', 'user', 'u', { redemptionId: 'r' })).toBe('/account/points/redeem#my-coupons');
+    expect(inboxLink('store', 'user', 'u', { redemptionId: 'r', perkCode: 'quarterly_free_rush' })).toBe(
+      '/account/points',
+    );
+    expect(inboxLink('store', 'user', 'u', { from: 'gold', to: 'platinum' })).toBe('/account/points');
+    expect(inboxLink('admin', 'promotion', 'p', {})).toBe('/marketing/promotions/p');
+  });
+});
