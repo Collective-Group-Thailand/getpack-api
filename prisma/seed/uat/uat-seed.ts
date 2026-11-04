@@ -7,6 +7,7 @@ import { type EntitySeedInput, type SeedReport } from '../reference-seed';
 import { seedUatCatalog, SIGNED_INSTANT_TYPES } from './uat-catalog';
 import { UAT_CONSENT_TEXT } from './uat-data';
 import { seedUatErp, seedUatErpE2, seedUatErpE3, seedUatErpE4, seedUatErpE5 } from './uat-erp';
+import { seedUatDeals } from './uat-deals';
 import { seedUatLoyaltyP1 } from './uat-loyalty';
 
 /**
@@ -62,6 +63,8 @@ export async function seedUat(
   const consents = await seedUatConsentTexts(prisma);
   // P1 loyalty (D-475…D-477): a customer with three checklist tasks done and one held for Marketing.
   const loyaltyP1 = await seedUatLoyaltyP1(prisma);
+  // P1.5 deals (API-CHANGES-P15.md): quote recovery on (UAT only) and the rehearsal promotions, all hidden.
+  const deals = await seedUatDeals(prisma);
   // The factory ERP's tables go through its own client (ADR-0013).
   const erp = await seedUatErp(erpPrisma);
   const erpE2 = await seedUatErpE2(erpPrisma);
@@ -76,6 +79,7 @@ export async function seedUat(
     ...uat,
     ...(consents && { uat_consent_texts: consents }),
     ...(loyaltyP1 && { uat_loyalty_p1_customers: loyaltyP1 }),
+    ...deals,
     ...(erp && { uat_erp_items: erp }),
     ...(erpE2 && { uat_erp_supplier_links: erpE2 }),
     ...(erpE3 && { uat_erp_maintenance_plans: erpE3 }),

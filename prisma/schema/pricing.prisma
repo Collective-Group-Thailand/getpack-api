@@ -592,19 +592,20 @@ model Quote {
   /// D-248: when the levers were computed (once; none found is still computed).
   leversComputedAt         DateTime?    @map("levers_computed_at") @db.Timestamptz(6)
 
-  entity         Entity          @relation("QuoteEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__entity_id")
-  rfqQuote       RfqQuote?       @relation("QuoteRfqQuote", fields: [rfqQuoteId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__rfq_quote_id")
-  customer       User?           @relation("QuoteCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__customer_user_id")
-  createdBy      User?           @relation("QuoteCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__created_by") // client: keep
-  productType    ProductType     @relation("QuoteProductType", fields: [productTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__product_type_id")
-  catalogProduct CatalogProduct? @relation("QuoteCatalogProduct", fields: [catalogProductId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__catalog_product_id")
-  stockProduct   StockProduct?   @relation("QuoteStockProduct", fields: [stockProductId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__stock_product_id")
-  pdfFile        FileObject?     @relation("QuotePdfFile", fields: [pdfFileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__pdf_file_id")
-  supersededBy   Quote?          @relation("QuoteSupersededBy", fields: [supersededById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__superseded_by_id")
-  supersedes     Quote[]         @relation("QuoteSupersededBy")
+  entity         Entity              @relation("QuoteEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__entity_id")
+  rfqQuote       RfqQuote?           @relation("QuoteRfqQuote", fields: [rfqQuoteId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__rfq_quote_id")
+  customer       User?               @relation("QuoteCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__customer_user_id")
+  createdBy      User?               @relation("QuoteCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__created_by") // client: keep
+  productType    ProductType         @relation("QuoteProductType", fields: [productTypeId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__product_type_id")
+  catalogProduct CatalogProduct?     @relation("QuoteCatalogProduct", fields: [catalogProductId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__catalog_product_id")
+  stockProduct   StockProduct?       @relation("QuoteStockProduct", fields: [stockProductId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__stock_product_id")
+  pdfFile        FileObject?         @relation("QuotePdfFile", fields: [pdfFileId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__pdf_file_id")
+  supersededBy   Quote?              @relation("QuoteSupersededBy", fields: [supersededById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_quotes__superseded_by_id")
+  supersedes     Quote[]             @relation("QuoteSupersededBy")
   options        QuoteOption[]
-  acceptedRfq    Rfq?            @relation("RfqAcceptedQuote")
-  calculateLogs  CalculateLog[]  @relation("CalculateLogQuote")
+  acceptedRfq    Rfq?                @relation("RfqAcceptedQuote")
+  calculateLogs  CalculateLog[]      @relation("CalculateLogQuote")
+  recoveryState  QuoteRecoveryState? @relation("QuoteRecoveryStateQuote")
 
   cartItems        CartItem[] @relation("CartItemQuote")
   cartItemsPending CartItem[] @relation("CartItemPendingQuote")

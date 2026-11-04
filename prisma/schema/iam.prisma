@@ -491,6 +491,8 @@ model User {
   couponCodesAssigned                    CouponCode[]                     @relation("CouponCodeAssignedUser")
   promotionRedemptions                   PromotionRedemption[]            @relation("PromotionRedemptionCustomer")
   savedCoupons                           CustomerSavedCoupon[]            @relation("CustomerSavedCouponUser")
+  promotionRefAttributions               PromotionRefAttribution[]        @relation("PromotionRefAttributionCustomer")
+  quoteRecoveryStates                    QuoteRecoveryState[]             @relation("QuoteRecoveryStateCustomer")
   identityFingerprints                   IdentityFingerprint[]            @relation("IdentityFingerprintUser")
   referralsMade                          ReferralAttribution[]            @relation("ReferralReferrer")
   referralOf                             ReferralAttribution?             @relation("ReferralReferee")

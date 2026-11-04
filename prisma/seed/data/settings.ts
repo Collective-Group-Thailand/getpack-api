@@ -273,6 +273,30 @@ export const SETTINGS: readonly SettingSeed[] = [
     decisions: ['D-452', 'D-053'],
     ownerRole: 'marketing',
   },
+  {
+    key: 'promotions.quote_recovery',
+    valueType: 'json',
+    value: { day1: 3, day2: 6, coupon: 'free_shipping', couponValidityDays: 7, enabled: false },
+    valueSchema: {
+      type: 'object',
+      required: ['day1', 'day2', 'coupon', 'couponValidityDays', 'enabled'],
+      additionalProperties: false,
+      properties: {
+        day1: { type: 'integer', minimum: 1, maximum: 14 },
+        day2: { type: 'integer', minimum: 2, maximum: 14 },
+        coupon: { enum: ['free_shipping'] },
+        couponValidityDays: { type: 'integer', minimum: 1, maximum: 30 },
+        enabled: { type: 'boolean' },
+      },
+    },
+    description:
+      'D-484 / PLAN §3.5.4 saved-quotation recovery (worker `promotions.quote_recovery`, daily): a locked quotation ' +
+      '(D-051) not ordered gets `quotation.recovery_1` on day `day1` and `quotation.recovery_2` with a single-use ' +
+      'free-shipping coupon (valid `couponValidityDays`) on day `day2`; at most 2 messages, none after an order, the ' +
+      'quotation expiring or a marketing opt-out. Disabled by default; the UAT rehearsal seed enables it',
+    decisions: ['D-484', 'D-051'],
+    ownerRole: 'marketing',
+  },
 
   // --- Payments & payouts
   {

@@ -264,6 +264,17 @@ export interface SettingValues {
   'storefront.cart_quantity_step': number;
   /** D-452 coupon codes a cart may hold at once (owner: 3). */
   'promotions.max_codes_per_cart': number;
+  /**
+   * D-484 / PLAN §3.5.4 saved-quotation recovery: reminders on day `day1` and `day2` after a quotation was saved
+   * (Bangkok days), the second with a single-use coupon of kind `coupon` valid `couponValidityDays`; off unless enabled.
+   */
+  'promotions.quote_recovery': {
+    day1: number;
+    day2: number;
+    coupon: 'free_shipping';
+    couponValidityDays: number;
+    enabled: boolean;
+  };
   /** D-447 the add-on services the storefront features, in order (≤ 3 catalogue product slugs); unset = none chosen. */
   'storefront.featured_services': string[];
   /** D-448 (C1c) the style library page's staff-managed content: quick terms, swatches, trust section; unset = empty. */

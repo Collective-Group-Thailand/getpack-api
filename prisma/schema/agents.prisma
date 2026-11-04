@@ -245,16 +245,17 @@ model SalesAgent {
   updatedAt     DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   rowVersion    Int              @default(1) @map("row_version")
 
-  user         User                    @relation("SalesAgentUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__user_id")
-  plan         SalesAgentPlan          @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__plan_id")
-  vendor       Vendor?                 @relation("SalesAgentVendor", fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__vendor_id")
-  staffUser    User?                   @relation("SalesAgentStaffUser", fields: [staffUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__staff_user_id")
-  application  SalesAgentApplication?  @relation(fields: [applicationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__application_id")
-  links        SalesAgentLink[]
-  leads        SalesAgentLead[]
-  factoryLinks SalesAgentFactoryLink[]
-  commissions  SalesAgentCommission[]
-  statements   SalesAgentStatement[]
+  user                     User                      @relation("SalesAgentUser", fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__user_id")
+  plan                     SalesAgentPlan            @relation(fields: [planId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__plan_id")
+  vendor                   Vendor?                   @relation("SalesAgentVendor", fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__vendor_id")
+  staffUser                User?                     @relation("SalesAgentStaffUser", fields: [staffUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__staff_user_id")
+  application              SalesAgentApplication?    @relation(fields: [applicationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_sales_agents__application_id")
+  links                    SalesAgentLink[]
+  leads                    SalesAgentLead[]
+  factoryLinks             SalesAgentFactoryLink[]
+  commissions              SalesAgentCommission[]
+  statements               SalesAgentStatement[]
+  promotionRefAttributions PromotionRefAttribution[] @relation("PromotionRefAttributionAgent")
 
   @@index([status, kind], map: "ix_sales_agents__status__kind")
   @@index([planId], map: "ix_sales_agents__plan_id")
