@@ -1,10 +1,24 @@
+import { AUDIENCE_WORDS } from './audience';
+
 /**
  * Promotion display copy (P1.5, PLAN §3.5.1, API-CHANGES-P15.md "Schema"), schema version 1:
  * `{ headline, subline, badge, terms: { th, en }, featured }` in `promotions.display`; the slug lives in its own column
- * (unique among promotions that are not hidden) and the hero image in `hero_image_file_id`. Pure.
+ * (unique among promotions that are not hidden) and the hero image in `hero_image_file_id`. Version 2 (P2, D-494) adds
+ * `listing` (`everyone` | `matching_only`) and `bundle` (`{ items: [{ productTypeCode, configuration, quantity }] }`).
+ * Pure.
  */
 
-export const DISPLAY_SCHEMA_VERSION = 1;
+export const DISPLAY_SCHEMA_VERSION = 2;
+export const LISTINGS = ['everyone', 'matching_only'] as const;
+export type Listing = (typeof LISTINGS)[number];
+export const BUNDLE_MIN_ITEMS = 2;
+export const BUNDLE_MAX_ITEMS = 4;
+
+export interface BundleItem {
+  productTypeCode: string;
+  configuration: Record<string, unknown>;
+  quantity: number;
+}
 export const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 /** Slugs a deal can never take: they are routes of `/v1/store/promotions/*` or of the web's `/deals/*`. */
 export const RESERVED_SLUGS = new Set(['mine', 'actions', 'all', 'for-you', 'ending-soon', 'points']);
@@ -20,6 +34,10 @@ export interface PromotionDisplay {
   badge: LocalText | null;
   terms: LocalText | null;
   featured: boolean;
+  /** v2: `matching_only` keeps the deal away from anonymous and non-matching callers (D-494). */
+  listing: Listing;
+  /** v2: the bundle presets behind "เพิ่มชุดนี้ลงตะกร้า"; null for every other deal. */
+  bundle: { items: BundleItem[] } | null;
 }
 
 export const EMPTY_DISPLAY: PromotionDisplay = {
@@ -28,7 +46,27 @@ export const EMPTY_DISPLAY: PromotionDisplay = {
   badge: null,
   terms: null,
   featured: false,
+  listing: 'everyone',
+  bundle: null,
 };
+
+function bundleOf(v: unknown): { items: BundleItem[] } | null {
+  if (!v || typeof v !== 'object') return null;
+  const items = (v as { items?: unknown }).items;
+  if (!Array.isArray(items)) return null;
+  return {
+    items: items
+      .filter(
+        (i): i is BundleItem =>
+          !!i &&
+          typeof (i as BundleItem).productTypeCode === 'string' &&
+          !!(i as BundleItem).configuration &&
+          typeof (i as BundleItem).configuration === 'object' &&
+          Number.isInteger((i as BundleItem).quantity),
+      )
+      .map((i) => ({ productTypeCode: i.productTypeCode, configuration: i.configuration, quantity: i.quantity })),
+  };
+}
 
 /** Length limits of each text (technical limits of the card and the deal page, not business values). */
 export const DISPLAY_LIMITS = { headline: 80, subline: 120, badge: 24, terms: 2000 } as const;
@@ -50,7 +88,10 @@ export function readDisplay(raw: unknown): PromotionDisplay {
     subline: text(o['subline']),
     badge: text(o['badge']),
     terms: text(o['terms']),
-    featured: o['featured'] === true,
+    // A matching-only deal is never featured (D-494).
+    featured: o['featured'] === true && o['listing'] !== 'matching_only',
+    listing: o['listing'] === 'matching_only' ? 'matching_only' : 'everyone',
+    bundle: bundleOf(o['bundle']),
   };
 }
 
@@ -72,7 +113,7 @@ export function displayErrors(raw: unknown): DisplayFieldError[] {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw))
     return [{ path: 'display', code: 'type', message: 'must be an object' }];
   const o = raw as Record<string, unknown>;
-  const allowed = new Set(['headline', 'subline', 'badge', 'terms', 'featured', 'slug']);
+  const allowed = new Set(['headline', 'subline', 'badge', 'terms', 'featured', 'slug', 'listing', 'bundle']);
   for (const key of Object.keys(o))
     if (!allowed.has(key)) errors.push({ path: `display.${key}`, code: 'unknown', message: 'unknown field' });
   for (const key of ['headline', 'subline', 'badge', 'terms'] as const) {
@@ -97,6 +138,35 @@ export function displayErrors(raw: unknown): DisplayFieldError[] {
   }
   if (o['featured'] !== undefined && typeof o['featured'] !== 'boolean')
     errors.push({ path: 'display.featured', code: 'type', message: 'must be a boolean' });
+  if (o['listing'] !== undefined && !(LISTINGS as readonly unknown[]).includes(o['listing']))
+    errors.push({ path: 'display.listing', code: 'enum', message: LISTINGS.join(' | ') });
+  const bundle = o['bundle'];
+  if (bundle !== undefined && bundle !== null) {
+    const items = (bundle as { items?: unknown }).items;
+    if (typeof bundle !== 'object' || !Array.isArray(items))
+      errors.push({ path: 'display.bundle', code: 'type', message: 'must be { items: [...] }' });
+    else {
+      if (items.length < BUNDLE_MIN_ITEMS || items.length > BUNDLE_MAX_ITEMS)
+        errors.push({
+          path: 'display.bundle.items',
+          code: 'bundle_items',
+          message: `${BUNDLE_MIN_ITEMS}–${BUNDLE_MAX_ITEMS} items`,
+        });
+      items.forEach((raw, i) => {
+        const it = (raw ?? {}) as Record<string, unknown>;
+        const at = `display.bundle.items[${i}]`;
+        if (typeof it['productTypeCode'] !== 'string' || !/^[a-z][a-z0-9_]*$/.test(it['productTypeCode']))
+          errors.push({ path: `${at}.productTypeCode`, code: 'pattern', message: 'a product type code' });
+        if (!it['configuration'] || typeof it['configuration'] !== 'object' || Array.isArray(it['configuration']))
+          errors.push({ path: `${at}.configuration`, code: 'type', message: 'a configuration object' });
+        if (!Number.isInteger(it['quantity']) || (it['quantity'] as number) < 1 || (it['quantity'] as number) > 1_000_000)
+          errors.push({ path: `${at}.quantity`, code: 'range', message: '1–1,000,000' });
+        for (const key of Object.keys(it))
+          if (!['productTypeCode', 'configuration', 'quantity'].includes(key))
+            errors.push({ path: `${at}.${key}`, code: 'unknown', message: 'unknown field' });
+      });
+    }
+  }
   const slug = o['slug'];
   if (slug !== undefined && slug !== null) {
     if (typeof slug !== 'string' || slug.length < 3 || slug.length > 80 || !SLUG_PATTERN.test(slug))
@@ -120,6 +190,8 @@ export function storedDisplay(raw: Record<string, unknown>): Record<string, unkn
     badge: d.badge,
     terms: d.terms,
     featured: d.featured,
+    listing: d.listing,
+    bundle: d.bundle,
   };
 }
 
@@ -154,6 +226,10 @@ export interface PublishInput {
   systemKey: string | null;
   slug: string | null;
   display: PromotionDisplay;
+  /** v2 (D-494): the conditions, for the bundle and audience rules. */
+  conditions?: unknown;
+  /** v2: indexes of bundle items that do not price today (checked by the caller with the quotation engine). */
+  unpriceableBundleItems?: number[];
 }
 
 /**
@@ -186,7 +262,32 @@ export function publishErrors(p: PublishInput): DisplayFieldError[] {
           code: 'blocked_word',
           message: `must not contain “${hit}”`,
         });
+      // D-494: the copy never names an audience attribute (inactivity, business type).
+      const audienceHit = AUDIENCE_WORDS.find((w) => lower.includes(w.toLowerCase()));
+      if (audienceHit)
+        errors.push({
+          path: `display.${key}.${lang}`,
+          code: 'audience_words',
+          message: `must not name an audience attribute (“${audienceHit}”)`,
+        });
     }
+  }
+  const c = (p.conditions ?? {}) as { cartProductTypeCountGte?: number };
+  if ((c.cartProductTypeCountGte ?? 0) >= 2) {
+    const items = p.display.bundle?.items ?? [];
+    const types = new Set(items.map((i) => i.productTypeCode)).size;
+    if (items.length < BUNDLE_MIN_ITEMS || items.length > BUNDLE_MAX_ITEMS || types < c.cartProductTypeCountGte!)
+      errors.push({
+        path: 'display.bundle.items',
+        code: 'bundle_items',
+        message: `${BUNDLE_MIN_ITEMS}–${BUNDLE_MAX_ITEMS} items of at least ${c.cartProductTypeCountGte} product types`,
+      });
+    for (const i of p.unpriceableBundleItems ?? [])
+      errors.push({
+        path: `display.bundle.items[${i}]`,
+        code: 'bundle_unpriceable',
+        message: 'this preset does not price today',
+      });
   }
   return errors;
 }

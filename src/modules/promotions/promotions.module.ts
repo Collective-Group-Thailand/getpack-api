@@ -1,6 +1,7 @@
 import { LookupHasher } from '@common/crypto/lookup-hasher';
 import { Global, Module } from '@nestjs/common';
 
+import { BundlePricingService } from './bundle-pricing.service';
 import { DealsService } from './deals.service';
 import { IdentityFingerprints } from './identity-fingerprints.service';
 import { PromotionCheckout } from './promotion-checkout.extension';
@@ -28,10 +29,12 @@ import { ReferralsService } from './referrals.service';
     PromotionsJobs,
     DealsService,
     QuoteRecoveryService,
+    BundlePricingService,
   ],
   exports: [
     QuoteRecoveryService,
     DealsService,
+    BundlePricingService,
     PromotionsAdminService,
     PromotionCodes,
     PromotionRedemptions,

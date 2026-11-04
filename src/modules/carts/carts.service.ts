@@ -133,75 +133,112 @@ export class CartsService {
     return this.prisma.withTx(async (tx) => {
       const cart = await this.active(tx, who);
       assertIfMatch(ifMatch, cartEtag(cart), { required: false });
-      const snapshot = await this.conversion.cartItem(tx, this.owner(who), body.quoteId, body.quoteOptionId);
-      const quote = await tx.quote.findUniqueOrThrow({ where: { id: snapshot.quoteId } });
-      // CS works any quote, but only one made for this customer ends up in their cart.
-      if (quote.customerUserId !== who.customerUserId) throw new DomainException('http.not_found');
-      if (cart.items.some((i) => i.quoteOptionId === snapshot.quoteOptionId))
-        throw new DomainException('cart.item_exists');
-      // D-454: the minimum order counts per size — each item (one configuration, one size) meets its catalogue
-      // product's limits on its own; other items of the same product never count towards it. A customer's instant
-      // quotation only: CS quotations, accepted RFQs, samples, call-offs and reorders (D-153) keep their own terms.
-      if (
-        quote.source === 'instant' &&
-        quote.channel !== 'cs' &&
-        !reorder &&
-        quote.catalogProductId !== null
-      ) {
-        const product = await tx.catalogProduct.findUnique({
-          where: { id: quote.catalogProductId },
-          select: { quantityMin: true, quantityMax: true },
-        });
-        const error = quantityLimitError(snapshot.quantity, product, 'quoteOptionId');
-        if (error) throw new DomainException('validation.failed', { errors: [error] });
-      }
-      const option = await tx.quoteOption.findUniqueOrThrow({ where: { id: snapshot.quoteOptionId } });
-      this.checkDesignOption(body.designOption, option.result);
-      const design = await this.designDocument(
-        tx,
-        who,
-        body.designDocumentId ?? null,
-        body.designOption,
-        body.designVersionNo,
-      );
-      const item = await tx.cartItem.create({
-        data: {
-          cartId: cart.id,
-          quoteId: snapshot.quoteId,
-          quoteOptionId: snapshot.quoteOptionId,
-          quantity: snapshot.quantity,
-          designOption: body.designOption,
-          designNote: body.designNote ?? null,
-          designDocumentId: design?.documentId ?? null,
-          designDocumentVersionId: design?.versionId ?? null,
-          mockupOption: body.mockupOption ?? 'none',
-          netAmount: snapshot.netAmount,
-          vatAmount: snapshot.vatAmount,
-          grossAmount: snapshot.grossAmount,
-          shippingAmount: snapshot.shippingAmount,
-          unitPrice: snapshot.unitPrice,
-          priceLockedUntil: snapshot.priceLockedUntil,
-          sort: cart.items.length,
-          ...(reorder && {
-            reorderOfOrderId: reorder.orderId,
-            reuseArtworkProofId: reorder.reuseArtworkProofId,
-          }),
-        },
-      });
-      const destinations =
-        body.destinations ?? (await this.defaultDestination(tx, who.customerUserId, snapshot.quantity));
-      if (destinations.length > 0)
-        await this.writeDestinations(tx, who, item.id, snapshot.quantity, destinations);
+      await this.addItemIn(tx, who, cart, body, reorder);
       await this.touch(tx, cart.id);
-      await this.record(
-        tx,
-        cart.publicId,
-        'cart.item_added',
-        { itemId: item.publicId, quoteId: quote.publicId },
-        who,
-      );
       return this.load(tx, cart.id);
     });
+  }
+
+  /**
+   * Several quotation options added in **one transaction** (P2 `store.promotions.addBundle`, D-494): all or none; the
+   * cart's `If-Match` is checked once. Returns the cart and the public ids of the items added, in order.
+   */
+  async addItems(
+    who: CartActor,
+    ifMatch: string | undefined,
+    bodies: readonly AddCartItemDto[],
+  ): Promise<{ cart: CartRow; itemIds: string[] }> {
+    for (const body of bodies)
+      if (body.mockupOption && body.mockupOption !== 'none')
+        throw new DomainException('cart.mockup_price_unavailable');
+    return this.prisma.withTx(async (tx) => {
+      let cart = await this.active(tx, who);
+      assertIfMatch(ifMatch, cartEtag(cart), { required: false });
+      const itemIds: string[] = [];
+      for (const body of bodies) {
+        itemIds.push(await this.addItemIn(tx, who, cart, body));
+        cart = await this.load(tx, cart.id);
+      }
+      await this.touch(tx, cart.id);
+      return { cart: await this.load(tx, cart.id), itemIds };
+    });
+  }
+
+  /** One item into the cart inside the caller's transaction; returns its public id. */
+  private async addItemIn(
+    tx: Tx,
+    who: CartActor,
+    cart: CartRow,
+    body: AddCartItemDto,
+    reorder?: { orderId: bigint; reuseArtworkProofId: bigint | null },
+  ): Promise<string> {
+    const snapshot = await this.conversion.cartItem(tx, this.owner(who), body.quoteId, body.quoteOptionId);
+    const quote = await tx.quote.findUniqueOrThrow({ where: { id: snapshot.quoteId } });
+    // CS works any quote, but only one made for this customer ends up in their cart.
+    if (quote.customerUserId !== who.customerUserId) throw new DomainException('http.not_found');
+    if (cart.items.some((i) => i.quoteOptionId === snapshot.quoteOptionId))
+      throw new DomainException('cart.item_exists');
+    // D-454: the minimum order counts per size — each item (one configuration, one size) meets its catalogue
+    // product's limits on its own; other items of the same product never count towards it. A customer's instant
+    // quotation only: CS quotations, accepted RFQs, samples, call-offs and reorders (D-153) keep their own terms.
+    if (
+      quote.source === 'instant' &&
+      quote.channel !== 'cs' &&
+      !reorder &&
+      quote.catalogProductId !== null
+    ) {
+      const product = await tx.catalogProduct.findUnique({
+        where: { id: quote.catalogProductId },
+        select: { quantityMin: true, quantityMax: true },
+      });
+      const error = quantityLimitError(snapshot.quantity, product, 'quoteOptionId');
+      if (error) throw new DomainException('validation.failed', { errors: [error] });
+    }
+    const option = await tx.quoteOption.findUniqueOrThrow({ where: { id: snapshot.quoteOptionId } });
+    this.checkDesignOption(body.designOption, option.result);
+    const design = await this.designDocument(
+      tx,
+      who,
+      body.designDocumentId ?? null,
+      body.designOption,
+      body.designVersionNo,
+    );
+    const item = await tx.cartItem.create({
+      data: {
+        cartId: cart.id,
+        quoteId: snapshot.quoteId,
+        quoteOptionId: snapshot.quoteOptionId,
+        quantity: snapshot.quantity,
+        designOption: body.designOption,
+        designNote: body.designNote ?? null,
+        designDocumentId: design?.documentId ?? null,
+        designDocumentVersionId: design?.versionId ?? null,
+        mockupOption: body.mockupOption ?? 'none',
+        netAmount: snapshot.netAmount,
+        vatAmount: snapshot.vatAmount,
+        grossAmount: snapshot.grossAmount,
+        shippingAmount: snapshot.shippingAmount,
+        unitPrice: snapshot.unitPrice,
+        priceLockedUntil: snapshot.priceLockedUntil,
+        sort: cart.items.length,
+        ...(reorder && {
+          reorderOfOrderId: reorder.orderId,
+          reuseArtworkProofId: reorder.reuseArtworkProofId,
+        }),
+      },
+    });
+    const destinations =
+      body.destinations ?? (await this.defaultDestination(tx, who.customerUserId, snapshot.quantity));
+    if (destinations.length > 0)
+      await this.writeDestinations(tx, who, item.id, snapshot.quantity, destinations);
+    await this.record(
+      tx,
+      cart.publicId,
+      'cart.item_added',
+      { itemId: item.publicId, quoteId: quote.publicId },
+      who,
+    );
+    return item.publicId;
   }
 
   async updateItem(

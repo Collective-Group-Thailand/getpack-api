@@ -34,6 +34,8 @@ import { type Response } from 'express';
 
 import { campaignDto, couponDto, promotionDto } from './promotion-views';
 import {
+  AudienceEstimateDto,
+  AudienceEstimateQuery,
   CAMPAIGN_EXAMPLE,
   CampaignDto,
   CampaignListQuery,
@@ -331,6 +333,30 @@ export class AdminPromotionsController {
     return { ...(await this.promotions.report(where, scope)), currency: 'THB' };
   }
 
+  @Get(':promotionId/audience-estimate')
+  @Can('promotions.read')
+  @promotionParam
+  @ApiEndpoint({
+    id: 'admin.promotions.estimateAudience',
+    summary: 'Estimate an audience',
+    description:
+      "How many active customers an audience matches now (D-494): the editor's unsaved `audience` (JSON) or the " +
+      'saved one; rounded to tens, null below 10 customers (k-anonymity).',
+    implements: ['D-494'],
+  })
+  @ApiSuccess(200, {
+    description: 'Estimate',
+    type: AudienceEstimateDto,
+    example: { customers: 120, rounded: true },
+  })
+  @ApiStandardErrors('http.not_found', 'validation.failed')
+  estimateAudience(
+    @Param('promotionId', ParseUUIDPipe) id: string,
+    @Query() q: AudienceEstimateQuery,
+  ): Promise<AudienceEstimateDto> {
+    return this.promotions.estimateAudience(id, q.audience);
+  }
+
   @Post()
   @Can('promotions.manage')
   @ApiEndpoint({
@@ -338,8 +364,10 @@ export class AdminPromotionsController {
     summary: 'Create a promotion',
     description:
       'A draft coupon or automatic promotion. Conditions and the benefit are validated against JSON schema ' +
-      'v1 (D-053); the margin guard applies whatever the benefit (`pricing.margin_floor_pct`).',
-    implements: ['D-053'],
+      'v1 (D-053) or v2 (D-494: `audience`, `cartProductTypeCountGte`; a bundle uses stack group `bundle`, ' +
+      '`segments` and `audience` are exclusive); the margin guard applies whatever the benefit ' +
+      '(`pricing.margin_floor_pct`). Bundle presets and the listing are set with `admin.promotions.update`.',
+    implements: ['D-053', 'D-494'],
   })
   @ApiBody({ type: CreatePromotionDto, examples: { default: { value: CREATE_PROMOTION_EXAMPLE } } })
   @ApiSuccess(201, {

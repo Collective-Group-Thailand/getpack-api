@@ -25,6 +25,8 @@ export const NOT_ELIGIBLE_REASONS = [
   'first_order_only',
   'new_customer_only',
   'returning_customer_only',
+  // P2 (D-494): the deal is for an audience the caller is not in (never says which attribute).
+  'audience',
 ] as const;
 export type NotEligibleReason = (typeof NOT_ELIGIBLE_REASONS)[number];
 
@@ -43,6 +45,9 @@ export interface DealConditionsV1 {
   firstOrderOnly?: boolean;
   paymentMethods?: string[];
   zoneCodes?: string[];
+  /** v2 (D-494). */
+  audience?: Record<string, unknown>;
+  cartProductTypeCountGte?: number;
 }
 
 /** ฿1,500 / ฿1,234.50 — whole baht without decimals. */
@@ -201,6 +206,26 @@ export function dealConditions(
     });
   if (c.minOrderValue)
     out.push({ label: th ? 'ยอดสั่งซื้อขั้นต่ำ' : 'Minimum order', value: baht(c.minOrderValue) });
+  if (c.cartProductTypeCountGte)
+    out.push({
+      label: th ? 'ชุดสินค้า' : 'Bundle',
+      value: th
+        ? `สั่งสินค้า ${c.cartProductTypeCountGte} ประเภทขึ้นไปในตะกร้าเดียว`
+        : `${c.cartProductTypeCountGte}+ product types in one cart`,
+    });
+  // D-494: an audience shows only as "selected customers" — never which attribute.
+  if (c.audience && Object.keys(c.audience).length > 0 && !c.firstOrderOnly)
+    out.push({
+      label: th ? 'สำหรับ' : 'For',
+      value:
+        c.audience['newCustomer'] === true && Object.keys(c.audience).length === 1
+          ? th
+            ? 'ลูกค้าใหม่'
+            : 'New customers'
+          : th
+            ? 'ลูกค้าที่ได้รับสิทธิ์'
+            : 'Selected customers',
+    });
   if (c.firstOrderOnly)
     out.push({ label: th ? 'สำหรับ' : 'For', value: th ? 'คำสั่งซื้อแรก' : 'Your first order' });
   else if (c.segments?.length === 1 && c.segments[0] === 'new')
@@ -259,17 +284,18 @@ export function matchesProductType(
   return true;
 }
 
-/** Items of a tab: `for_you` is every deal until P2's audiences; `points` is empty until P3. */
-export function inTab<T extends { endingSoon: boolean }>(items: readonly T[], tab: DealTab): T[] {
+/** Items of a tab: `for_you` the deals for the caller (P2, D-494); `points` is empty until P3. */
+export function inTab<T extends { endingSoon: boolean; forYou: boolean }>(items: readonly T[], tab: DealTab): T[] {
   if (tab === 'points') return [];
   if (tab === 'ending_soon') return items.filter((i) => i.endingSoon);
+  if (tab === 'for_you') return items.filter((i) => i.forYou);
   return [...items];
 }
 
-export function tabCounts(items: readonly { endingSoon: boolean }[]): Record<DealTab, number> {
+export function tabCounts(items: readonly { endingSoon: boolean; forYou: boolean }[]): Record<DealTab, number> {
   return {
     all: items.length,
-    for_you: items.length,
+    for_you: items.filter((i) => i.forYou).length,
     ending_soon: items.filter((i) => i.endingSoon).length,
     points: 0,
   };
@@ -287,10 +313,13 @@ export function myStatusOf(input: {
   usageLimitPerCustomer: number | null;
   conditions: unknown;
   customer: { orderGroups: number; returning: boolean };
+  /** P2: false when the deal's audience excludes the caller (D-494). */
+  audienceMatch?: boolean;
 }): { status: MyStatus | null; reason: NotEligibleReason | null } {
   const c = (input.conditions ?? {}) as DealConditionsV1;
   if (input.usageLimitPerCustomer !== null && input.usedCount >= input.usageLimitPerCustomer)
     return { status: 'used', reason: null };
+  if (input.audienceMatch === false) return { status: 'not_eligible', reason: 'audience' };
   if (c.firstOrderOnly && input.customer.orderGroups > 0)
     return { status: 'not_eligible', reason: 'first_order_only' };
   if (c.segments?.length && !c.segments.includes('b2b')) {
@@ -319,6 +348,9 @@ export const NOT_YET_REASONS: Record<string, string> = {
   usage_limit: 'used_up',
   customer_limit: 'used_up',
   too_many_codes: 'too_many_codes',
+  // P2 (D-494).
+  audience: 'audience',
+  product_type_count: 'product_type_count',
   cart_empty: 'cart_empty',
   cart_unavailable: 'cart_unavailable',
   capped: 'capped',
@@ -328,10 +360,16 @@ export const NOT_YET_REASONS: Record<string, string> = {
 export function notYetText(
   reason: string,
   lang: Lang,
-  gap: { quantity?: number; amount?: string } = {},
+  gap: { quantity?: number; amount?: string; productTypes?: number } = {},
 ): string {
   const th = lang === 'th';
   switch (reason) {
+    case 'product_type_count': {
+      const n = gap.productTypes ?? 1;
+      return th ? `เพิ่มสินค้าอีก ${n} ประเภทเพื่อรับส่วนลดชุด` : `Add ${n} more product type(s) for the bundle discount`;
+    }
+    case 'audience':
+      return th ? 'โค้ดนี้สำหรับลูกค้าบางกลุ่ม' : 'This code is for selected customers';
     case 'min_quantity':
       return gap.quantity
         ? th

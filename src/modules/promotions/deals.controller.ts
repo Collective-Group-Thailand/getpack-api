@@ -1,15 +1,19 @@
 import { CurrentActor, OptionalActor, Public } from '@common/auth/auth.decorators';
 import { type Actor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
+import { IfMatch } from '@common/etag/etag.interceptor';
 import { resolveLanguage } from '@common/i18n/language';
-import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
-import { type CartActor } from '@modules/carts/carts.service';
+import { ApiConcurrency, ApiEndpoint, ApiEtag, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
+import { CART_EXAMPLE, CartDto } from '@modules/carts/carts.dto';
+import { type CartActor, cartEtag } from '@modules/carts/carts.service';
+import { CartFigures } from '@modules/checkout/cart-figures.service';
 import { ApiSurface } from '@modules/surfaces/surfaces';
-import { Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
-import { ApiHeader, ApiParam } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
+import { ApiBody, ApiHeader, ApiParam, ApiResponse } from '@nestjs/swagger';
 import { type Response } from 'express';
 
 import {
+  AddBundleDto,
   APPLICABLE_CODES_EXAMPLE,
   ApplicableCodesDto,
   DEAL_DETAIL_EXAMPLE,
@@ -23,7 +27,7 @@ import {
 import { DEAL_LIST_CACHE_SECONDS, DealsService, type DealVisitor } from './deals.service';
 import { RESERVED_SLUGS, SLUG_PATTERN } from './promotion-display';
 
-const DECISIONS = ['D-481', 'D-053', 'D-486'];
+const DECISIONS = ['D-481', 'D-053', 'D-486', 'D-494'];
 
 const deviceHeader = ApiHeader({
   name: 'X-Device-Id',
@@ -43,7 +47,10 @@ function customerOf(actor: Actor | undefined): bigint | null {
 @ApiSurface('store', 'promotions')
 @Controller('promotions')
 export class StoreDealsController {
-  constructor(private readonly deals: DealsService) {}
+  constructor(
+    private readonly deals: DealsService,
+    private readonly figures: CartFigures,
+  ) {}
 
   @Get()
   @Public()
@@ -54,8 +61,11 @@ export class StoreDealsController {
     description:
       'Promotions Marketing made public that are active and inside their dates (a hidden promotion is never served), ' +
       'as cards: headline, benefit in words, main conditions, end date with a static "ending soon" label under 72 h ' +
-      '(no countdown, D-481), the code when the deal has one shared code. `tab` filters (`for_you` = all until P2, ' +
-      '`points` is empty until P3); `productTypeCode` keeps the deals that concern a product type (PDP badge); `ref` ' +
+      '(no countdown, D-481), the code when the deal has one shared code. `tab` filters (`for_you`: the deals whose ' +
+      'audience I match and deals for product types I ordered — signed out: new-customer deals and deals with no ' +
+      'audience, D-494; `points` is empty until P3); `matching_only` deals are left out for anonymous and non-matching ' +
+      'callers; bundle deals carry `bundle` (items priced today, VAT incl.); `productTypeCode` keeps the deals that ' +
+      'concern a product type (PDP badge); `ref` ' +
       "records a sales agent's share-link attribution and is echoed in `shareUrl`. Visitors get a response cached up " +
       'to 60 s; a signed-in customer gets `myStatus` per deal. Text in the `Accept-Language` language (Thai fallback).',
     implements: DECISIONS,
@@ -144,6 +154,64 @@ export class StoreDealsController {
   ): Promise<DealSavedDto> {
     if (actor.type !== 'user' || actor.audience !== 'customer') throw new DomainException('auth.forbidden');
     return this.deals.save(actor, promotionId);
+  }
+
+  @Post(':promotionId/actions/add-bundle')
+  @ApiParam({ name: 'promotionId', format: 'uuid' })
+  @ApiEndpoint({
+    id: 'store.promotions.addBundle',
+    summary: 'Add a bundle deal to my cart',
+    description:
+      'Saves one quotation per bundle item from its preset (the same engine as `store.quotes.save`) and adds every ' +
+      'option to my cart in one transaction (D-494, "เพิ่มชุดนี้ลงตะกร้า"); `items` gives the design option per item ' +
+      '(default `own_file`). The engine decides the bundle discount at checkout — no price is promised by the add. ' +
+      '`X-Added-Item-Ids` lists the cart items added. 404 when the deal is not shown to me (hidden, ended, ' +
+      '`matching_only` and I do not match); `promotions.bundle_unavailable` names the items that no longer price.',
+    implements: ['D-494', 'D-153', 'D-051'],
+  })
+  @ApiConcurrency({ optional: true })
+  @ApiEtag()
+  @ApiBody({
+    type: AddBundleDto,
+    examples: {
+      default: {
+        value: {
+          items: [{ designOption: 'own_file' }, { designOption: 'hired_design', designNote: 'ใช้โลโก้เดิม' }],
+        },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Cart',
+    headers: { 'X-Added-Item-Ids': { description: 'Comma-separated ids of the cart items added', schema: { type: 'string' } } },
+  })
+  @ApiSuccess(201, { description: 'Cart', type: CartDto, example: CART_EXAMPLE })
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'http.not_found',
+    'validation.failed',
+    'promotions.not_bundle',
+    'promotions.bundle_unavailable',
+    'cart.item_exists',
+    'cart.design_option_unavailable',
+    'cart.mockup_price_unavailable',
+    'quotes.not_live',
+  )
+  async addBundle(
+    @CurrentActor() actor: Actor,
+    @Param('promotionId', ParseUUIDPipe) promotionId: string,
+    @IfMatch() ifMatch: string | undefined,
+    @Body() body: AddBundleDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<CartDto> {
+    if (actor.type !== 'user' || actor.audience !== 'customer') throw new DomainException('auth.forbidden');
+    const who: CartActor = { actor, customerUserId: actor.userId, channel: 'web', csUserId: null };
+    const { cart, itemIds } = await this.deals.addBundle(who, promotionId, ifMatch, body.items ?? []);
+    res.setHeader('ETag', cartEtag(cart));
+    res.setHeader('X-Added-Item-Ids', itemIds.join(','));
+    return this.figures.view(cart);
   }
 }
 

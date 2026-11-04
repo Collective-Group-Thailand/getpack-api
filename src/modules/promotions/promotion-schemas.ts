@@ -1,6 +1,8 @@
 import { DomainException } from '@common/errors/domain.exception';
 import { Ajv } from 'ajv';
 
+import { AUDIENCE_TIERS, PACKAGING_CATEGORIES } from './audience';
+
 /**
  * JSON schemas (v1) of promotion conditions and benefits (D-053); stored with their schema version on
  * each promotion. The engine (`promotion-engine.ts`) reads exactly these shapes.
@@ -47,6 +49,34 @@ export const CONDITIONS_SCHEMA_V1 = {
     zoneCodes: CODES,
   },
 } as const;
+
+/** D-494 audience segments (conditions v2): keys AND, values OR. */
+export const AUDIENCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    newCustomer: { type: 'boolean' },
+    tiers: { type: 'array', items: { enum: AUDIENCE_TIERS }, minItems: 1, uniqueItems: true },
+    businessTypes: { type: 'array', items: { enum: PACKAGING_CATEGORIES }, minItems: 1, uniqueItems: true },
+    inactiveDaysGte: { type: 'integer', minimum: 1, maximum: 3650 },
+    orderedProductTypeCodes: CODES,
+  },
+} as const;
+
+/** v2 = every v1 key plus `audience` and `cartProductTypeCountGte` (D-494). */
+export const CONDITIONS_SCHEMA_V2 = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    ...CONDITIONS_SCHEMA_V1.properties,
+    audience: AUDIENCE_SCHEMA,
+    cartProductTypeCountGte: { type: 'integer', minimum: 2, maximum: 10 },
+  },
+} as const;
+
+/** The stack group a bundle promotion must use (D-494: only the best bundle applies). */
+export const BUNDLE_STACK_GROUP = 'bundle';
 
 export const BENEFIT_SCHEMA_V1 = {
   oneOf: [
@@ -132,13 +162,69 @@ export const BENEFIT_SCHEMA_V1 = {
 const ajv = new Ajv({ allErrors: true, strict: false });
 ajv.addFormat('uuid', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
 const validateConditions = ajv.compile(CONDITIONS_SCHEMA_V1);
+const validateConditionsV2 = ajv.compile(CONDITIONS_SCHEMA_V2);
 const validateBenefit = ajv.compile(BENEFIT_SCHEMA_V1);
 
-/** Refuses conditions or a benefit that do not match the v1 schemas (422 with field paths). */
-export function assertPromotionShape(conditions: unknown, benefit: unknown): void {
-  const errors: { path: string; code: string; message: string }[] = [];
-  if (!validateConditions(conditions))
-    for (const e of validateConditions.errors ?? [])
+type FieldError = { path: string; code: string; message: string };
+
+/** The conditions schema version a conditions object needs: 2 when it uses a v2 key (D-494), else 1. */
+export function conditionsVersionOf(conditions: unknown): 1 | 2 {
+  const c = (conditions ?? {}) as Record<string, unknown>;
+  return 'audience' in c || 'cartProductTypeCountGte' in c ? 2 : 1;
+}
+
+/**
+ * D-494 rules across fields: `segments` and `audience` are exclusive; a bundle (`cartProductTypeCountGte ≥ 2`) uses
+ * stack group `bundle` and only a bundle does; a `matching_only` listing needs an audience; `display.bundle` only on a
+ * bundle promotion.
+ */
+export function crossErrors(input: {
+  conditions: unknown;
+  stackGroup: string | null;
+  display?: { listing?: string; bundle?: unknown } | null;
+}): FieldError[] {
+  const c = (input.conditions ?? {}) as { segments?: unknown; audience?: unknown; cartProductTypeCountGte?: number };
+  const errors: FieldError[] = [];
+  if (c.segments !== undefined && c.audience !== undefined)
+    errors.push({ path: 'conditions.segments', code: 'exclusive', message: 'use audience instead of segments' });
+  const isBundle = (c.cartProductTypeCountGte ?? 0) >= 2;
+  if (isBundle && input.stackGroup !== BUNDLE_STACK_GROUP)
+    errors.push({ path: 'stackGroup', code: 'bundle_pair', message: "a bundle uses stack group 'bundle'" });
+  if (!isBundle && input.stackGroup === BUNDLE_STACK_GROUP)
+    errors.push({
+      path: 'conditions.cartProductTypeCountGte',
+      code: 'bundle_pair',
+      message: "stack group 'bundle' needs cartProductTypeCountGte ≥ 2",
+    });
+  if (input.display?.listing === 'matching_only' && c.audience === undefined)
+    errors.push({
+      path: 'display.listing',
+      code: 'listing_requires_audience',
+      message: 'a matching-only deal needs an audience',
+    });
+  if (input.display?.bundle && !isBundle)
+    errors.push({ path: 'display.bundle', code: 'bundle_pair', message: 'only a bundle promotion has bundle items' });
+  return errors;
+}
+
+/**
+ * Refuses conditions or a benefit that do not match their schema (v1, or v2 when `version` is 2 or a v2 key is used),
+ * and the D-494 cross-field rules (422 with field paths).
+ */
+export function assertPromotionShape(
+  conditions: unknown,
+  benefit: unknown,
+  opts: {
+    version?: 1 | 2;
+    stackGroup?: string | null;
+    display?: { listing?: string; bundle?: unknown } | null;
+  } = {},
+): 1 | 2 {
+  const version = opts.version ?? conditionsVersionOf(conditions);
+  const validate = version === 2 ? validateConditionsV2 : validateConditions;
+  const errors: FieldError[] = [];
+  if (!validate(conditions))
+    for (const e of validate.errors ?? [])
       errors.push({
         path: `conditions${e.instancePath.replace(/\//g, '.')}`,
         code: e.keyword,
@@ -146,5 +232,10 @@ export function assertPromotionShape(conditions: unknown, benefit: unknown): voi
       });
   if (!validateBenefit(benefit))
     errors.push({ path: 'benefit', code: 'schema', message: 'not a known benefit (D-053)' });
+  if (version === 2 || opts.stackGroup !== undefined || opts.display)
+    errors.push(
+      ...crossErrors({ conditions, stackGroup: opts.stackGroup ?? null, display: opts.display ?? null }),
+    );
   if (errors.length) throw new DomainException('validation.failed', { errors });
+  return version;
 }
