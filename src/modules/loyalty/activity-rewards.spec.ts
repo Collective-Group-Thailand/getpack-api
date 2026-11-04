@@ -89,7 +89,7 @@ describe('activity rewards rules map (D-475)', () => {
         '..',
         'prisma',
         'migrations',
-        '20261104000001_loyalty_activity_rewards',
+        '20270101000003_loyalty_activity_rewards',
         'migration.sql',
       ),
       'utf8',
