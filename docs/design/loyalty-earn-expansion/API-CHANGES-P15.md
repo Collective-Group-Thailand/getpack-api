@@ -18,7 +18,7 @@
 > 7. **applicable-codes** items also carry `stacking` and `onCart`; `notYet` items carry `promotionId`.
 > 8. **Admin**: the publish guard also applies to `unlisted` and when a public/unlisted promotion is activated or its
 >    display edited; system promotions (referral, D-484 recovery) can never leave `hidden`. Hero image:
->    `POST /v1/admin/promotions/{id}/hero-image` = **`admin.promotions.setHeroImage`**, body `{ fileId | null }` (file
+>    `POST /v1/admin/promotions/{id}/hero-image` = **`admin.promotions.setHeroImage`**, body `{ heroImageFileId | null }` (file
 >    uploaded through the existing presign/complete, purpose `image`). `PromotionDto` gains `visibility`, `display`
 >    (incl. `slug`), `displaySchemaVersion`, `heroImageFileId`, `heroImageUrl`, `systemKey`; `usage` gains `views`,
 >    `saves`; `admin.promotions.report` gains `uses`, `views`, `saves`, `refAgents[{agentCode, visitors, visits}]`.

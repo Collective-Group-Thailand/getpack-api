@@ -177,7 +177,7 @@ export class DealListDto {
 }
 
 export class DealSavedDto {
-  @ApiProperty({ enum: ['saved'], example: 'saved' })
+  @ApiProperty({ enum: ['saved'], enumName: 'DealSavedStatus', example: 'saved' })
   myStatus!: 'saved';
 }
 

@@ -482,14 +482,14 @@ export class AdminPromotionsController {
     description:
       'P1.5: an image uploaded through the files pipeline (presign / complete, purpose `image`); the store serves it ' +
       'at `/v1/store/catalog/images/{id}` only while the deal is public or unlisted and active, after a clean scan. ' +
-      '`fileId: null` removes it. Recorded as `promotion.updated` (D-481: no factory imagery — Marketing checks the ' +
+      '`heroImageFileId: null` removes it. Recorded as `promotion.updated` (D-481: no factory imagery — Marketing checks the ' +
       'picture, its metadata is stripped like every published image).',
     implements: ['D-481', 'D-053'],
   })
   @ApiConcurrency({ optional: true })
   @ApiBody({
     type: PromotionHeroImageDto,
-    examples: { default: { value: { fileId: '0192f3a0-7c1e-7d2a-9b1f-00000000f501' } } },
+    examples: { default: { value: { heroImageFileId: '0192f3a0-7c1e-7d2a-9b1f-00000000f501' } } },
   })
   @ApiSuccess(200, { description: 'Promotion', type: PromotionDto, example: PROMOTION_EXAMPLE })
   @ApiStandardErrors(...WRITE, 'promotions.ended', 'promotions.system_managed')
@@ -500,7 +500,7 @@ export class AdminPromotionsController {
     @Body() body: PromotionHeroImageDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const row = await this.promotions.setHeroImage(staff(actor), id, ifMatch, body.fileId ?? null);
+    const row = await this.promotions.setHeroImage(staff(actor), id, ifMatch, body.heroImageFileId ?? null);
     res.setHeader('ETag', promotionEtag(row));
     return this.promotionView(row);
   }

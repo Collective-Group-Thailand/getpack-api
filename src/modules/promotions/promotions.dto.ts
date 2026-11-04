@@ -432,7 +432,33 @@ export class PromotionHeroImageDto {
   })
   @IsOptional()
   @IsUUID()
-  fileId!: string | null;
+  heroImageFileId!: string | null;
+}
+
+/** `display` of a PATCH: every key optional; keys given replace the stored ones. */
+export class PromotionDisplayInputDto {
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  headline?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  subline?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  badge?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ type: LocalTextDto, nullable: true })
+  terms?: LocalTextDto | null;
+
+  @ApiPropertyOptional({ example: true })
+  featured?: boolean;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'box10-corrugated',
+    pattern: '^[a-z0-9]+(-[a-z0-9]+)*$',
+  })
+  slug?: string | null;
 }
 
 export class UpdatePromotionDto {
@@ -450,7 +476,7 @@ export class UpdatePromotionDto {
   visibility?: (typeof PROMOTION_VISIBILITIES)[number];
 
   @ApiPropertyOptional({
-    type: PromotionDisplayDto,
+    type: PromotionDisplayInputDto,
     description:
       'Keys given replace the stored ones (`{ headline, subline, badge, terms: {th, en}, featured, slug }`)',
   })
