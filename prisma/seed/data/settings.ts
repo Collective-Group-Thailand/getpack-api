@@ -54,6 +54,11 @@ export interface SettingSeed {
    * was seeded as proposed). Metadata only — the value is never changed by it.
    */
   syncConfirmation?: true;
+  /**
+   * P4 (D-507): the approval policy every change of the setting goes through (`settings.approval_policy_key`), set when
+   * the setting is created and on an existing row that has none. Never removed by the seed.
+   */
+  approvalPolicy?: string;
 }
 
 /**
@@ -245,6 +250,11 @@ const MULTIPLIER = { type: 'string', pattern: '^[1-5](\\.\\d{1,2})?$' } as const
 // --- Loyalty P3 (plans/P3-PLAN.md §2; D-478, D-485, D-497…D-503) -----------------------------------------------
 
 const MONEY2 = { type: 'string', pattern: '^\\d{1,12}\\.\\d{2}$' } as const;
+const UUID_STRING = {
+  type: 'string',
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+} as const;
+const DECIMAL2 = { type: 'string', pattern: '^\\d{1,12}\\.\\d{2}$' } as const;
 
 /** D-134 tiers before P3 (member, silver, gold) — what an existing database holds unless a person changed it. */
 const LOYALTY_TIERS_P1 = [
@@ -447,6 +457,173 @@ export const SETTINGS: readonly SettingSeed[] = [
       '`leadTimeDaysSaved` only when the calendar allows it. `enabled: false` turns the provider off',
     decisions: ['D-502', 'D-101'],
     ownerRole: 'marketing',
+  },
+  // --- Loyalty P4 (plans/P4-PLAN.md §2; D-506, D-507, D-509, D-510) ------------------------------------------
+  {
+    key: 'loyalty.programme_budget',
+    valueType: 'json',
+    value: { monthlyBaht: '200000.00', alertPcts: [80, 100], monthOverrides: {} },
+    valueSchema: {
+      type: 'object',
+      required: ['monthlyBaht', 'alertPcts', 'monthOverrides'],
+      additionalProperties: false,
+      properties: {
+        monthlyBaht: MONEY2,
+        alertPcts: { type: 'array', minItems: 1, maxItems: 5, items: INT(1, 100) },
+        monthOverrides: {
+          type: 'object',
+          propertyNames: { pattern: '^\\d{4}-(0[1-9]|1[0-2])$' },
+          additionalProperties: MONEY2,
+        },
+      },
+    },
+    description:
+      'D-507 monthly loyalty programme budget (Bangkok calendar month): points issued (at value × the expected ' +
+      'redemption rate), getpack-funded coupon and deal discounts and tier perks, less the factory co-funding share. ' +
+      'The budget of a month is `monthOverrides[YYYY-MM]` or `monthlyBaht`. Alerts at each `alertPcts` (job ' +
+      '`loyalty.programme_budget`, every 15 minutes) go to Marketing and Finance; at 100 % the publish guard ' +
+      '`budget_exhausted` refuses new discretionary activations and campaign-type multipliers stop for the rest of the ' +
+      'month. Nothing earned, issued or published is revoked. Every change (an override included) is approved by the ' +
+      'Finance Manager, then C-Level (`programme_budget_override`). THB 200,000 proposed: the Finance Manager sets the ' +
+      'real figure',
+    decisions: ['D-507'],
+    confirmation: 'proposed',
+    ownerRole: 'finance_manager',
+    approvalPolicy: 'programme_budget_override',
+  },
+  {
+    key: 'loyalty.surfaces',
+    valueType: 'json',
+    value: {
+      deals: true,
+      dealsLiff: true,
+      redeem: true,
+      tierPerks: true,
+      capacityDeals: true,
+      checklist: true,
+      pointsLiff: true,
+      quoteRecovery: true,
+    },
+    valueSchema: {
+      type: 'object',
+      required: [
+        'deals',
+        'dealsLiff',
+        'redeem',
+        'tierPerks',
+        'capacityDeals',
+        'checklist',
+        'pointsLiff',
+        'quoteRecovery',
+      ],
+      additionalProperties: false,
+      properties: {
+        deals: { type: 'boolean' },
+        dealsLiff: { type: 'boolean' },
+        redeem: { type: 'boolean' },
+        tierPerks: { type: 'boolean' },
+        capacityDeals: { type: 'boolean' },
+        checklist: { type: 'boolean' },
+        pointsLiff: { type: 'boolean' },
+        quoteRecovery: { type: 'boolean' },
+      },
+    },
+    description:
+      'D-509 loyalty surfaces, toggled without a deploy: a store endpoint of a surface that is off answers ' +
+      '`loyalty.feature_disabled` (404) — `deals` (deal pages and saved deals), `redeem` (reward catalogue; my coupons ' +
+      'stay), `checklist` (earn checklist; earning continues), `tierPerks` (no perks shown or granted, no ' +
+      '`tier.free_shipping`); `capacityDeals` stops the capacity-deal worker, their publication and co-funding offers ' +
+      '(admin only, never in a store response); `quoteRecovery` stops the saved-quotation messages; `dealsLiff` / ' +
+      '`pointsLiff` hide the LIFF pages (web gates). Published deals, issued coupons, points and checkout keep working',
+    decisions: ['D-509', 'D-440'],
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'loyalty.rollout',
+    valueType: 'json',
+    value: {
+      stage: 'internal',
+      percent: 0,
+      allowlistCompanyIds: [],
+      allowlistUserIds: [],
+      gates: {
+        minRedemptionPct: '15.00',
+        maxLiabilityBaht: '500000.00',
+        minMarginAfterPromotionsPct: '18.00',
+        maxBudgetUsePct: '100.00',
+      },
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['stage', 'percent', 'allowlistCompanyIds', 'allowlistUserIds', 'gates'],
+      additionalProperties: false,
+      properties: {
+        stage: { enum: ['internal', 'uat', 'percent', 'all'] },
+        percent: INT(0, 99),
+        allowlistCompanyIds: { type: 'array', maxItems: 500, items: UUID_STRING },
+        allowlistUserIds: { type: 'array', maxItems: 500, items: UUID_STRING },
+        gates: {
+          type: 'object',
+          required: [
+            'minRedemptionPct',
+            'maxLiabilityBaht',
+            'minMarginAfterPromotionsPct',
+            'maxBudgetUsePct',
+          ],
+          additionalProperties: false,
+          properties: {
+            minRedemptionPct: DECIMAL2,
+            maxLiabilityBaht: DECIMAL2,
+            minMarginAfterPromotionsPct: DECIMAL2,
+            maxBudgetUsePct: DECIMAL2,
+          },
+        },
+      },
+    },
+    description:
+      'D-510 phased rollout of the loyalty programme, stages `internal → uat → percent → all`. The cohort is a stable ' +
+      'hash of the company public id (the user public id without a company) below `percent` at stage `percent`, ' +
+      'everyone at `all`, plus `allowlistCompanyIds` / `allowlistUserIds` at every stage (`internal` and `uat` use the ' +
+      'allowlists only). Out-of-cohort accounts keep the pre-P1 baseline earning (order points at the tier multiplier, ' +
+      'sign-up, LINE link, review, referral, checkout redemption) and see no loyalty surfaces; points already earned ' +
+      'stay usable. `gates` are advisory targets shown on the rollout screen. Changed only through the rollout ' +
+      'endpoints: an advance needs `loyalty_rollout_advance` (Finance Manager), a rollback applies at once',
+    decisions: ['D-510'],
+    confirmation: 'proposed',
+    ownerRole: 'marketing',
+  },
+  {
+    key: 'promotions.cofunding',
+    valueType: 'json',
+    value: {
+      enabled: true,
+      offerResponseDays: 3,
+      maxFixedPerOrder: '5000.00',
+      maxCapAmount: '200000.00',
+      accountingTreatment: 'contra_discount',
+    },
+    valueSchema: {
+      type: 'object',
+      required: ['enabled', 'offerResponseDays', 'maxFixedPerOrder', 'maxCapAmount', 'accountingTreatment'],
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        offerResponseDays: INT(1, 14),
+        maxFixedPerOrder: MONEY2,
+        maxCapAmount: MONEY2,
+        accountingTreatment: { enum: ['contra_discount', 'supplier_discount', 'marketing_contribution'] },
+      },
+    },
+    description:
+      'D-506 voluntary factory co-funding of capacity deals: Marketing offers a factory a share of one deal (% of the ' +
+      'discount 1–100 or a fixed amount per order up to `maxFixedPerOrder`, a total cap up to `maxCapAmount`, answer ' +
+      'within `offerResponseDays` by default); only accepted offers count, on that deal’s orders whose job the factory ' +
+      'accepted, netted from that order’s payout on its own billing-statement line (P20F; P20FR on a cancel or full ' +
+      'refund). ⚖ `accountingTreatment` `contra_discount` (Cr 4915, VAT 0, WHT base reduced) until the CPA confirms; ' +
+      '`supplier_discount` and `marketing_contribution` are refused until implemented',
+    decisions: ['D-506', 'D-033'],
+    confirmation: 'pending_cpa',
+    ownerRole: 'finance_manager',
   },
   {
     key: 'promotions.quote_recovery',

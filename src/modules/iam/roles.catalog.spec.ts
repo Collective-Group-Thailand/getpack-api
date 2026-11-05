@@ -94,10 +94,15 @@ describe('IAM catalogues (D-140, D-141)', () => {
     }
   });
 
-  it('lets Finance read the loyalty analytics without any loyalty write (D-496)', () => {
+  it('lets Finance read the loyalty analytics without any points write (D-496; D-507 / D-510 programme controls)', () => {
+    // The Finance Manager may also request a budget override or a rollout change (approvals apply), never points.
+    const expected: Record<string, string[]> = {
+      finance: ['loyalty.read'],
+      finance_manager: ['loyalty.read', 'loyalty.programme.manage'],
+    };
     for (const key of ['finance', 'finance_manager']) {
       const loyalty = byKey.get(key)!.permissions.filter((p) => p.startsWith('loyalty.'));
-      expect([key, loyalty]).toEqual([key, ['loyalty.read']]);
+      expect([key, loyalty]).toEqual([key, expected[key]]);
     }
     expect(permission.get('loyalty.read')).toMatchObject({ decisionRefs: expect.arrayContaining(['D-496']) });
   });

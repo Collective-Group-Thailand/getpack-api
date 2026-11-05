@@ -98,6 +98,10 @@ describe('seed data (B1.2 step 3)', () => {
       'support.reply_minutes': 'pending_business',
       // C10 (D-458): per-topic targets not given yet (the routing and call-back windows: confirmed, D-459).
       'support.reply_business_days_by_topic': 'pending_business',
+      // P4 (D-506, D-507, D-510): the budget figure and the rollout gates are proposed; the co-funding treatment ⚖.
+      'loyalty.programme_budget': 'proposed',
+      'loyalty.rollout': 'proposed',
+      'promotions.cofunding': 'pending_cpa',
     });
   });
 
@@ -315,6 +319,56 @@ describe('seed data (B1.2 step 3)', () => {
     expect(amendOrderMultipliersP3(m)).toBeUndefined();
     expect(amendOrderMultipliersP3({ ...m, anniversary: { multiplier: '1.50' } })).toBeUndefined();
     expect(() => assertSettingValue({ ...byKey('promotions.free_rush'), value: { daysSaved: 9 } })).toThrow();
+  });
+
+  it('D-506…D-510: seeds the P4 settings (budget, surfaces, rollout, co-funding) with their rules', () => {
+    const byKey = (key: string) => SETTINGS.find((s) => s.key === key)!;
+    expect(byKey('loyalty.programme_budget')).toMatchObject({
+      ownerRole: 'finance_manager',
+      approvalPolicy: 'programme_budget_override',
+      value: { monthlyBaht: '200000.00', alertPcts: [80, 100], monthOverrides: {} },
+    });
+    expect(Object.values(byKey('loyalty.surfaces').value as Record<string, boolean>)).toHaveLength(8);
+    expect(byKey('loyalty.rollout')).toMatchObject({
+      ownerRole: 'marketing',
+      value: { stage: 'internal', percent: 0, allowlistCompanyIds: [], allowlistUserIds: [] },
+    });
+    expect(byKey('loyalty.rollout').approvalPolicy).toBeUndefined();
+    expect(byKey('promotions.cofunding')).toMatchObject({
+      ownerRole: 'finance_manager',
+      value: { accountingTreatment: 'contra_discount', offerResponseDays: 3 },
+    });
+    const bad = (key: string, value: unknown) => () => assertSettingValue({ ...byKey(key), value });
+    const budget = byKey('loyalty.programme_budget').value as Record<string, unknown>;
+    expect(bad('loyalty.programme_budget', { ...budget, alertPcts: [80] })).toThrow(/100/);
+    expect(bad('loyalty.programme_budget', { ...budget, alertPcts: [100, 80] })).toThrow();
+    expect(bad('loyalty.programme_budget', { ...budget, monthlyBaht: '0.00' })).toThrow();
+    expect(bad('loyalty.programme_budget', { ...budget, monthOverrides: { '2026-13': '1.00' } })).toThrow();
+    expect(() =>
+      assertSettingValue({
+        ...byKey('loyalty.programme_budget'),
+        value: { ...budget, monthOverrides: { '2026-11': '250000.00' } },
+      }),
+    ).not.toThrow();
+    const rollout = byKey('loyalty.rollout').value as Record<string, unknown>;
+    expect(bad('loyalty.rollout', { ...rollout, stage: 'percent', percent: 0 })).toThrow();
+    expect(bad('loyalty.rollout', { ...rollout, stage: 'all', percent: 10 })).toThrow();
+    expect(() =>
+      assertSettingValue({
+        ...byKey('loyalty.rollout'),
+        value: { ...rollout, stage: 'percent', percent: 10 },
+      }),
+    ).not.toThrow();
+    const cofunding = byKey('promotions.cofunding').value as Record<string, unknown>;
+    expect(bad('promotions.cofunding', { ...cofunding, accountingTreatment: 'supplier_discount' })).toThrow(
+      /contra_discount/,
+    );
+    const policies = Object.fromEntries(APPROVAL_POLICIES.map((p) => [p.key, p]));
+    expect(policies['programme_budget_override']!.steps.map((s) => s.role)).toEqual([
+      'finance_manager',
+      'c_level',
+    ]);
+    expect(policies['loyalty_rollout_advance']!.steps.map((s) => s.role)).toEqual(['finance_manager']);
   });
 
   it('D-490…D-495: seeds the P2 loyalty settings with owners, decisions and bounded shapes', () => {

@@ -16,6 +16,7 @@ import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
 
+import { settingRuleError } from './setting-rules';
 import { settingValueError } from './setting-value';
 import { SettingsService } from './settings.service';
 
@@ -24,6 +25,19 @@ export const SETTINGS_CACHE_TOPIC = 'settings';
 export const SETTING_VERSION_SUBJECT = 'setting_version';
 /** Clock-skew allowance: a version may not take effect in the past (history is never rewritten). */
 const BACKDATE_TOLERANCE_MS = 60_000;
+/**
+ * Settings changed only through their own endpoints (P4-PLAN §0.1 item 6): the generic editor refuses them with
+ * `settings.dedicated_editor` — `loyalty.rollout` (D-510: advance under `loyalty_rollout_advance`, rollback at once).
+ */
+export const DEDICATED_EDITOR_KEYS: readonly string[] = ['loyalty.rollout'];
+
+/** Options of a change made by a dedicated editor (its endpoint checked the permission). */
+export interface EditorChangeOptions {
+  /** Also apply the owner-role check (e.g. Superadmin-only `approvals.solo_owner_mode`, D-449). */
+  checkOwner?: boolean;
+  /** The approval policy this change goes through instead of the setting's own (D-510 rollout advance). */
+  approvalPolicyKey?: string;
+}
 
 export const SETTING_INCLUDE = {
   versions: { orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }] },
@@ -85,24 +99,29 @@ export class SettingsAdminService implements OnModuleInit {
     actor: UserActor,
     key: string,
     input: { value: unknown; effectiveFrom: Date; reason: string },
-    /** `checkOwner`: also apply the owner-role check (e.g. Superadmin-only `approvals.solo_owner_mode`, D-449). */
-    options: { checkOwner?: boolean } = {},
+    options: EditorChangeOptions = {},
   ): Promise<SettingWithVersions> {
     const setting = await this.prisma.setting.findFirst({
       where: { key, scopeType: 'platform', scopeId: null },
       select: { publicId: true },
     });
     if (!setting) throw new DomainException('http.not_found');
-    return this.proposeChange(actor, setting.publicId, input, { ownerChecked: !options.checkOwner });
+    return this.proposeChange(actor, setting.publicId, input, {
+      ownerChecked: !options.checkOwner,
+      dedicated: true,
+      ...(options.approvalPolicyKey && { approvalPolicyKey: options.approvalPolicyKey }),
+    });
   }
 
   async proposeChange(
     actor: UserActor,
     publicId: string,
     input: { value: unknown; effectiveFrom: Date; reason: string },
-    options: { ownerChecked?: boolean } = {},
+    options: { ownerChecked?: boolean; dedicated?: boolean; approvalPolicyKey?: string } = {},
   ): Promise<SettingWithVersions> {
     const setting = await this.get(publicId);
+    if (DEDICATED_EDITOR_KEYS.includes(setting.key) && !options.dedicated)
+      throw new DomainException('settings.dedicated_editor', { params: { key: setting.key } });
     const roles = options.ownerChecked
       ? []
       : (await this.permissions.forUser(actor.userId)).roles.map((r) => r.key);
@@ -117,6 +136,12 @@ export class SettingsAdminService implements OnModuleInit {
     if (invalid) {
       throw new DomainException('validation.failed', {
         errors: [{ path: 'value', code: 'settingValue', message: invalid }],
+      });
+    }
+    const rule = settingRuleError(setting.key, input.value);
+    if (rule) {
+      throw new DomainException('validation.failed', {
+        errors: [{ path: 'value', code: rule.code, message: rule.message }],
       });
     }
     if (input.effectiveFrom.getTime() < Date.now() - BACKDATE_TOLERANCE_MS) {
@@ -135,7 +160,8 @@ export class SettingsAdminService implements OnModuleInit {
         });
     }
 
-    const needsApproval = setting.approvalPolicyKey !== null;
+    const policyKey = options.approvalPolicyKey ?? setting.approvalPolicyKey;
+    const needsApproval = policyKey !== null;
     await this.prisma.withTx(async (tx) => {
       if (
         needsApproval &&
@@ -171,7 +197,7 @@ export class SettingsAdminService implements OnModuleInit {
 
       if (needsApproval) {
         const request = await this.approvals.create(tx, {
-          policyKey: setting.approvalPolicyKey!,
+          policyKey,
           subject: { type: SETTING_VERSION_SUBJECT, id: version.id, publicId: setting.publicId },
           requester: actor,
           payload: change,

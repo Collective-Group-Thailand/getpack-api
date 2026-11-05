@@ -5,6 +5,32 @@ import { type StyleLibraryContent } from '@modules/styles/style-library-content'
  * `unknown`; add a key when a module starts using it. Values are what `setting_versions.value`
  * holds: money and percentages are decimal strings.
  */
+/** D-509 the eight loyalty surface flags (`loyalty.surfaces`). */
+export interface LoyaltySurfacesSetting {
+  deals: boolean;
+  dealsLiff: boolean;
+  redeem: boolean;
+  tierPerks: boolean;
+  capacityDeals: boolean;
+  checklist: boolean;
+  pointsLiff: boolean;
+  quoteRecovery: boolean;
+}
+
+/** D-510 the rollout stage, cohort and advisory gates (`loyalty.rollout`). */
+export interface LoyaltyRolloutSetting {
+  stage: 'internal' | 'uat' | 'percent' | 'all';
+  percent: number;
+  allowlistCompanyIds: string[];
+  allowlistUserIds: string[];
+  gates: {
+    minRedemptionPct: string;
+    maxLiabilityBaht: string;
+    minMarginAfterPromotionsPct: string;
+    maxBudgetUsePct: string;
+  };
+}
+
 /** D-500 one tier's perks (`loyalty.tier_perks`). */
 export interface TierPerkSetting {
   freeShippingEveryOrder?: boolean;
@@ -368,6 +394,24 @@ export interface SettingValues {
     factors: Partial<Record<'silver' | 'gold' | 'platinum', string>>;
     capAmount: string;
     spendBasis: 'company_12m';
+  };
+  /** D-507 monthly loyalty programme budget (Bangkok month); `monthOverrides` keyed `YYYY-MM`. */
+  'loyalty.programme_budget': {
+    monthlyBaht: string;
+    alertPcts: number[];
+    monthOverrides: Record<string, string>;
+  };
+  /** D-509 loyalty surfaces (8 flags; `capacityDeals` is never in a store response). */
+  'loyalty.surfaces': LoyaltySurfacesSetting;
+  /** D-510 phased rollout; changed only through the rollout endpoints. */
+  'loyalty.rollout': LoyaltyRolloutSetting;
+  /** D-506 voluntary factory co-funding of capacity deals (⚖ treatment pending the CPA). */
+  'promotions.cofunding': {
+    enabled: boolean;
+    offerResponseDays: number;
+    maxFixedPerOrder: string;
+    maxCapAmount: string;
+    accountingTreatment: 'contra_discount' | 'supplier_discount' | 'marketing_contribution';
   };
   'promotions.quote_recovery': {
     day1: number;

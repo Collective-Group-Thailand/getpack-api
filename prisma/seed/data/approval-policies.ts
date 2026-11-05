@@ -335,6 +335,28 @@ export const APPROVAL_POLICIES: readonly PolicySeed[] = [
     steps: [{ name: 'Marketing approval', role: 'marketing' }],
   },
   {
+    key: 'programme_budget_override',
+    subjectType: 'setting_version',
+    description:
+      'A change of the monthly loyalty programme budget, a month override included (D-507): the Finance Manager approves, then C-Level; the requester cannot approve',
+    decisions: ['D-507'],
+    reason:
+      'Seed from D-507 — Finance Manager then C-Level approve programme budget changes (plans/P4-PLAN.md §2)',
+    steps: [
+      { name: 'Finance Manager approval', role: 'finance_manager' },
+      { name: 'C-Level approval', role: 'c_level' },
+    ],
+  },
+  {
+    key: 'loyalty_rollout_advance',
+    subjectType: 'setting_version',
+    description:
+      'An advance of the loyalty rollout (a later stage, a higher percent or more allowlisted accounts, D-510): Marketing proposes, the Finance Manager approves; a rollback needs no approval',
+    decisions: ['D-510'],
+    reason: 'Seed from D-510 — the Finance Manager approves a rollout advance (plans/P4-PLAN.md §2)',
+    steps: [{ name: 'Finance Manager approval', role: 'finance_manager' }],
+  },
+  {
     key: 'showcase_consent_review',
     subjectType: 'showcase_consent',
     description:
