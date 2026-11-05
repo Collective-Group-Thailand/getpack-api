@@ -277,6 +277,16 @@ export const CHART_OF_ACCOUNTS: readonly AccountSeed[] = [
     'operating',
     { parent: '4000' },
   ),
+  // D-506 (P4): the factory's share of a capacity deal's discount, netted from its payable (P20F, ⚖ pending CPA).
+  a(
+    '4915',
+    'ส่วนร่วมส่วนลดจากโรงงาน (co-funding)',
+    'Factory co-funding of discounts (contra)',
+    'revenue',
+    'credit',
+    'operating',
+    { parent: '4000' },
+  ),
   a('4930', 'การแลกคะแนน', 'Points redemption (contra)', 'revenue', 'debit', 'operating', { parent: '4000' }),
   a('4990', 'รายได้อื่น', 'Other income', 'revenue', 'credit', 'operating', { parent: '4000' }),
 

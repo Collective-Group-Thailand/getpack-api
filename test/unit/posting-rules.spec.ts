@@ -395,6 +395,38 @@ const FIXTURES: Record<string, Fixture> = {
       ['5190', 'cr', '200.00'],
     ],
   },
+  P20F: {
+    payload: {
+      contributionId: IDS.doc,
+      orderCode: 'GP-2611-00123',
+      nettedOn: '2026-11-18',
+      vendorId: IDS.vendor,
+      factoryId: IDS.vendor,
+      orderId: IDS.order,
+      promotionId: IDS.doc,
+      shareAmount: '480.00',
+    },
+    lines: [
+      ['2110', 'dr', '480.00'],
+      ['4915', 'cr', '480.00'],
+    ],
+  },
+  P20FR: {
+    payload: {
+      contributionId: IDS.doc,
+      orderCode: 'GP-2611-00123',
+      refundedOn: '2026-11-25',
+      vendorId: IDS.vendor,
+      factoryId: IDS.vendor,
+      orderId: IDS.order,
+      promotionId: IDS.doc,
+      shareAmount: '480.00',
+    },
+    lines: [
+      ['4915', 'dr', '480.00'],
+      ['2110', 'cr', '480.00'],
+    ],
+  },
   P21: {
     payload: { claimId: IDS.doc, claimNo: 'CL-2', recordedOn: '2026-11-15', amount: '150.00' },
     lines: [
@@ -844,6 +876,39 @@ describe('default posting rules (B5.1, accounting-design §5)', () => {
     expect(ruleApplies(rule('P12C').conditions, { ...FIXTURES['P12C']!.payload, bahtValue: '0.00' })).toBe(
       false,
     );
+  });
+
+  it('posts factory co-funding: P20F at netting, P20FR on a refund, the refund paid by P17 at VAT 0 (D-506)', () => {
+    const netted = FIXTURES['P20F']!.payload;
+    const p20f = renderJournal(rule('P20F').template, netted);
+    expect(p20f.totalDebit.eq(p20f.totalCredit)).toBe(true);
+    // Contra revenue (credit nature) next to 4910; dims carry the vendor, factory, order and promotion.
+    expect(p20f.lines.every((l) => l.dimensions['promotion'] === IDS.doc)).toBe(true);
+    expect(p20f.lines[0]!.dimensions['vendor']).toBe(IDS.vendor);
+    const net4915 = [...rendered('P20F', netted), ...rendered('P20FR', FIXTURES['P20FR']!.payload)]
+      .filter((l) => l[0] === '4915')
+      .reduce((a, l) => (l[1] === 'cr' ? a.add(l[2]) : a.sub(l[2])), new MoneyDecimal(0));
+    expect(net4915.toFixed(2)).toBe('0.00');
+    expect(CHART_OF_ACCOUNTS.find((a) => a.code === '4915')).toMatchObject({
+      side: 'credit',
+      parent: '4000',
+    });
+    expect(ruleApplies(rule('P20F').conditions, { ...netted, shareAmount: '0.00' })).toBe(false);
+    // The refund payable is paid as a balance with no VAT and no withholding (P17).
+    const refundPayout = payout('balance', {
+      apNet: '480.00',
+      vatAmount: '0.00',
+      vatClaimable: false,
+      whtAmount: '0.00',
+      whtBase: '0.00',
+      retentionAmount: '0.00',
+      cashAmount: '480.00',
+    });
+    expect(ruleApplies(rule('P17').conditions, refundPayout)).toBe(true);
+    expect(rendered('P17', refundPayout)).toEqual([
+      ['2110', 'dr', '480.00'],
+      ['1121', 'cr', '480.00'],
+    ]);
   });
 
   it('never posts pending points or memo commitments', () => {

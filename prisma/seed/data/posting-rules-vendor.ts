@@ -241,6 +241,47 @@ export const VENDOR_POSTING_RULES: readonly PostingRuleSeed[] = [
     },
   },
   {
+    key: 'P20F',
+    eventType: 'cofunding.contribution_netted',
+    name: 'Factory co-funding netted',
+    description:
+      'A factory share of a capacity deal discount it accepted to co-fund (D-506), netted from that order’s payable on ' +
+      'its billing statement: trade payable against 4915 (contra to 4910). Treatment contra_discount, pending CPA ' +
+      '(promotions.cofunding.accountingTreatment; accounting-design §10)',
+    decisions: ['D-506'],
+    conditions: gt0('shareAmount'),
+    template: {
+      description: 'ส่วนร่วมส่วนลด (co-funding) {orderCode}',
+      documentDate: 'nettedOn',
+      source: { type: 'cofunding_contribution', id: 'contributionId', number: 'orderCode' },
+      dimensions: { ...VENDOR_DIMS, promotion: 'promotionId' },
+      lines: [
+        { account: '2110', side: 'debit', amount: 'shareAmount' },
+        { account: '4915', side: 'credit', amount: 'shareAmount' },
+      ],
+    },
+  },
+  {
+    key: 'P20FR',
+    eventType: 'cofunding.contribution_refunded',
+    name: 'Factory co-funding refunded',
+    description:
+      'A netted co-funding share given back after the order was cancelled or fully refunded (D-506): 4915 against the ' +
+      'trade payable of the refund payable, paid in the next payout run as a balance (P17, VAT 0, WHT 0). Pending CPA',
+    decisions: ['D-506'],
+    conditions: gt0('shareAmount'),
+    template: {
+      description: 'คืนส่วนร่วมส่วนลด (co-funding) {orderCode}',
+      documentDate: 'refundedOn',
+      source: { type: 'cofunding_contribution', id: 'contributionId', number: 'orderCode' },
+      dimensions: { ...VENDOR_DIMS, promotion: 'promotionId' },
+      lines: [
+        { account: '4915', side: 'debit', amount: 'shareAmount' },
+        { account: '2110', side: 'credit', amount: 'shareAmount' },
+      ],
+    },
+  },
+  {
     key: 'P21',
     eventType: 'carrier_recovery.recorded',
     name: 'Claim — carrier liable',
