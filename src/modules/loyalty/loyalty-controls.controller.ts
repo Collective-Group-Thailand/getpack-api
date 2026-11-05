@@ -3,7 +3,7 @@ import { Can } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { Idempotent } from '@common/idempotency/idempotent.decorator';
-import { ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
+import { ApiAsync, ApiEndpoint, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
 import { toBangkokIso } from '@common/time/bangkok';
 import { ApiSurface } from '@modules/surfaces/surfaces';
 import { Body, Controller, Get, HttpCode, Post, Query, Res } from '@nestjs/common';
@@ -119,6 +119,7 @@ export class AdminProgrammeBudgetController {
 
   @Post('overrides')
   @HttpCode(202)
+  @ApiAsync({ poll: 'admin.programmeBudget.get' })
   @Idempotent()
   @Can('loyalty.programme.manage')
   @ApiEndpoint({
@@ -234,6 +235,7 @@ export class AdminLoyaltyRolloutController {
 
   @Post('actions/advance')
   @HttpCode(202)
+  @ApiAsync({ poll: 'admin.loyaltyRollout.get' })
   @Idempotent()
   @Can('loyalty.programme.manage')
   @ApiEndpoint({

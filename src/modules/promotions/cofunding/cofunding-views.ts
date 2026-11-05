@@ -43,7 +43,7 @@ export function fundingOf(offers: readonly FundingOfferRow[]): CapacityDealFundi
       accruedAmount: o.accruedAmount.toFixed(2),
     })),
     acceptedCount: offers.filter((o) => o.status === 'accepted').length,
-    factoryShareToDate: offers
+    factoryShareSoFar: offers
       .reduce((a, o) => a.add(o.accruedAmount.toString()), new MoneyDecimal(0))
       .toFixed(2),
   };

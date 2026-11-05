@@ -234,7 +234,7 @@ describe('CapacityDealsService (D-502)', () => {
         },
       ],
       acceptedCount: 1,
-      factoryShareToDate: '480.00',
+      factoryShareSoFar: '480.00',
     });
     expect(JSON.stringify(funding)).not.toMatch(/free|capacity|utili/i);
   });

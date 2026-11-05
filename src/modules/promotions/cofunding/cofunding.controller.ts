@@ -294,7 +294,11 @@ export class PartnerCofundingOffersController {
       'when my factory accepts their job; my share is netted from that order’s payout.',
     implements: DECISIONS,
   })
-  @ApiBody({ required: false, schema: { type: 'object', properties: {} } })
+  @ApiBody({
+    required: false,
+    schema: { type: 'object', properties: {} },
+    examples: { default: { value: {} } },
+  })
   @ApiSuccess(200, {
     description: 'Offer',
     type: CofundingOfferPartnerDto,

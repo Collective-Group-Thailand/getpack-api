@@ -1,12 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { PUBLIC_CONFIG_EXAMPLE } from '@modules/catalog/store/public-config';
 import {
   EarnTaskDto,
   EarnTasksDto,
   PACKAGING_PROFILE_EXAMPLE,
   PackagingProfileDto,
   PutPackagingProfileDto,
+  TASK_STATUSES,
   TASKS_EXAMPLE,
 } from '@modules/loyalty/activity-rewards.dto';
 import {
@@ -35,6 +37,8 @@ import {
   SUMMARY_EXAMPLE,
 } from '@modules/loyalty/loyalty.dto';
 import { ActiveMultiplierDto, EntryRewardDto, LoyaltyPerkDto } from '@modules/loyalty/loyalty.dto';
+import { LoyaltySurfacesDto, SURFACES_EXAMPLE } from '@modules/loyalty/loyalty-controls.dto';
+import { STORE_SURFACE_KEYS, storeView } from '@modules/loyalty/loyalty-surfaces.service';
 import { conditionLines } from '@modules/loyalty/rewards';
 import {
   REDEMPTION_EXAMPLE,
@@ -637,5 +641,60 @@ describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502,
     expect(words.filter((w) => /factory|โรงงาน|capacity|กำลังการผลิต|partner|พาร์ตเนอร์/i.test(w))).toEqual(
       [],
     );
+  });
+});
+
+/**
+ * P4 (API-CHANGES-P4.md, D-506…D-510): the surfaces flags, the public config's anonymous view and the checklist's
+ * `claimed_by_company` status are store responses too. They carry no funder, no factory, no budget or rollout word and
+ * never the `capacityDeals` flag (P4-PLAN §0.1 item 2); co-funding lives only on admin and partner surfaces.
+ */
+describe('P4 loyalty store responses carry no factory or funder data (D-440, D-502, D-506, D-509)', () => {
+  const P4_OPERATIONS = ['store.loyalty.surfaces', 'store.publicConfig.get', 'store.loyalty.tasks'];
+
+  it('are in the committed contract and pass the walkers above (run `pnpm contract:build` after an endpoint change)', () => {
+    const ids = new Set(storeOperations.map(({ operation }) => operation.operationId));
+    expect(P4_OPERATIONS.filter((id) => !ids.has(id))).toEqual([]);
+  });
+
+  it('expose seven surface flags and never capacityDeals, in the DTO, the example and the anonymous view', () => {
+    const fields = (
+      (Reflect.getMetadata(SWAGGER_PROPERTIES, LoyaltySurfacesDto.prototype) as string[] | undefined) ?? []
+    ).map((n) => n.replace(/^:/, ''));
+    expect(fields.sort()).toEqual([...STORE_SURFACE_KEYS].sort());
+    expect(fields.filter((f) => FORBIDDEN.test(f) || /capacity|fund|budget|rollout|cohort/i.test(f))).toEqual(
+      [],
+    );
+    expect(Object.keys(SURFACES_EXAMPLE)).not.toContain('capacityDeals');
+    expect(Object.keys(PUBLIC_CONFIG_EXAMPLE.loyaltySurfaces)).not.toContain('capacityDeals');
+    const view = storeView(
+      {
+        deals: true,
+        dealsLiff: true,
+        redeem: true,
+        tierPerks: true,
+        capacityDeals: true,
+        checklist: true,
+        pointsLiff: true,
+        quoteRecovery: true,
+      },
+      true,
+    );
+    expect(Object.keys(view)).not.toContain('capacityDeals');
+  });
+
+  it('names the claimed checklist task without a factory, funder or colleague', () => {
+    expect(TASK_STATUSES).toContain('claimed_by_company');
+    expect(TASK_STATUSES.filter((s) => FORBIDDEN_VALUE.test(s))).toEqual([]);
+    // The checklist row of `store.loyalty.tasks` has no field naming who claimed the reward.
+    const fields = (
+      (Reflect.getMetadata(SWAGGER_PROPERTIES, EarnTaskDto.prototype) as string[] | undefined) ?? []
+    ).map((n) => n.replace(/^:/, ''));
+    expect(fields.filter((f) => /user|member|colleague|company|claimedBy/i.test(f))).toEqual([]);
+  });
+
+  it('keeps the co-funding operations off the store surface', () => {
+    const storeIds = storeOperations.map(({ operation }) => operation.operationId ?? '');
+    expect(storeIds.filter((id) => /cofunding|programmeBudget|loyaltyRollout/i.test(id))).toEqual([]);
   });
 });

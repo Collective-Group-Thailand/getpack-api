@@ -27,7 +27,7 @@ export class FactoryNameRefDto {
   @ApiProperty({ format: 'uuid', example: FACTORY.id })
   id!: string;
 
-  @ApiProperty({ example: FACTORY.name })
+  @ApiProperty({ example: FACTORY.name, minLength: 1, description: 'Trade name, else legal name' })
   name!: string;
 }
 
@@ -339,10 +339,10 @@ export class CreateCofundingOfferDto {
 }
 
 export class WithdrawOfferDto {
-  @ApiProperty({ example: 'ดีลถูกยกเลิก ไม่ต้องร่วมสนับสนุน', minLength: 10, maxLength: 500 })
+  @ApiProperty({ example: 'ดีลถูกยกเลิก ไม่ต้องร่วมสนับสนุน', minLength: 10, maxLength: 800 })
   @IsString()
   @MinLength(10)
-  @MaxLength(500)
+  @MaxLength(800)
   reason!: string;
 }
 
@@ -501,7 +501,7 @@ export class CapacityDealFundingDto {
   acceptedCount!: number;
 
   @ApiProperty({ example: '4320.00' })
-  factoryShareToDate!: string;
+  factoryShareSoFar!: string;
 }
 
 export const FUNDING_EXAMPLE: CapacityDealFundingDto = {
@@ -517,5 +517,5 @@ export const FUNDING_EXAMPLE: CapacityDealFundingDto = {
     },
   ],
   acceptedCount: 1,
-  factoryShareToDate: '4320.00',
+  factoryShareSoFar: '4320.00',
 };
