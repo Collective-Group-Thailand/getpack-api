@@ -58,6 +58,11 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     showcase_consent: () => '/approvals?policy=showcase_consent_review',
     price_proposal: (id) => `/partners/proposals/${id}`,
     billing_statement: (id) => `/finance/payables/statements/${id}`,
+    // P4 (D-506, D-507, D-510): the deal of a co-funding offer, the budget page, the rollout screen.
+    cofunding_offer: (_id, p) =>
+      typeof p['promotionId'] === 'string' ? `/marketing/promotions/${p['promotionId']}` : null,
+    programme_budget: () => '/marketing/loyalty/budget',
+    setting: (id) => (id === 'loyalty.rollout' ? '/marketing/loyalty/rollout' : null),
     purchase_order: (id) => `/finance/payables/purchase-orders/${id}`,
   },
   partner: {
@@ -67,6 +72,8 @@ const LINKS: Record<InboxSurface, Record<string, Link>> = {
     billing_statement: (id) => `/billing/${id}`,
     price_proposal: (id) => `/prices/proposals/${id}`,
     factory_change_request: () => '/requests',
+    // P4 (D-506): a co-funding offer to my factory.
+    cofunding_offer: (id) => `/cofunding/${id}`,
     // getpack Factory ERP alerts open what they are about (D-358).
     erp_alert: (_id, p) => {
       const id = typeof p['subjectId'] === 'string' ? p['subjectId'] : null;

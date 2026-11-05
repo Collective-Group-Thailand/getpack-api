@@ -39,3 +39,13 @@ describe('P3 inbox links (D-498, D-500, D-502)', () => {
     expect(inboxLink('admin', 'promotion', 'p', {})).toBe('/marketing/promotions/p');
   });
 });
+
+describe('P4 inbox links (D-506, D-507, D-510)', () => {
+  it('opens the co-funding offer, the deal, the budget page and the rollout screen', () => {
+    expect(inboxLink('partner', 'cofunding_offer', 'o', {})).toBe('/cofunding/o');
+    expect(inboxLink('admin', 'cofunding_offer', 'o', { promotionId: 'p' })).toBe('/marketing/promotions/p');
+    expect(inboxLink('admin', 'programme_budget', '2026-11', {})).toBe('/marketing/loyalty/budget');
+    expect(inboxLink('admin', 'setting', 'loyalty.rollout', {})).toBe('/marketing/loyalty/rollout');
+    expect(inboxLink('admin', 'setting', 'other.key', {})).toBeNull();
+  });
+});

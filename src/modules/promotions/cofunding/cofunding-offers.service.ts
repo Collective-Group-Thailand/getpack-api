@@ -368,6 +368,7 @@ export class CofundingOffersService {
           answer: answer === 'accept' ? 'ตอบรับ' : 'ปฏิเสธ',
           answerEn: answer === 'accept' ? 'accepted' : 'declined',
           factoryName: factoryName(offer.factory),
+          promotionId: offer.promotion.publicId,
           link: `/admin/marketing/promotions/${offer.promotion.publicId}`,
         },
         actor,
@@ -418,6 +419,7 @@ export class CofundingOffersService {
             offer.factory.publicId,
             {
               dealName: (offer.termsSnapshot as unknown as TermsSnapshot).dealName,
+              promotionId: offer.promotion.publicId,
               link: `/admin/marketing/promotions/${offer.promotion.publicId}`,
             },
             systemActor('promotions.cofunding_offers'),

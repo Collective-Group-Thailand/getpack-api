@@ -549,6 +549,82 @@ const ROWS: Row[] = [
   },
 
   // --- staff teams -----------------------------------------------------------------------------------------
+  // P4 programme controls and factory co-funding (plans/P4-PLAN.md §5; D-506, D-507, D-510): operational, staff and
+  // partner only — no customer row names a funder, a factory, the budget or the rollout.
+  ...(['marketing', 'finance'] as const).map((team) =>
+    T(
+      'programme_budget.threshold_reached',
+      team,
+      ['in_app', 'email'],
+      {
+        th: 'งบโปรแกรมสะสมแต้มเดือน {{payload.month}} ใช้ไปแล้ว {{payload.pct}}%',
+        en: 'Loyalty programme budget {{payload.month}}: {{payload.pct}}% used',
+      },
+      {
+        th: 'ใช้ไป {{payload.spent}} บาท จากงบ {{payload.budget}} บาท ({{payload.usedPct}}%) เมื่อครบ 100% จะเปิดใช้แคมเปญ ดีล และของรางวัลใหม่ไม่ได้จนสิ้นเดือน',
+        en: 'THB {{payload.spent}} of THB {{payload.budget}} used ({{payload.usedPct}}%); at 100% no new campaign, deal or reward can be activated until the month ends',
+      },
+      'Marketing and Finance: the monthly programme budget reached an alert threshold (D-507)',
+    ),
+  ),
+  T(
+    'cofunding.offer_answered',
+    'marketing',
+    ['in_app', 'email'],
+    {
+      th: 'โรงงาน{{payload.answer}}ข้อเสนอร่วมสนับสนุนส่วนลด: {{payload.dealName}}',
+      en: 'A factory {{payload.answerEn}} the co-funding offer: {{payload.dealName}}',
+    },
+    {
+      th: '{{payload.factoryName}} {{payload.answer}}ข้อเสนอแล้ว{{#if payload.reason}} เหตุผล: {{payload.reason}}{{/if}}',
+      en: '{{payload.factoryName}} {{payload.answerEn}} the offer{{#if payload.reason}}. Reason: {{payload.reason}}{{/if}}',
+    },
+    'Marketing (the proposer’s team): a factory answered a co-funding offer (D-506)',
+  ),
+  T(
+    'cofunding.offer_expired',
+    'marketing',
+    ['in_app'],
+    {
+      th: 'ข้อเสนอร่วมสนับสนุนส่วนลดหมดเวลาตอบรับ: {{payload.dealName}}',
+      en: 'Co-funding offer not answered in time: {{payload.dealName}}',
+    },
+    {
+      th: 'โรงงานไม่ได้ตอบรับภายในเวลาที่กำหนด getpack สนับสนุนส่วนลดของดีลนี้เต็มจำนวนตามเดิม',
+      en: 'The factory did not answer in time; getpack keeps funding the whole deal discount',
+    },
+    'Marketing (the proposer’s team): a co-funding offer expired unanswered (D-506)',
+  ),
+  T(
+    'cofunding.cap_reached',
+    'marketing',
+    ['in_app'],
+    {
+      th: 'ส่วนร่วมส่วนลดครบวงเงินแล้ว: {{payload.dealName}}',
+      en: 'Co-funding cap reached: {{payload.dealName}}',
+    },
+    {
+      th: 'ส่วนร่วมของโรงงานครบวงเงิน {{payload.capAmount}} บาทแล้ว ออเดอร์ต่อจากนี้ getpack สนับสนุนเต็มจำนวน',
+      en: 'The factory share reached its THB {{payload.capAmount}} cap; getpack funds further orders in full',
+    },
+    'Marketing: a co-funding offer reached its cap (D-506)',
+  ),
+  ...(['marketing', 'finance'] as const).map((team) =>
+    T(
+      'loyalty.rollout_changed',
+      team,
+      ['in_app', 'email'],
+      {
+        th: 'ปรับขั้นการเปิดใช้โปรแกรมสะสมแต้ม: {{payload.stage}}',
+        en: 'Loyalty rollout changed: {{payload.stage}}',
+      },
+      {
+        th: '{{#if payload.percent}}บางส่วน {{payload.percent}}% · {{/if}}เหตุผล: {{payload.reason}}',
+        en: '{{#if payload.percent}}{{payload.percent}}% · {{/if}}Reason: {{payload.reason}}',
+      },
+      'Marketing and Finance: the loyalty rollout advanced (approved) or rolled back (D-510)',
+    ),
+  ),
   T(
     'credit_limit.tier_uplift',
     'finance',
@@ -845,6 +921,46 @@ const ROWS: Row[] = [
   ),
 
   // --- factories -------------------------------------------------------------------------------------------
+  // P4 factory co-funding (D-506): the factory's owners only; voluntary, no pressure, no customer data.
+  F(
+    'cofunding.offer_proposed',
+    ['in_app', 'email'],
+    {
+      th: 'getpack เสนอให้ร่วมสนับสนุนส่วนลด: {{payload.productTypeName}} สัปดาห์ {{payload.weekStart}}',
+      en: 'getpack invites you to co-fund a discount: {{payload.productTypeName}}, week of {{payload.weekStart}}',
+    },
+    {
+      th: 'ข้อเสนอ: {{payload.termsText}} เฉพาะออเดอร์ของดีลนี้ที่โรงงานของคุณรับผลิต ไม่ใช่ข้อบังคับ ไม่ตอบรับก็ไม่มีผลกับการรับงาน',
+      en: 'Offer: {{payload.termsText}}, only on this deal’s orders your factory accepts to produce. Voluntary: not answering has no effect on receiving jobs',
+    },
+    'Factory owners: getpack offered a voluntary co-funding of a capacity deal (D-506)',
+  ),
+  F(
+    'cofunding.cap_reached',
+    ['in_app'],
+    {
+      th: 'ส่วนร่วมส่วนลดครบวงเงินแล้ว: {{payload.dealName}}',
+      en: 'Your co-funding cap is reached: {{payload.dealName}}',
+    },
+    {
+      th: 'ส่วนร่วมของคุณครบวงเงิน {{payload.capAmount}} บาทแล้ว ออเดอร์ต่อจากนี้ไม่หักส่วนร่วม',
+      en: 'Your share reached its THB {{payload.capAmount}} cap; further orders are not deducted',
+    },
+    'Factory owners: their co-funding offer reached its cap (D-506)',
+  ),
+  F(
+    'cofunding.offer_withdrawn',
+    ['in_app'],
+    {
+      th: 'getpack ยกเลิกข้อเสนอร่วมสนับสนุนส่วนลด: {{payload.dealName}}',
+      en: 'Co-funding offer withdrawn: {{payload.dealName}}',
+    },
+    {
+      th: 'ออเดอร์ที่สั่งหลังจากนี้ไม่หักส่วนร่วม ส่วนที่นับไปแล้วเป็นไปตามออเดอร์เดิม',
+      en: 'Orders placed from now are not deducted; shares already counted follow their orders',
+    },
+    'Factory owners: Marketing withdrew a co-funding offer (D-506)',
+  ),
   // --- getpack Factory ERP alerts (D-347, D-355, D-356, D-358): the factory's own users only -------------
   F(
     'erp_alert.price_rise',

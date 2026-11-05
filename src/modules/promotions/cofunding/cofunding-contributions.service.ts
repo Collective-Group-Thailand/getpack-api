@@ -80,7 +80,7 @@ export class CofundingContributionsService {
       if (!locked) continue;
       const offer = await tx.cofundingOffer.findUniqueOrThrow({
         where: { id: locked.id },
-        include: { factory: { select: { publicId: true } } },
+        include: { factory: { select: { publicId: true } }, promotion: { select: { publicId: true } } },
       });
       if (!countsOrder(offer, job.order.createdAt)) continue;
       const live = await tx.cofundingContribution.count({
@@ -139,6 +139,7 @@ export class CofundingContributionsService {
               offerId: offer.publicId,
               factoryId: offer.factory.publicId,
               dealName: snapshot.dealName,
+              promotionId: offer.promotion.publicId,
               capAmount: offer.capAmount.toFixed(2),
               recipientRoles: ['factory_owner'],
               link: `/cofunding/${offer.publicId}`,
