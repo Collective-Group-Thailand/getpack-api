@@ -1,4 +1,5 @@
 import { MoneyDecimal } from '@common/money/money';
+import { ACCOUNT_ENTRY_KINDS } from '@modules/payouts/payouts.dto';
 import { DECORATORS } from '@nestjs/swagger';
 
 import {
@@ -9,7 +10,7 @@ import {
   BillingStatementDto,
   PurchaseOrderDto,
 } from './payables.dto';
-import { type BsRow, type PoRow } from './payables-query.service';
+import { ACCOUNT_ENTRY_KIND, type BsRow, type PoRow } from './payables-query.service';
 import { adminBsDto, adminPoDto, bsDto, factoryLabel, poDto } from './payables-views';
 
 const fields = (cls: abstract new () => unknown): string[] =>
@@ -133,5 +134,12 @@ describe('payables views: co-funding lines', () => {
     expect(dto.totals.cofunding).toBe('-480.00');
     expect(dto.totals.production).toBe('8000.00');
     expect(dto.totals.net).toBe('7520.00');
+  });
+});
+
+describe('statement of account: co-funding entries (D-506)', () => {
+  it('shows P20F / P20FR journals (source cofunding_contribution) as kind cofunding', () => {
+    expect(ACCOUNT_ENTRY_KIND['cofunding_contribution']).toBe('cofunding');
+    expect(ACCOUNT_ENTRY_KINDS).toContain('cofunding');
   });
 });

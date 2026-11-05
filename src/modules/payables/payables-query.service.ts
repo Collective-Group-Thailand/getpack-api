@@ -84,7 +84,7 @@ const D = (v: { toString(): string } | null | undefined) => new MoneyDecimal(v ?
  */
 export const FACTORY_ACCOUNTS = ['2110', '2130', '1250', '1260'] as const;
 /** Journal source document → statement-of-account entry kind; anything else (manual, reversal) is an adjustment. */
-const ACCOUNT_ENTRY_KIND: Record<
+export const ACCOUNT_ENTRY_KIND: Record<
   string,
   'goods_receipt' | 'advance_offset' | 'payout' | 'deduction' | 'cofunding'
 > = {
