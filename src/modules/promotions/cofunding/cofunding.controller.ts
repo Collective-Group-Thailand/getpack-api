@@ -1,5 +1,5 @@
 import { CurrentActor } from '@common/auth/auth.decorators';
-import { Can } from '@common/auth/can.decorator';
+import { Can, CanAny } from '@common/auth/can.decorator';
 import { type Actor, type UserActor } from '@common/context/actor';
 import { DomainException } from '@common/errors/domain.exception';
 import { IfMatch } from '@common/etag/etag.interceptor';
@@ -209,14 +209,16 @@ export class AdminCofundingContributionsController {
   constructor(private readonly contributions: CofundingContributionsService) {}
 
   @Get()
-  @Can('promotions.read')
+  @CanAny('promotions.read', 'payables.read')
   @ApiEndpoint({
     id: 'admin.cofundingContributions.list',
     summary: 'List factory co-funding shares',
     description:
       'One row per order × deal (D-506): the deal discount on the lines the job produced, the share, whether a cap cut ' +
-      'it, and where it stands — accrued, netted on a billing statement, reversed before netting, refunded after.',
-    implements: DECISIONS,
+      'it, and where it stands — accrued, netted on a billing statement, reversed before netting, refunded after. ' +
+      'Read-only for Marketing (`promotions.read`) and Finance (`payables.read`): the shares are netted from factory ' +
+      'payouts (D-512).',
+    implements: ['D-506', 'D-512'],
   })
   @ApiPaginated(CofundingContributionDto, { example: CONTRIBUTION_EXAMPLE })
   @ApiStandardErrors('validation.failed')

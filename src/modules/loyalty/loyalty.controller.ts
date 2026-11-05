@@ -929,8 +929,9 @@ export class AdminLoyaltyAnalyticsController {
     description:
       'Per capacity deal for the months `from`..`to` (≤ 24, D-506): orders, the deal discount, the factory co-funding ' +
       'share (accrued + netted), getpack’s share and what was reversed or refunded; totals in `meta.totals`. Finance ' +
-      'read-only. Capacity deals only. Cached 5 minutes.',
-    implements: ['D-506'],
+      'and the Finance Manager read it through `loyalty.read` (D-496, D-512), read-only. Capacity deals only. Cached ' +
+      '5 minutes.',
+    implements: ['D-506', 'D-512'],
   })
   @ApiSuccess(200, {
     description: 'Funding split',

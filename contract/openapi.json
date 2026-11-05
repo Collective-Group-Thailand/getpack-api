@@ -219604,7 +219604,7 @@
     },
     "/v1/admin/cofunding-contributions": {
       "get": {
-        "description": "One row per order × deal (D-506): the deal discount on the lines the job produced, the share, whether a cap cut it, and where it stands — accrued, netted on a billing statement, reversed before netting, refunded after.\n\nImplements: D-506.",
+        "description": "One row per order × deal (D-506): the deal discount on the lines the job produced, the share, whether a cap cut it, and where it stands — accrued, netted on a billing statement, reversed before netting, refunded after. Read-only for Marketing (`promotions.read`) and Finance (`payables.read`): the shares are netted from factory payouts (D-512).\n\nImplements: D-506, D-512.",
         "operationId": "admin.cofundingContributions.list",
         "parameters": [
           {
@@ -219906,8 +219906,9 @@
         "tags": [
           "admin.cofundingContributions"
         ],
-        "x-required-permissions": [
-          "promotions.read"
+        "x-required-permissions-any": [
+          "promotions.read",
+          "payables.read"
         ]
       }
     },
@@ -287789,7 +287790,7 @@
     },
     "/v1/admin/loyalty/analytics/funding": {
       "get": {
-        "description": "Per capacity deal for the months `from`..`to` (≤ 24, D-506): orders, the deal discount, the factory co-funding share (accrued + netted), getpack’s share and what was reversed or refunded; totals in `meta.totals`. Finance read-only. Capacity deals only. Cached 5 minutes.\n\nImplements: D-506.",
+        "description": "Per capacity deal for the months `from`..`to` (≤ 24, D-506): orders, the deal discount, the factory co-funding share (accrued + netted), getpack’s share and what was reversed or refunded; totals in `meta.totals`. Finance and the Finance Manager read it through `loyalty.read` (D-496, D-512), read-only. Capacity deals only. Cached 5 minutes.\n\nImplements: D-506, D-512.",
         "operationId": "admin.loyaltyAnalytics.funding",
         "parameters": [
           {
