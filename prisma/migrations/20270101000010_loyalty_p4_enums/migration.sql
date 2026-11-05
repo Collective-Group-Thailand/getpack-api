@@ -15,7 +15,7 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 DO $$ BEGIN
   CREATE TYPE "cofunding_reverse_reason" AS ENUM (
-    'order_cancelled', 'order_refunded', 'job_reassigned', 'job_rejected', 'offer_withdrawn_before_job'
+    'order_cancelled', 'order_refunded', 'job_reassigned', 'job_rejected', 'offer_withdrawn_before_job', 'no_payable'
   );
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 

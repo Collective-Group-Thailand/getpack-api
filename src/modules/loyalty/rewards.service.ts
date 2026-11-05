@@ -10,7 +10,7 @@ import { type PointsEntry, type Prisma, type RewardRedemptionSource } from '@gen
 import { benefitSummary } from '@modules/promotions/benefit-summary';
 import { assertPromotionShape } from '@modules/promotions/promotion-schemas';
 import { assertKnownAddon } from '@modules/promotions/promotions-admin.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AuditService } from '@platform/audit/audit.service';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
@@ -20,6 +20,7 @@ import { RealtimePublisher } from '@platform/realtime/realtime.publisher';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { LoyaltyService } from './loyalty.service';
+import { ProgrammeBudgetService } from './programme-budget.service';
 import {
   type BlockedReason,
   blockedReasonOf,
@@ -109,6 +110,7 @@ export class RewardsService {
     private readonly audit: AuditService,
     private readonly entities: EntitiesService,
     private readonly realtime: RealtimePublisher,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
   ) {}
 
   // --- store ------------------------------------------------------------------------------------------------------
@@ -706,6 +708,9 @@ export class RewardsService {
             },
           ],
         });
+      // D-507: no new reward goes live while this month's programme budget is used up.
+      if (rule.to === 'active' && this.budget && (await this.budget.exhausted(new Date(), tx)))
+        throw new DomainException('loyalty.budget_exhausted');
       if (rule.to === 'active') {
         const clash = await tx.rewardCatalogItem.findFirst({
           where: { status: 'active', sortOrder: current.sortOrder, id: { not: current.id } },

@@ -178,6 +178,20 @@ describe('CapacityDealsService (D-502)', () => {
           freePct: { toFixed: () => '41.50' },
           productType: { code: 'corrugated_rsc', nameTh: 'กล่องลูกฟูก' },
           approvalRequest: null,
+          promotion: {
+            cofundingOffers: [
+              {
+                publicId: 'o1',
+                status: 'accepted',
+                mode: 'pct_of_discount',
+                sharePct: '40.00',
+                fixedAmount: null,
+                capAmount: { toFixed: () => '20000.00', toString: () => '20000.00' },
+                accruedAmount: { toFixed: () => '480.00', toString: () => '480.00' },
+                factory: { legalName: 'บริษัท ก จำกัด', tradeName: 'โรงงาน ก' },
+              },
+            ],
+          },
         })),
         update: jest.fn(),
       },
@@ -201,8 +215,27 @@ describe('CapacityDealsService (D-502)', () => {
         subject: { type: 'promotion', id: 70n, publicId: 'p70' },
       }),
     );
-    expect(
-      JSON.stringify((create.mock.calls[0] as unknown as [unknown, { payload: unknown }])[1].payload),
-    ).not.toMatch(/factory/i);
+    const payload = (create.mock.calls[0] as unknown as [unknown, { payload: Record<string, unknown> }])[1]
+      .payload;
+    // D-502: no factory or per-factory capacity figure in the request itself; D-506: the funding snapshot names the
+    // co-funding factories (staff approvers only) and getpack as the default funder.
+    const { funding, ...rest } = payload;
+    expect(JSON.stringify(rest)).not.toMatch(/factory/i);
+    expect(funding).toEqual({
+      defaultFunder: 'getpack',
+      offers: [
+        {
+          offerId: 'o1',
+          factoryName: 'โรงงาน ก',
+          status: 'accepted',
+          termsText: '40 % ของส่วนลดดีล สูงสุด ฿20,000',
+          capAmount: '20000.00',
+          accruedAmount: '480.00',
+        },
+      ],
+      acceptedCount: 1,
+      factoryShareToDate: '480.00',
+    });
+    expect(JSON.stringify(funding)).not.toMatch(/free|capacity|utili/i);
   });
 });

@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto';
 import { systemActor } from '@common/context/actor';
 import { bangkokDate } from '@common/time/bangkok';
 import { PrismaService, type Tx } from '@database/prisma.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
@@ -49,6 +50,7 @@ export class QuoteRecoveryService {
     private readonly settings: SettingsService,
     private readonly events: DomainEvents,
     private readonly activity: ActivityLogService,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
   ) {}
 
   /** One run; returns the messages sent. */
@@ -56,6 +58,8 @@ export class QuoteRecoveryService {
     const setting = (await this.settings.at('promotions.quote_recovery', { at })).value;
     await this.closeFinished(at);
     if (!setting.enabled) return 0;
+    // D-509: the quote-recovery surface off sends nothing (no deploy needed).
+    if (this.surfaces && !(await this.surfaces.enabled('quoteRecovery'))) return 0;
     const savedBefore = new Date(at.getTime() - (setting.day1 - 1) * DAY_MS);
     const quotes = await this.prisma.quote.findMany({
       where: {
@@ -126,6 +130,8 @@ export class QuoteRecoveryService {
       });
       if (!quote.customer) return false;
       if (contacted.has(quote.customer.id)) return false;
+      // D-510: nothing for a quotation whose owner is outside the rollout cohort.
+      if (this.surfaces && !(await this.surfaces.inCohort(quote.customer.id, tx))) return false;
       const state = await tx.quoteRecoveryState.upsert({
         where: { quoteId },
         create: { quoteId, customerUserId: quote.customer.id },

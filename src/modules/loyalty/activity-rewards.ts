@@ -305,7 +305,8 @@ const TASK_BAHT: Record<TaskCode, BahtKey | 'signupBaht'> = {
   first_sample: 'firstSampleBaht',
 };
 
-export type TaskStatus = 'todo' | 'held' | 'done';
+/** D-508 `claimed_by_company`: a colleague of a verified company already earned this one-off reward for it. */
+export type TaskStatus = 'todo' | 'held' | 'done' | 'claimed_by_company';
 
 export interface TaskEntry {
   entryType: PointsEntryType;
@@ -353,6 +354,8 @@ export function buildChecklist(input: {
   lineOaConfigured: boolean;
   /** P2 data refresh (D-490): a confirmation counts as done for this many months (`loyalty.data_refresh`). */
   dataRefreshMonths?: number;
+  /** D-508: task codes a verified company of mine already claimed (a colleague earned them). */
+  claimedByCompany?: ReadonlySet<TaskCode>;
   now?: Date;
 }): EarnChecklist {
   const now = input.now ?? new Date();
@@ -389,6 +392,18 @@ export function buildChecklist(input: {
     }
     if (configured <= 0) continue;
     const held = entry?.status === 'pending' && metaOf(entry.meta).reason === HELD_REASON;
+    if (!held && input.claimedByCompany?.has(code)) {
+      tasks.push({
+        code,
+        points: configured,
+        status: 'claimed_by_company',
+        doneAt: null,
+        heldReason: null,
+        recommended: false,
+        nextDueAt: null,
+      });
+      continue;
+    }
     tasks.push({
       code,
       points: held ? entry.points : configured,
@@ -401,8 +416,12 @@ export function buildChecklist(input: {
   }
   const order = (c: TaskCode) => TASK_CODES.indexOf(c);
   const open = tasks
-    .filter((t) => t.status !== 'done')
+    .filter((t) => t.status === 'todo' || t.status === 'held')
     .sort((a, b) => b.points - a.points || order(a.code) - order(b.code));
+  // D-508: after the todo / held tasks, never counted in `remainingPoints`, never naming who claimed them.
+  const claimed = tasks
+    .filter((t) => t.status === 'claimed_by_company')
+    .sort((a, b) => order(a.code) - order(b.code));
   const done = tasks
     .filter((t) => t.status === 'done')
     .sort((a, b) => b.doneAt!.getTime() - a.doneAt!.getTime() || order(a.code) - order(b.code));
@@ -411,7 +430,7 @@ export function buildChecklist(input: {
   const capRemainingPoints = Math.max(input.capPoints - input.capUsedPoints, 0);
   const todoPoints = open.filter((t) => t.status === 'todo').reduce((a, t) => a + t.points, 0);
   return {
-    tasks: [...open, ...done],
+    tasks: [...open, ...claimed, ...done],
     earnedPoints: done.reduce((a, t) => a + t.points, 0),
     remainingPoints: Math.min(todoPoints, capRemainingPoints),
     capPoints: input.capPoints,

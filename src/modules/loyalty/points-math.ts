@@ -116,6 +116,8 @@ export interface OrderMultipliers extends Required<OrderMultiplierFactors> {
   combined: string;
   /** True when the product was above `maxCombined` and was cut to it. */
   capped: boolean;
+  /** D-507: the campaign-type factors were set to 1 because the order's month used its programme budget up. */
+  budgetCapped?: boolean;
 }
 
 /**

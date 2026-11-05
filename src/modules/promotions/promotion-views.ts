@@ -4,6 +4,7 @@ import { type Campaign, type CouponCode, type User } from '@generated/prisma/cli
 import { imageUrl } from '@modules/catalog/store/store-catalog.service';
 
 import { benefitSummary } from './benefit-summary';
+import { fundingOf } from './cofunding/cofunding-views';
 import { readDisplay } from './promotion-display';
 import { type CampaignDto, type CouponCodeDto, type PromotionDto } from './promotions.dto';
 import { type PromotionRow } from './promotions-admin.service';
@@ -86,6 +87,7 @@ export function promotionDto(
           approval: p.capacityDeal.approvalRequest
             ? { id: p.capacityDeal.approvalRequest.publicId, status: p.capacityDeal.approvalRequest.status }
             : null,
+          funding: fundingOf(p.cofundingOffers),
         }
       : null,
     updatedAt: toBangkokIso(p.updatedAt),

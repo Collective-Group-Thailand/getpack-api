@@ -3,8 +3,10 @@ import { DomainException } from '@common/errors/domain.exception';
 import { addCalendarDays, bangkokDate } from '@common/time/bangkok';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type Prisma } from '@generated/prisma/client';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
+import { ProgrammeBudgetService } from '@modules/loyalty/programme-budget.service';
 import { CapacityService, mondayOf } from '@modules/partners/capacity/capacity.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ApprovalsService } from '@platform/approvals/approvals.service';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
@@ -20,6 +22,7 @@ import {
   DisabledCapacityOutlook,
   qualifies,
 } from './capacity-outlook';
+import { fundingOf } from './cofunding/cofunding-views';
 import { DISPLAY_SCHEMA_VERSION, storedDisplay } from './promotion-display';
 
 export const CAPACITY_DEAL_POLICY = 'capacity_deal_publish';
@@ -27,7 +30,19 @@ export const CAPACITY_DEAL_STACK_GROUP = 'capacity_deal';
 
 export const DRAFT_INCLUDE = {
   productType: { select: { code: true, nameTh: true, nameEn: true } },
-  promotion: { select: { publicId: true, visibility: true, status: true, benefit: true, createdAt: true } },
+  promotion: {
+    select: {
+      publicId: true,
+      visibility: true,
+      status: true,
+      benefit: true,
+      createdAt: true,
+      cofundingOffers: {
+        include: { factory: { select: { legalName: true, tradeName: true } } },
+        orderBy: [{ proposedAt: 'asc' }, { id: 'asc' }],
+      },
+    },
+  },
   approvalRequest: { select: { publicId: true, status: true, requesterUserId: true } },
 } as const satisfies Prisma.CapacityDealDraftInclude;
 export type DraftRow = Prisma.CapacityDealDraftGetPayload<{ include: typeof DRAFT_INCLUDE }>;
@@ -51,6 +66,8 @@ export class CapacityDealsService {
     private readonly approvals: ApprovalsService,
     private readonly events: DomainEvents,
     private readonly entities: EntitiesService,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
   ) {}
 
   provider(setting: CapacityDealSetting): CapacityOutlookProvider {
@@ -61,6 +78,11 @@ export class CapacityDealsService {
   async run(now = new Date()): Promise<number> {
     const setting = (await this.settings.at('promotions.capacity_deal', { at: now })).value;
     await this.endPast(now);
+    // D-509: nothing is drafted while the capacity-deals surface is off (drafts that exist still end).
+    if (this.surfaces && !(await this.surfaces.enabled('capacityDeals'))) {
+      this.logger.log('promotions.capacity_deals skipped: surface_off');
+      return 0;
+    }
     const provider = this.provider(setting);
     if (provider.name === 'disabled') return 0;
     const types = await this.prisma.factoryCapacity.findMany({
@@ -214,6 +236,8 @@ export class CapacityDealsService {
         freePct: draft.freePct.toFixed(2),
         benefit: promotion.benefit,
         display: promotion.display,
+        // D-506: who funds the discount at request time (an offer accepted later counts too: it only lowers getpack's cost).
+        funding: fundingOf(draft.promotion.cofundingOffers),
       },
     });
     await tx.capacityDealDraft.update({ where: { id: draft.id }, data: { approvalRequestId: request.id } });
@@ -253,6 +277,27 @@ export class CapacityDealsService {
     const draft = await tx.capacityDealDraft.findFirst({ where: { approvalRequestId: request.id } });
     if (!draft) return;
     const approved = event.type === 'approval.approved';
+    // D-507: approved while this month's budget is used up — the approval stands, the draft stays `draft` until
+    // Marketing activates it once the budget allows (`admin.promotions.action activate`).
+    if (approved && this.budget && (await this.budget.exhausted(new Date(), tx))) {
+      const promotion = await tx.promotion.findUniqueOrThrow({ where: { id: draft.promotionId } });
+      if (promotion.status !== 'draft') return;
+      await this.events.record(
+        tx,
+        {
+          type: 'promotion.activation_deferred',
+          aggregateType: 'promotion',
+          aggregateId: promotion.publicId,
+          payload: {
+            promotionId: promotion.publicId,
+            reason: 'budget_exhausted',
+            approvalId: request.publicId,
+          },
+        },
+        systemActor('promotions.capacity_deal_approval'),
+      );
+      return;
+    }
     await tx.promotion.updateMany({
       where: { id: draft.promotionId, status: 'draft' },
       data: { status: approved ? 'active' : 'ended', rowVersion: { increment: 1 } },

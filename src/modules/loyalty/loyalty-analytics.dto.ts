@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { Matches } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsInt, IsOptional, Matches, Max, Min } from 'class-validator';
 
 /** `admin.loyaltyAnalytics.get` (API-CHANGES-P2.md; PLAN §6; D-495, D-480, D-488). Points are integers, money strings. */
 
@@ -288,5 +289,128 @@ export const LOYALTY_ANALYTICS_EXAMPLE: LoyaltyAnalyticsDto = {
       { programme: 'survey', sent: 210, converted: 96, ratePct: '45.71', windowDays: 30 },
     ],
   },
+  currency: 'THB',
+};
+
+// --- funding split per capacity deal (D-506) -------------------------------------------------------------------------
+
+export class FundingAnalyticsQuery extends LoyaltyAnalyticsQuery {
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, default: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  page: number = 1;
+
+  @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 100, default: 50 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  perPage: number = 50;
+}
+
+export class DealFundingDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000f3001' })
+  promotionId!: string;
+
+  @ApiProperty({ example: 'สั่งกล่องลูกฟูกสัปดาห์นี้ ลด 5%' })
+  name!: string;
+
+  @ApiProperty({ example: 'กล่องลูกฟูก' })
+  productTypeName!: string;
+
+  @ApiProperty({ format: 'date', example: '2026-11-09' })
+  weekStart!: string;
+
+  @ApiProperty({
+    type: 'integer',
+    example: 31,
+    description: 'Orders of the deal placed in the range, not cancelled',
+  })
+  orders!: number;
+
+  @ApiProperty({ example: '38750.00' })
+  discountTotal!: string;
+
+  @ApiProperty({ example: '4320.00', description: 'Accrued + netted shares (refunded ones excluded)' })
+  factoryShare!: string;
+
+  @ApiProperty({ example: '34430.00', description: '`discountTotal − factoryShare`' })
+  getpackShare!: string;
+
+  @ApiProperty({ example: '960.00', description: 'Shares reversed before netting or refunded after it' })
+  reversed!: string;
+
+  @ApiProperty({ type: 'integer', example: 1 })
+  factoryCount!: number;
+
+  @ApiProperty({ type: 'integer', example: 1 })
+  offersAccepted!: number;
+}
+
+export class FundingTotalsDto {
+  @ApiProperty({ example: '38750.00' })
+  discountTotal!: string;
+
+  @ApiProperty({ example: '4320.00' })
+  factoryShare!: string;
+
+  @ApiProperty({ example: '34430.00' })
+  getpackShare!: string;
+}
+
+export class FundingMetaDto {
+  @ApiProperty({ type: 'integer', example: 1 })
+  page!: number;
+
+  @ApiProperty({ type: 'integer', example: 50 })
+  perPage!: number;
+
+  @ApiProperty({ type: 'integer', example: 1 })
+  total!: number;
+
+  @ApiProperty({ type: FundingTotalsDto })
+  totals!: FundingTotalsDto;
+}
+
+export class LoyaltyFundingDto {
+  @ApiProperty({ type: DealFundingDto, isArray: true })
+  data!: DealFundingDto[];
+
+  @ApiProperty({ type: FundingMetaDto })
+  meta!: FundingMetaDto;
+
+  @ApiProperty({ format: 'date-time', example: '2026-11-22T09:15:00+07:00' })
+  asOf!: string;
+
+  @ApiProperty({ example: 'THB' })
+  currency!: string;
+}
+
+export const FUNDING_ANALYTICS_EXAMPLE: LoyaltyFundingDto = {
+  data: [
+    {
+      promotionId: '0192f3a0-7c1e-7d2a-9b1f-0000000f3001',
+      name: 'สั่งกล่องลูกฟูกสัปดาห์นี้ ลด 5%',
+      productTypeName: 'กล่องลูกฟูก',
+      weekStart: '2026-11-09',
+      orders: 31,
+      discountTotal: '38750.00',
+      factoryShare: '4320.00',
+      getpackShare: '34430.00',
+      reversed: '960.00',
+      factoryCount: 1,
+      offersAccepted: 1,
+    },
+  ],
+  meta: {
+    page: 1,
+    perPage: 50,
+    total: 1,
+    totals: { discountTotal: '38750.00', factoryShare: '4320.00', getpackShare: '34430.00' },
+  },
+  asOf: '2026-11-22T09:15:00+07:00',
   currency: 'THB',
 };

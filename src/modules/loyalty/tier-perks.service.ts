@@ -1,12 +1,13 @@
 import { systemActor } from '@common/context/actor';
 import { PrismaService, type Tx } from '@database/prisma.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
 import { RealtimePublisher } from '@platform/realtime/realtime.publisher';
 import { SettingsService } from '@platform/settings/settings.service';
 
+import { LoyaltySurfacesService } from './loyalty-surfaces.service';
 import { bangkokQuarter, endOfBangkokQuarter, TIER_ORDER } from './rewards';
 import { RewardsService } from './rewards.service';
 import { hasPrioritySupport, hasProductionSlot, perksOfTier, perksToGrant } from './tier-perks';
@@ -36,10 +37,13 @@ export class TierPerksService {
     private readonly rewards: RewardsService,
     private readonly events: DomainEvents,
     private readonly realtime: RealtimePublisher,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
   ) {}
 
   /** Called inside `recalculateTiers`' transaction for each customer evaluated. Idempotent. */
   async grantFor(tx: Tx, userId: bigint, tier: string, changedThisRun: boolean, now: Date): Promise<number> {
+    // D-509 / D-510: no new perk coupons while the surface is off or outside the cohort (issued ones stay).
+    if (this.surfaces && !(await this.surfaces.openFor(userId, 'tierPerks', tx))) return 0;
     const setting = (await this.settings.at('loyalty.tier_perks', { at: now, tx })).value;
     const period = bangkokQuarter(now);
     const tierKey = tier as (typeof TIER_ORDER)[number];

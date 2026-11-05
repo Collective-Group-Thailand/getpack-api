@@ -3,7 +3,7 @@ import { formatMoney, MoneyDecimal } from '@common/money/money';
 import { AppConfig } from '@config/app-config';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type PointsEntry, type PointsEntryType, type User } from '@generated/prisma/client';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ApprovalsService } from '@platform/approvals/approvals.service';
 import { AuditService } from '@platform/audit/audit.service';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
@@ -27,8 +27,11 @@ import {
   monthsAfter,
   type RewardProvider,
   rulesFor,
+  taskCodeOf,
 } from './activity-rewards';
+import { CompanyClaimsService, type CompanyStamp } from './company-claims';
 import { addMonths, LoyaltyService } from './loyalty.service';
+import { LoyaltyRolloutService } from './loyalty-rollout.service';
 import { activityCapCheck, pointsForBaht } from './points-math';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
@@ -39,7 +42,11 @@ const SUBJECT = 'points_entry';
 
 export type ActivityOutcome =
   | { outcome: 'credited' | 'held' | 'pending'; entry: PointsEntry }
-  | { outcome: 'skipped'; reason: 'not_customer' | 'zero_reward' | 'already_earned' | 'filtered' }
+  | {
+      outcome: 'skipped';
+      reason:
+        'not_customer' | 'zero_reward' | 'already_earned' | 'filtered' | 'company_claimed' | 'out_of_cohort';
+    }
   | { outcome: 'refused_cap'; points: number; remainingPoints: number };
 
 /** What a reward is linked to and how it is written (P2: review links, bonuses, pending and short-lived lots). */
@@ -80,6 +87,8 @@ export class ActivityRewardsService {
     private readonly audit: AuditService,
     private readonly realtime: RealtimePublisher,
     private readonly config: AppConfig,
+    @Optional() private readonly rollout?: LoyaltyRolloutService,
+    @Optional() private readonly claims?: CompanyClaimsService,
   ) {}
 
   // --- subscribers --------------------------------------------------------------------------------------
@@ -219,6 +228,14 @@ export class ActivityRewardsService {
   ): Promise<ActivityOutcome> {
     if (await this.alreadyEarned(tx, user.id, entryType, provider, opts, now))
       return { outcome: 'skipped', reason: 'already_earned' };
+    // D-510: outside the rollout cohort only the pre-P1 baseline rewards are written (audited otherwise).
+    if (this.rollout && !(await this.rollout.allowsReward(tx, user, entryType, provider)))
+      return { outcome: 'skipped', reason: 'out_of_cohort' };
+    // D-508: a one-off reward counts once per verified company too (never names the colleague who claimed it).
+    const claim = this.claims
+      ? await this.claims.check(tx, user, entryType, { ...(provider ? { provider } : {}), ...opts.meta })
+      : { skip: false as const, stamp: null };
+    if (claim.skip) return { outcome: 'skipped', reason: 'company_claimed' };
     const [rewards, value, cap] = await Promise.all([
       this.settings.at('loyalty.activity_rewards', { at: now, tx }),
       this.settings.at('loyalty.point_value', { at: now, tx }),
@@ -260,7 +277,7 @@ export class ActivityRewardsService {
       if (matches.length > 0)
         return {
           outcome: 'held',
-          entry: await this.hold(tx, user, entryType, points, value, meta, matches, opts),
+          entry: await this.hold(tx, user, entryType, points, value, meta, matches, opts, claim.stamp),
         };
     }
 
@@ -270,6 +287,7 @@ export class ActivityRewardsService {
       orderId: opts.links?.orderId ?? null,
       orderGroupId: opts.links?.orderGroupId ?? null,
       expiresAt: opts.expiresAt ?? null,
+      company: claim.stamp,
     };
     if (opts.pendingUntil) {
       const entry = await this.loyalty.rewardPending(
@@ -325,6 +343,12 @@ export class ActivityRewardsService {
       }),
       this.capUsed(this.prisma, userId, now),
     ]);
+    // D-508: tasks a colleague of a verified company already earned for it.
+    const claimed = new Set(
+      (this.claims ? await this.claims.claimedTypes(this.prisma, userId) : [])
+        .map((c) => taskCodeOf(c.entryType as PointsEntryType, c.provider))
+        .filter((c): c is NonNullable<typeof c> => c !== null),
+    );
     const pointValue = String(value.value);
     const checklist = buildChecklist({
       rewards: rewards.value,
@@ -334,6 +358,7 @@ export class ActivityRewardsService {
       capUsedPoints: used,
       lineOaConfigured: Boolean(this.config.get('LINE_MESSAGING_CHANNEL_SECRET')),
       dataRefreshMonths: refresh.value.monthsBetween,
+      claimedByCompany: claimed,
       now,
     });
     return { ...checklist, pointValue: D(pointValue).toFixed(2) };
@@ -350,6 +375,7 @@ export class ActivityRewardsService {
     meta: Record<string, unknown>,
     matches: string[],
     opts: EarnOptions = {},
+    company: CompanyStamp | null = null,
   ): Promise<PointsEntry> {
     const pointValue = String(value.value);
     const bahtValue = formatMoney(D(points).mul(pointValue));
@@ -366,6 +392,7 @@ export class ActivityRewardsService {
         // No credit date: the hourly credit job never picks it up (ck_points_ledger__pending).
         status: 'pending',
         meta: { ...meta, reason: HELD_REASON, matches },
+        ...(company && { companyId: company.companyId, companyTaxId: company.companyTaxId }),
       },
     });
     const flags = matches.map((m) => `duplicate_${m}`).sort();

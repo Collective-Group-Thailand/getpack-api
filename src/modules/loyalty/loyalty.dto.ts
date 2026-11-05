@@ -107,6 +107,14 @@ export class EntryMultipliersDto {
 
   @ApiProperty({ example: false })
   capped!: boolean;
+
+  @ApiProperty({
+    example: false,
+    description:
+      'D-507: campaign, anniversary, reorder campaign and promotion counted as 1.00 because the month’s programme ' +
+      'budget was used up (staff wording only; false for entries before P4)',
+  })
+  budgetCapped!: boolean;
 }
 
 export class LoyaltySummaryDto {
@@ -424,6 +432,25 @@ export class PointsEntryDto {
   createdAt!: string;
 }
 
+export class CompanyClaimRefDto {
+  @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000c0001' })
+  companyId!: string;
+
+  @ApiProperty({ example: 'บริษัท ตัวอย่าง จำกัด' })
+  legalName!: string;
+}
+
+/** Staff only (`admin.loyalty.ledger`): which verified company a one-off reward was claimed for (D-508). */
+export class AdminPointsEntryDto extends PointsEntryDto {
+  @ApiProperty({
+    type: CompanyClaimRefDto,
+    nullable: true,
+    description:
+      'D-508 the verified company this one-off reward counts for; null otherwise. Never on a store response',
+  })
+  companyClaim!: CompanyClaimRefDto | null;
+}
+
 export class EntryRewardDto {
   @ApiProperty({ format: 'uuid', example: '0192f3a0-7c1e-7d2a-9b1f-0000000e1001' })
   redemptionId!: string;
@@ -458,6 +485,7 @@ export const ENTRY_EXAMPLE: PointsEntryDto = {
     earlyPay: '1.00',
     combined: '2.25',
     capped: false,
+    budgetCapped: false,
   },
   reward: null,
   createdAt: '2026-10-21T10:00:00+07:00',

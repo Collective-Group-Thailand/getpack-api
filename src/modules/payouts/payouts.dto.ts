@@ -754,6 +754,8 @@ export const ACCOUNT_ENTRY_KINDS = [
   'advance_offset',
   'payout',
   'deduction',
+  // D-506: P20F (debit) netting a co-funding share, P20FR (credit) giving it back.
+  'cofunding',
   'adjustment',
 ] as const;
 

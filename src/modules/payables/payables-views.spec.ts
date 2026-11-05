@@ -10,7 +10,7 @@ import {
   PurchaseOrderDto,
 } from './payables.dto';
 import { type BsRow, type PoRow } from './payables-query.service';
-import { adminBsDto, adminPoDto, factoryLabel, poDto } from './payables-views';
+import { adminBsDto, adminPoDto, bsDto, factoryLabel, poDto } from './payables-views';
 
 const fields = (cls: abstract new () => unknown): string[] =>
   (
@@ -71,5 +71,67 @@ describe('payables views: factory name for staff', () => {
     }
     expect(ADMIN_PO_EXAMPLE).toHaveProperty('factoryName');
     expect(ADMIN_BS_EXAMPLE).toHaveProperty('factoryCode');
+  });
+});
+
+/** D-506: the co-funding line of a statement — its own kind, the order as reference and a totals row (≤ 0). */
+describe('payables views: co-funding lines', () => {
+  const money = (v: string) => new MoneyDecimal(v);
+  const statement = {
+    publicId: 'bs-2',
+    bsNumber: 'BS-26-00088',
+    factory,
+    status: 'sent',
+    periodFrom: new Date('2026-11-01T00:00:00Z'),
+    periodTo: new Date('2026-11-18T00:00:00Z'),
+    netAmount: money('7520.00'),
+    vatAmount: money('560.00'),
+    grossAmount: money('8080.00'),
+    disputeNote: null,
+    confirmedAt: null,
+    generatedAt: new Date('2026-11-18T09:40:00Z'),
+    confirmedBy: null,
+    disputedLineNos: [],
+    vendorInvoices: [],
+    lines: [
+      {
+        lineNo: 1,
+        vendorDeductionId: null,
+        cofundingContributionId: null,
+        goodsReceipt: {
+          grNumber: 'GR-1',
+          lines: [{ lineNo: 1, lineType: 'production', quantity: 500, shipment: null }],
+        },
+        description: 'GR-1 production',
+        netAmount: money('8000.00'),
+        vatAmount: money('560.00'),
+        grossAmount: money('8560.00'),
+      },
+      {
+        lineNo: 2,
+        vendorDeductionId: null,
+        cofundingContributionId: 7n,
+        cofundingContribution: { order: { orderCode: 'GP-2611-00123' } },
+        goodsReceipt: null,
+        description: 'ส่วนร่วมส่วนลด (co-funding) — สั่งกล่องลูกฟูกสัปดาห์นี้ ลด 5%',
+        netAmount: money('-480.00'),
+        vatAmount: money('0.00'),
+        grossAmount: money('-480.00'),
+      },
+    ],
+  } as unknown as BsRow;
+
+  it('names the line kind cofunding with the order code and sums it in totals.cofunding', () => {
+    const dto = bsDto(statement);
+    expect(dto.lines[1]).toMatchObject({
+      kind: 'cofunding',
+      reference: 'GP-2611-00123',
+      quantity: null,
+      netAmount: '-480.00',
+      vatAmount: '0.00',
+    });
+    expect(dto.totals.cofunding).toBe('-480.00');
+    expect(dto.totals.production).toBe('8000.00');
+    expect(dto.totals.net).toBe('7520.00');
   });
 });

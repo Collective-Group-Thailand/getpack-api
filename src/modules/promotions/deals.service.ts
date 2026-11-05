@@ -12,9 +12,10 @@ import { type CartActor, CartsService } from '@modules/carts/carts.service';
 import { imageUrl } from '@modules/catalog/store/store-catalog.service';
 import { type CheckoutDraft } from '@modules/checkout/checkout.extensions';
 import { CheckoutService } from '@modules/checkout/checkout.service';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
 import { RewardsService } from '@modules/loyalty/rewards.service';
 import { SavedQuotesService } from '@modules/quotes/saved-quotes.service';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
@@ -112,6 +113,7 @@ export class DealsService {
     private readonly bundles: BundlePricingService,
     private readonly quotes: SavedQuotesService,
     private readonly rewards: RewardsService,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
   ) {}
 
   // --- public list and page --------------------------------------------------------------------------------------
@@ -140,7 +142,9 @@ export class DealsService {
     // D-494: `matching_only` deals were left out by `cards` for anonymous and non-matching callers (also in `all`).
     const withRef = cards.map((c) => ({ ...c, shareUrl: this.shareUrl(c.slug, q.ref) }));
     // P3 (D-498): the points tab lists the reward catalogue the caller may see (costs for visitors, status signed in).
-    const rewards = await this.rewardCards(visitor.customerUserId, lang, at);
+    // D-509: no reward cards (and `counts.points` 0) while the redeem surface is off for the caller.
+    const redeemOpen = this.surfaces ? await this.surfaces.openFor(visitor.customerUserId, 'redeem') : true;
+    const rewards = redeemOpen ? await this.rewardCards(visitor.customerUserId, lang, at) : [];
     const tab = q.tab ?? 'all';
     return {
       items: tab === 'points' ? rewards : inTab(withRef, tab),

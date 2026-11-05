@@ -57,6 +57,16 @@ export const API_TAGS: Record<string, string> = {
     'Credit-limit versions written by the tier uplift (company tier from its own 12-month spend, capped at THB 1,000,000; D-485, D-501).',
   'admin.capacityDeals':
     'Hidden automatic promotions drafted from free capacity per product type, published only after Marketing approval (D-502).',
+  'admin.programmeBudget':
+    'The monthly loyalty programme budget: spend by part, used %, alerts at 80 % / 100 % and override requests approved by the Finance Manager then C-Level (D-507).',
+  'admin.loyaltyRollout':
+    'The phased loyalty rollout: stage, cohort size, advisory gates, advance (Finance Manager approval), immediate rollback and the cohort lookup (D-510).',
+  'admin.cofundingOffers':
+    'Voluntary factory co-funding of capacity deals: candidate factories, offers and their withdrawal (D-506). Admin only.',
+  'admin.cofundingContributions':
+    'Factory co-funding shares per order: accrued at job acceptance, netted on the billing statement, reversed or refunded (D-506).',
+  'partner.cofundingOffers':
+    'Co-funding offers getpack made to my factory: terms, the orders counted, accept or decline (voluntary, D-506).',
   'admin.showcaseConsents':
     'Customer consents to show their brand, logo, packaging photos or review quote; withdrawn ones are flagged “ห้ามใช้” (D-490).',
   'store.surveys':

@@ -11,12 +11,18 @@ import {
   StoreReviewsController,
 } from './loyalty.controller';
 import {
+  AdminLoyaltyRolloutController,
+  AdminProgrammeBudgetController,
+  StoreLoyaltySurfacesController,
+} from './loyalty-controls.controller';
+import {
   AdminRewardCatalogController,
   AdminRewardRedemptionsController,
   StoreRewardsController,
 } from './rewards.controller';
 
 export const LOYALTY_STORE_CONTROLLERS: Type<unknown>[] = [
+  StoreLoyaltySurfacesController,
   StoreLoyaltyController,
   StoreReviewsController,
   StorePublicReviewsController,
@@ -30,4 +36,6 @@ export const LOYALTY_ADMIN_CONTROLLERS: Type<unknown>[] = [
   AdminLoyaltyAnalyticsController,
   AdminRewardCatalogController,
   AdminRewardRedemptionsController,
+  AdminProgrammeBudgetController,
+  AdminLoyaltyRolloutController,
 ];

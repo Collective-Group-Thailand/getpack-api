@@ -5,6 +5,7 @@ import { type DataRefreshView } from './data-refresh.service';
 import { type AdminShowcaseConsentDto, type DataRefreshDto, type ShowcaseConsentDto } from './engagement.dto';
 import { type CampaignRow } from './lifecycle.service';
 import {
+  type AdminPointsEntryDto,
   type AdminReviewDto,
   type LoyaltySummaryDto,
   type PointsEntryDto,
@@ -86,6 +87,14 @@ export function entryDto(e: LedgerRow): PointsEntryDto {
           : null,
     reward: rewardOf(e.rewardRedemption ?? e.rewardReversal ?? null),
     createdAt: toBangkokIso(e.createdAt),
+  };
+}
+
+/** Staff ledger rows: the store row plus the company a one-off reward was claimed for (D-508). */
+export function adminEntryDto(e: LedgerRow): AdminPointsEntryDto {
+  return {
+    ...entryDto(e),
+    companyClaim: e.company ? { companyId: e.company.publicId, legalName: e.company.legalName } : null,
   };
 }
 
@@ -279,6 +288,7 @@ function withP3Factors(m: unknown): PointsEntryDto['multipliers'] {
     campaign: '1.00',
     anniversary: '1.00',
     earlyPay: '1.00',
+    budgetCapped: false,
     ...m,
   } as PointsEntryDto['multipliers'];
 }

@@ -17,7 +17,9 @@ import {
 } from '@generated/prisma/client';
 import { OBJECT_STORAGE, type ObjectStorage } from '@integrations/s3/object-storage.port';
 import { FINISH_KINDS } from '@modules/catalog/materials/materials.dto';
-import { Inject, Injectable } from '@nestjs/common';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
+import { ProgrammeBudgetService } from '@modules/loyalty/programme-budget.service';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { AuditService } from '@platform/audit/audit.service';
 import { csvCell } from '@platform/audit/audit-query.service';
@@ -31,6 +33,8 @@ import { type Audience, AUDIENCE_TIERS } from './audience';
 import { BundlePricingService } from './bundle-pricing.service';
 import { CapacityDealsService } from './capacity-deals.service';
 import {
+  BUDGET_EXHAUSTED_ERROR,
+  discretionary,
   DISPLAY_SCHEMA_VERSION,
   displayErrors,
   publishErrors,
@@ -50,6 +54,11 @@ export const PROMOTION_INCLUDE = {
       productType: { select: { code: true } },
       approvalRequest: { select: { publicId: true, status: true } },
     },
+  },
+  // D-506: the co-funding offers of a capacity deal (the `funding` block; empty for every other promotion).
+  cofundingOffers: {
+    include: { factory: { select: { legalName: true, tradeName: true } } },
+    orderBy: [{ proposedAt: 'asc' }, { id: 'asc' }],
   },
 } as const satisfies Prisma.PromotionInclude;
 export type PromotionRow = Prisma.PromotionGetPayload<{ include: typeof PROMOTION_INCLUDE }>;
@@ -148,7 +157,14 @@ export class PromotionsAdminService {
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
     private readonly bundles: BundlePricingService,
     private readonly capacityDeals: CapacityDealsService,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
   ) {}
+
+  /** D-507: whether this month's budget is used up (never for a system promotion). */
+  private async budgetExhausted(tx: Tx, p: { origin: string; systemKey: string | null; kind: string }) {
+    return !!this.budget && discretionary(p) && (await this.budget.exhausted(new Date(), tx));
+  }
 
   // --- campaigns ----------------------------------------------------------------------------------------
 
@@ -452,6 +468,8 @@ export class PromotionsAdminService {
           throw new DomainException('promotions.invalid_transition', {
             params: { from: current.status, action },
           });
+        // D-509: no capacity-deal publication while the surface is off.
+        if (this.surfaces) await this.surfaces.assert(undefined, 'capacityDeals');
         await this.capacityDeals.requestPublish(tx, actor, current.id);
         await this.record(tx, 'promotion', current.publicId, 'promotion.publish_requested', {}, actor);
         return this.promotion(current.publicId, tx);
@@ -462,6 +480,11 @@ export class PromotionsAdminService {
       const current = await this.promotion(publicId, tx);
       assertIfMatch(ifMatch, promotionEtag(current), { required: false });
       if (current.kind === 'referral') throw new DomainException('promotions.system_managed');
+      if (action === 'activate' && current.origin === 'capacity_deal' && this.surfaces)
+        await this.surfaces.assert(undefined, 'capacityDeals');
+      // D-507: no new discretionary activation while this month's programme budget is used up.
+      if (action === 'activate' && (await this.budgetExhausted(tx, current)))
+        throw new DomainException('promotions.not_publishable', { errors: [{ ...BUDGET_EXHAUSTED_ERROR }] });
       // D-502: an unapproved capacity deal never goes live (activation would apply its discount at checkout).
       if (action === 'activate' && (await this.capacityDeals.approvalMissing(tx, current.id)))
         throw new DomainException('promotions.not_publishable', {
@@ -829,6 +852,11 @@ export class PromotionsAdminService {
       systemKey: current.systemKey,
       origin: current.origin,
       approvalMissing: visibility !== 'hidden' && (await this.capacityDeals.approvalMissing(tx, current.id)),
+      // D-507: making a discretionary promotion visible is a new activation for the budget guard.
+      budgetExhausted:
+        visibility !== 'hidden' &&
+        visibility !== current.visibility &&
+        (await this.budgetExhausted(tx, current)),
       slug,
       display: read,
       conditions,

@@ -3186,6 +3186,8 @@ enum CofundingReverseReason {
   job_reassigned
   job_rejected
   offer_withdrawn_before_job
+  /// The order's payable was already used up at the goods receipt: getpack funds the share (never carried elsewhere).
+  no_payable
 
   @@map("cofunding_reverse_reason")
 }

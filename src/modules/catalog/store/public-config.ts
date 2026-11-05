@@ -1,9 +1,11 @@
 import { Public } from '@common/auth/auth.decorators';
 import { ApiEndpoint, ApiEtag, ApiStandardErrors, ApiSuccess } from '@common/openapi/decorators';
 import { PrismaService } from '@database/prisma.service';
+import { LoyaltySurfacesDto } from '@modules/loyalty/loyalty-controls.dto';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
 import { PAYMENT_METHODS } from '@modules/payments/payments.dto';
 import { PaymentsService } from '@modules/payments/payments.service';
-import { Controller, Get, Header, Injectable } from '@nestjs/common';
+import { Controller, Get, Header, Injectable, Optional } from '@nestjs/common';
 import { ApiProperty, ApiTags } from '@nestjs/swagger';
 import { type SettingKey, type SettingValues } from '@platform/settings/setting-keys';
 import { SettingNotFoundError, SettingsService } from '@platform/settings/settings.service';
@@ -263,6 +265,14 @@ export class PublicConfigDto {
       'set. A job’s own tolerance is frozen on its quotation (D-021) and may differ',
   })
   tolerances!: DefaultTolerancesDto;
+
+  @ApiProperty({
+    type: LoyaltySurfacesDto,
+    description:
+      'D-509 the anonymous view of the loyalty surfaces: `loyalty.surfaces`, open only while the rollout (D-510) is at ' +
+      '`all`. Guests, the sitemap and the header read it; signed-in pages use `store.loyalty.surfaces`',
+  })
+  loyaltySurfaces!: LoyaltySurfacesDto;
 }
 
 export const PUBLIC_CONFIG_EXAMPLE: PublicConfigDto = {
@@ -299,6 +309,15 @@ export const PUBLIC_CONFIG_EXAMPLE: PublicConfigDto = {
     colourDeltaE: '3',
     colourDeltaEFlexo: '5',
   },
+  loyaltySurfaces: {
+    deals: false,
+    dealsLiff: false,
+    redeem: false,
+    tierPerks: false,
+    checklist: false,
+    pointsLiff: false,
+    quoteRecovery: false,
+  },
 };
 
 @Injectable()
@@ -308,6 +327,7 @@ export class PublicConfigService {
     private readonly settings: SettingsService,
     private readonly catalog: StoreCatalogService,
     private readonly payments: PaymentsService,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
   ) {}
 
   async get(): Promise<PublicConfigDto> {
@@ -327,7 +347,7 @@ export class PublicConfigService {
       this.settings.at('quotes.validity_days').then((s) => s.value),
       this.settings.at('claims.window_days').then((s) => s.value),
     ]);
-    const [proofDays, hours, replyMinutes, channels, issuer, roadmap, methods, tolerances] =
+    const [proofDays, hours, replyMinutes, channels, issuer, roadmap, methods, tolerances, loyaltySurfaces] =
       await Promise.all([
         this.optional('artwork.first_proof_business_days'),
         this.optional('storefront.support_hours'),
@@ -337,6 +357,7 @@ export class PublicConfigService {
         this.optional('storefront.roadmap'),
         this.payments.offeredMethods(),
         this.tolerances(),
+        this.loyaltySurfaces(),
       ]);
     return {
       minOrderQty: { custom: custom._min.quantityMin ?? null, readyStock: stock._min.minOrderQty ?? null },
@@ -359,7 +380,14 @@ export class PublicConfigService {
         .map((m) => m.method),
       issuer,
       tolerances,
+      loyaltySurfaces,
     };
+  }
+
+  /** D-509 the anonymous view (seven flags; `capacityDeals` is never in a store response). */
+  private async loyaltySurfaces(): Promise<LoyaltySurfacesDto> {
+    if (this.surfaces) return this.surfaces.effective(null);
+    return PUBLIC_CONFIG_EXAMPLE.loyaltySurfaces;
   }
 
   /** D-460: the platform defaults (D-163, D-186) — strings as stored, the size range by decimal comparison. */

@@ -9,6 +9,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { CapacityDealsService } from './capacity-deals.service';
+import { CapacityDealFundingDto, FUNDING_EXAMPLE } from './cofunding/cofunding.dto';
+import { fundingOf } from './cofunding/cofunding-views';
 import { CapacityDealApprovalRefDto } from './promotions.dto';
 
 export class CapacityDealDto {
@@ -49,6 +51,13 @@ export class CapacityDealDto {
 
   @ApiProperty({ format: 'date-time', example: '2026-11-04T07:20:00+07:00' })
   createdAt!: string;
+
+  @ApiProperty({
+    type: CapacityDealFundingDto,
+    description:
+      'D-506 getpack funds 100 % by default; each factory co-funding offer and the factory share to date',
+  })
+  funding!: CapacityDealFundingDto;
 }
 
 export const CAPACITY_DEAL_EXAMPLE: CapacityDealDto = {
@@ -62,6 +71,7 @@ export const CAPACITY_DEAL_EXAMPLE: CapacityDealDto = {
   status: 'draft',
   approval: { id: '0192f3a0-7c1e-7d2a-9b1f-0000000a9001', status: 'pending' },
   createdAt: '2026-11-04T07:20:00+07:00',
+  funding: FUNDING_EXAMPLE,
 };
 
 @ApiSurface('admin', 'capacityDeals')
@@ -105,6 +115,7 @@ export class AdminCapacityDealsController {
           ? { id: r.approvalRequest.publicId, status: r.approvalRequest.status }
           : null,
         createdAt: toBangkokIso(r.createdAt),
+        funding: fundingOf(r.promotion.cofundingOffers),
       })),
       meta: { page: q.page, perPage: q.perPage, total, provider: this.deals.provider(setting).name },
     };

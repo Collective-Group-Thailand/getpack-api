@@ -5,10 +5,11 @@ import {
   type CheckoutExtension,
   CheckoutExtensions,
 } from '@modules/checkout/checkout.extensions';
-import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { LoyaltyService } from './loyalty.service';
+import { LoyaltyRolloutService } from './loyalty-rollout.service';
 import { campaignMultiplierFor, reorderCampaignFor, type StoredPerk } from './order-multipliers';
 import {
   anniversaryMultiplier,
@@ -16,6 +17,8 @@ import {
   earnOrderPoints,
   type OrderMultipliers,
 } from './points-math';
+import { cappedFactors } from './programme-budget';
+import { ProgrammeBudgetService } from './programme-budget.service';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 
@@ -34,6 +37,8 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
     private readonly extensions: CheckoutExtensions,
     private readonly settings: SettingsService,
     private readonly loyalty: LoyaltyService,
+    @Optional() private readonly rollout?: LoyaltyRolloutService,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
   ) {}
 
   onModuleInit(): void {
@@ -69,6 +74,9 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
       where: { id: draft.customerUserId },
       select: { createdAt: true },
     });
+    // D-510 cohort (baseline: tier only) and D-507 budget cap (campaign-type factors 1) — as `earnForOrder` will.
+    const inCohort = this.rollout ? await this.rollout.inCohort(db, draft.customerUserId) : true;
+    const budgetExhausted = inCohort && !!this.budget && (await this.budget.exhausted(draft.at, db));
     let toEarn = 0;
     let withBonus = 0;
     let shown: OrderMultipliers | null = null;
@@ -86,30 +94,34 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
         productTypeId: o.productTypeId,
         createdAt: draft.at,
       });
-      const factors = {
-        tier: multiplier,
-        // No payment method is declared at checkout: `toEarn` carries no payment bonus (contract).
-        paymentMethod: '1',
-        reorderCampaign: campaign?.multiplier ?? '1',
-        promotion,
-        // D-499: the best admin campaign and the anniversary month; early pay is known only once paid.
-        campaign: admin?.multiplier ?? '1',
-        anniversary: user
-          ? anniversaryMultiplier(user.createdAt, draft.at, orderMultipliers.value.anniversary)
-          : '1',
-        earlyPay: '1',
-      };
+      const factors = cappedFactors(
+        {
+          tier: multiplier,
+          // No payment method is declared at checkout: `toEarn` carries no payment bonus (contract).
+          paymentMethod: '1',
+          reorderCampaign: campaign?.multiplier ?? '1',
+          promotion,
+          // D-499: the best admin campaign and the anniversary month; early pay is known only once paid.
+          campaign: admin?.multiplier ?? '1',
+          anniversary: user
+            ? anniversaryMultiplier(user.createdAt, draft.at, orderMultipliers.value.anniversary)
+            : '1',
+          earlyPay: '1',
+        },
+        { budgetExhausted, inCohort },
+      );
       const now = earnOrderPoints(base, rate.value.bahtPerPoint, factors, maxCombined);
       const paid = earnOrderPoints(
         base,
         rate.value.bahtPerPoint,
-        { ...factors, paymentMethod: bonus },
+        { ...factors, paymentMethod: inCohort ? bonus : '1' },
         maxCombined,
       );
       toEarn += now.points;
       withBonus += paid.points;
       // The breakdown shown: the order with the largest combined multiplier (one per checkout in practice).
-      if (!shown || D(now.multipliers.combined).gt(shown.combined)) shown = now.multipliers;
+      if (!shown || D(now.multipliers.combined).gt(shown.combined))
+        shown = { ...now.multipliers, budgetCapped: budgetExhausted };
     }
     draft.preview.points = {
       balance,
@@ -128,11 +140,14 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
         earlyPay: '1.00',
         combined: D(multiplier).mul(promotion).toDecimalPlaces(2).toFixed(2),
         capped: false,
+        budgetCapped: budgetExhausted,
       },
-      paymentBonus: D(bonus).gt(1) ? { multiplier: D(bonus).toFixed(2), methods: [...methods] } : null,
+      paymentBonus:
+        inCohort && D(bonus).gt(1) ? { multiplier: D(bonus).toFixed(2), methods: [...methods] } : null,
       toEarnWithPaymentBonus: withBonus,
       // D-499: offered on a credit-term checkout (the company `credit_term` schedule) when the setting has early pay.
       earlyPayBonus:
+        inCohort &&
         orderMultipliers.value.earlyPay &&
         D(orderMultipliers.value.earlyPay.multiplier).gt(1) &&
         creditTerm(draft)

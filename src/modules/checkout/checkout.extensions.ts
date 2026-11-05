@@ -118,6 +118,8 @@ export interface PointsPreview {
     earlyPay: string;
     combined: string;
     capped: boolean;
+    /** D-507: the campaign-type factors count 1 while this month's programme budget is used up. */
+    budgetCapped?: boolean;
   };
   /** D-490 the QR / transfer bonus on offer; null when the setting's multiplier is 1. */
   paymentBonus: { multiplier: string; methods: string[] } | null;

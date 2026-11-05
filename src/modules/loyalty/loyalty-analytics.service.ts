@@ -65,6 +65,102 @@ export class LoyaltyAnalyticsService {
     return result;
   }
 
+  /**
+   * D-506 funding split per capacity deal for the months `from`..`to` (Finance read-only): orders of the deal placed in
+   * the range, the deal discount, the factory share (accrued + netted; refunded and reversed ones are `reversed`) and
+   * getpack's share. Capacity deals only. Cached 5 minutes.
+   */
+  async funding(from: string, to: string, page: number, perPage: number, now = new Date()) {
+    const months = monthsBetween(from, to, 24);
+    if (!months)
+      throw new DomainException('validation.failed', {
+        errors: [
+          { path: 'from', code: 'range', message: 'from and to are YYYY-MM, from ≤ to, at most 24 months' },
+        ],
+      });
+    const key = `getpack:loyalty:funding:${from}:${to}:${page}:${perPage}`;
+    const cached = await this.redis.get(key).catch(() => null);
+    if (cached) return JSON.parse(cached) as Awaited<ReturnType<LoyaltyAnalyticsService['computeFunding']>>;
+    const result = await this.computeFunding(monthStart(from), monthStart(nextMonth(to)), page, perPage, now);
+    await this.redis.set(key, JSON.stringify(result), 'EX', CACHE_SECONDS).catch(() => undefined);
+    return result;
+  }
+
+  private async computeFunding(start: Date, end: Date, page: number, perPage: number, now: Date) {
+    const rows = await this.prisma.$queryRaw<
+      {
+        promotion_id: string;
+        name: string;
+        product_type_name: string;
+        week_start: Date;
+        orders: bigint;
+        discount_total: string | null;
+        factory_share: string | null;
+        reversed: string | null;
+        factory_count: bigint;
+        offers_accepted: bigint;
+      }[]
+    >`
+      SELECT p.public_id::text AS promotion_id, p.name, t.name_th AS product_type_name, d.week_start,
+             (SELECT count(DISTINCT od.order_id) FROM order_discounts od JOIN orders o ON o.id = od.order_id
+               WHERE od.promotion_id = p.id AND o.cancelled_at IS NULL
+                 AND o.created_at >= ${start} AND o.created_at < ${end})::bigint AS orders,
+             (SELECT sum(od.amount - od.capped_amount) FROM order_discounts od JOIN orders o ON o.id = od.order_id
+               WHERE od.promotion_id = p.id AND o.cancelled_at IS NULL
+                 AND o.created_at >= ${start} AND o.created_at < ${end})::text AS discount_total,
+             (SELECT sum(c.share_amount) FROM cofunding_contributions c JOIN orders o ON o.id = c.order_id
+               WHERE c.promotion_id = p.id AND c.status IN ('accrued', 'netted')
+                 AND o.created_at >= ${start} AND o.created_at < ${end})::text AS factory_share,
+             (SELECT sum(c.share_amount) FROM cofunding_contributions c JOIN orders o ON o.id = c.order_id
+               WHERE c.promotion_id = p.id AND c.status IN ('reversed', 'refunded')
+                 AND o.created_at >= ${start} AND o.created_at < ${end})::text AS reversed,
+             (SELECT count(DISTINCT f.factory_id) FROM cofunding_offers f
+               WHERE f.promotion_id = p.id AND f.answered_at IS NOT NULL AND f.decline_reason IS NULL)::bigint AS factory_count,
+             (SELECT count(*) FROM cofunding_offers f
+               WHERE f.promotion_id = p.id AND f.answered_at IS NOT NULL AND f.decline_reason IS NULL)::bigint AS offers_accepted
+        FROM promotions p
+        JOIN capacity_deal_drafts d ON d.promotion_id = p.id
+        JOIN product_types t ON t.id = d.product_type_id
+       WHERE p.origin = 'capacity_deal'
+         AND EXISTS (SELECT 1 FROM order_discounts od JOIN orders o ON o.id = od.order_id
+                      WHERE od.promotion_id = p.id AND o.created_at >= ${start} AND o.created_at < ${end})
+       ORDER BY d.week_start DESC, p.id DESC`;
+    const data = rows.map((r) => {
+      const discount = D(r.discount_total);
+      const factory = D(r.factory_share);
+      return {
+        promotionId: r.promotion_id,
+        name: r.name,
+        productTypeName: r.product_type_name,
+        weekStart: r.week_start.toISOString().slice(0, 10),
+        orders: Number(r.orders),
+        discountTotal: formatMoney(discount),
+        factoryShare: formatMoney(factory),
+        getpackShare: formatMoney(MoneyDecimal.max(discount.sub(factory), 0)),
+        reversed: formatMoney(D(r.reversed)),
+        factoryCount: Number(r.factory_count),
+        offersAccepted: Number(r.offers_accepted),
+      };
+    });
+    const sum = (k: 'discountTotal' | 'factoryShare' | 'getpackShare') =>
+      formatMoney(data.reduce((a, r) => a.add(r[k]), D(0)));
+    return {
+      data: data.slice((page - 1) * perPage, page * perPage),
+      meta: {
+        page,
+        perPage,
+        total: data.length,
+        totals: {
+          discountTotal: sum('discountTotal'),
+          factoryShare: sum('factoryShare'),
+          getpackShare: sum('getpackShare'),
+        },
+      },
+      asOf: now.toISOString(),
+      currency: 'THB' as const,
+    };
+  }
+
   private async compute(months: string[], now: Date) {
     const from = months[0]!;
     const to = months.at(-1)!;
