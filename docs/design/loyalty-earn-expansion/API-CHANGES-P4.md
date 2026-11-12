@@ -3,9 +3,11 @@
 > **2026-11-05 — API build notes (deviations the codebase required; details in `API-P4-NOTES.md`):**
 > 1. **`funding.factoryShareToDate` is `factoryShareSoFar`**: the spectral rule `getpack-field-formats` reads a
 >    `…Date` field as a calendar date. Same meaning (accrued on offers that were accepted).
-> 2. **`admin.cofundingContributions.list` requires `promotions.read`** only: `@Can` requires every listed permission
->    and `factory_payables.read` is a partner permission. Marketing and the Finance Manager hold `promotions.read`;
->    Finance reads the split through `admin.loyaltyAnalytics.funding` (`loyalty.read`).
+> 2. **`admin.cofundingContributions.list` accepts `promotions.read` or `payables.read`** (D-512, integration): `@Can`
+>    requires every listed permission and `factory_payables.read` is a partner permission, so the new `@CanAny`
+>    (contract `x-required-permissions-any`) takes the staff `payables.read` instead. Marketing reads through
+>    `promotions.read`, Finance and the Finance Manager through `payables.read`, read-only; `admin.loyaltyAnalytics.funding`
+>    stays `loyalty.read` (both finance roles hold it, D-496).
 > 3. **`CofundingReverseReason` gains `no_payable`**: at the goods receipt a share with nothing left of the order's
 >    payable to net it from is reversed (getpack funds it; never carried to another payable).
 > 4. **`admin.loyalty.ledger` items are `AdminPointsEntryDto`** = `PointsEntryDto` + `companyClaim`

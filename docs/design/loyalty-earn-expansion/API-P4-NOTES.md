@@ -98,5 +98,30 @@ the surfaces locally.
 - Migration 11's triggers, CHECKs and partial unique indexes are not declared in Prisma (as P1…P3).
 - The budget's points part uses the expected redemption rate in force now, not per credit time (API-CHANGES-P4
   note 11); revisit if the rate changes mid-year.
-- `admin.cofundingContributions.list` is `promotions.read` only (note 2); Finance (not Finance Manager) has no
-  `promotions.read` and reads the split through the funding analytics.
+- ~~`admin.cofundingContributions.list` is `promotions.read` only~~ — resolved by D-512 (Integration below).
+
+## Integration (2026-11-05)
+
+- **D-512 — Finance reads the co-funding shares, read-only** (head of team). The shares are netted from factory
+  payouts, so `admin.cofundingContributions.list` accepts `promotions.read` (Marketing, Finance Manager) **or**
+  `payables.read` (Finance, Finance Manager) through the new `@CanAny` decorator (`src/common/auth/can.decorator.ts`;
+  contract `x-required-permissions-any`). `PermissionGuard` requires every `@Can` permission and at least one `@CanAny`
+  permission; a denial audits the any-of list as `missing`. `@CanAny` is for reads only. `admin.loyaltyAnalytics.funding`
+  stays `loyalty.read`, which both finance roles hold (D-496). No role gains a permission; support (`cs`, `loyalty.read`
+  only) still cannot list the shares. API-CHANGES-P4 note 2 rewritten; D-512 is the same row in both repos'
+  `docs/decisions.md`.
+- **Unit spec** `src/modules/iam/permission.guard.spec.ts` runs the real guard over the real role grants: finance,
+  finance_manager and marketing open both reads, finance roles hold no promotion write and no `factory_cofunding.*`, `cs`
+  is refused and audited, and an any-of list does not replace a `@Can` permission.
+- **Contract** regenerated at b965da5e (no-check emit in one time-boxed chunk + `contract-build.js`, 1532 paths): the
+  only differences from 9eee3a52 are the contributions list's `x-required-permissions-any` and the two descriptions.
+  Spectral `contract:lint` PASS (no warnings); `dist/` removed.
+- **Web adoption.** getpack-web pinned this branch's `contract/openapi.json` (b965da5e) and moved every P4 call to the
+  generated client, followed the 14 deviations and took the P4 permissions from this `docs/rbac.md` with `gen:rbac`
+  (WEB-P4-NOTES §7). No P4 contract request remains open.
+- **Gates here** (Linux VM, Node 24): targeted `tsc` (decorator, guard, spec, both controllers and their import graph;
+  temporary config, removed) PASS; ESLint PASS; Prettier PASS; unit `permission.guard.spec`, `roles.catalog.spec`,
+  `rbac-doc.spec`, `customer-file-access.spec`, `cofunding*.spec` (3), `loyalty-analytics.spec`,
+  `storefront-factory-confidentiality.spec`, `controller-docs`, `openapi-decorators`, `release-hygiene`, `launch-docs`
+  PASS. `spectral-ruleset.spec` did not finish inside the 175 s call limit (the lint itself passed). e2e: none (D-511).
+
