@@ -93,8 +93,12 @@ export class DataRefreshService {
         errors: [{ path: 'confirmed', code: 'equals', message: 'confirm with true' }],
       });
     return this.prisma.withTx(async (tx) => {
-      const profile = await tx.customerProfile.findUnique({ where: { userId: actor.userId } });
-      if (!profile) throw new DomainException('http.not_found');
+      // The profile is created on first use (`CustomersService.ensureProfile`): a customer who never saved one confirms
+      // too.
+      await tx.customerProfile.createMany({
+        data: [{ userId: actor.userId, createdVia: 'self' }],
+        skipDuplicates: true,
+      });
       // Serialises two confirmations of one customer (the reward is checked under this lock).
       await tx.$queryRaw`SELECT user_id FROM customer_profiles WHERE user_id = ${actor.userId} FOR UPDATE`;
       await tx.customerProfile.update({

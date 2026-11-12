@@ -184,7 +184,7 @@ async function seedRewardItems(tx: Tx, now: Date): Promise<number> {
 
 /** A Platinum customer with this quarter's free-rush perk coupon (D-500), as `recalculateTiers` would grant it. */
 async function seedPlatinumCustomer(tx: Tx, now: Date): Promise<number> {
-  const user = await customer(tx, UAT_P3_EMAILS.platinum, 'UAT · ลูกค้า Platinum', '0890000301');
+  const user = await customer(tx, UAT_P3_EMAILS.platinum, 'UAT · ลูกค้า Platinum', '+66890000301');
   const { period, end } = quarterOf(now);
   await tx.loyaltyMembership.upsert({
     where: { userId: user.id },
@@ -239,13 +239,14 @@ async function seedUpliftCompany(tx: Tx, now: Date): Promise<number> {
   const entity = await tx.entity.findFirst({ where: { isDefault: true, status: 'active' } });
   if (!entity) return 0;
   if (await tx.company.findFirst({ where: { legalName: 'UAT · บริษัท ทดสอบวงเงิน จำกัด' } })) return 0;
-  const admin = await customer(tx, UAT_P3_EMAILS.company, 'UAT · ผู้ดูแลบริษัท', '0890000302');
+  const admin = await customer(tx, UAT_P3_EMAILS.company, 'UAT · ผู้ดูแลบริษัท', '+66890000302');
   const company = await tx.company.create({
     data: {
       entityId: entity.id,
       legalName: 'UAT · บริษัท ทดสอบวงเงิน จำกัด',
       taxId: '0999999999301',
       status: 'active',
+      kycApprovedAt: new Date(now.getTime() - 30 * DAY),
       creditStatus: 'credit',
       appliedById: admin.id,
       paidOrdersCount: 3,

@@ -15,7 +15,8 @@ const D = (v: { toString(): string } | string) => new MoneyDecimal(v.toString())
 
 /**
  * D-504 cost basis (order 60, after samples, before promotions): an order that repeats one already produced uses the
- * actual purchase cost of that job — the production job's priced buy cost at the same producer — instead of the
+ * actual purchase cost of that job — the production job's priced buy cost at the same producer (a production job,
+ * never a sample's mockup) — instead of the
  * partner price table, so every later guard (promotion engine, points, this module's stack guard) sees it. Internal
  * only: `buyCostNet` is never in a store response.
  */
@@ -39,6 +40,8 @@ export class CostBasisCheckout implements CheckoutExtension, OnModuleInit {
         where: {
           orderId: o.reorderOfOrderId,
           factoryId: o.selectedFactoryId,
+          // A bulk order made from a sample (D-257) repeats a mockup, whose per-piece cost says nothing of a run.
+          jobKind: 'production',
           status: { notIn: ['cancelled', 'rejected'] },
         },
         orderBy: { id: 'desc' },

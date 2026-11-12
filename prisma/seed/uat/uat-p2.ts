@@ -4,8 +4,10 @@ import { type Prisma, type PrismaClient } from '../../../src/generated/prisma/cl
  * P2 rehearsal layer (API-CHANGES-P2.md, D-490…D-495), all obviously fake and idempotent:
  * - two published survey templates (post-delivery and quarterly), unless a template of that trigger is published;
  * - two **hidden** v2 deals: a bundle (corrugated box + label) and a Silver/Gold `matching_only` deal;
- * - a customer with an active ×1.5 reorder campaign, one with a win-back lot (expires in 30 days) and one with a
- *   showcase consent waiting in Marketing's `showcase_consent_review` queue.
+ * - a customer for the ×1.5 reorder campaign, one with a win-back lot (expires in 30 days) and one with a
+ *   showcase consent waiting in Marketing's `showcase_consent_review` queue. A reorder campaign belongs to a reorder
+ *   reminder of an order history (CHECK `ck_loyalty_campaigns__reorder_bonus`, D-492); the rehearsal has no order of
+ *   that customer, so the campaign is written only once such a reminder exists (`ReorderRemindersService.run`).
  * Thai copy carries no factory word (D-481); amounts follow the settings in force.
  */
 type Tx = Prisma.TransactionClient;
@@ -237,6 +239,11 @@ async function seedDeals(tx: Tx): Promise<number> {
 async function seedCampaignCustomer(tx: Tx, now: Date): Promise<number> {
   const user = await customer(tx, UAT_P2_EMAILS.campaign, 'ลูกค้าทดสอบสั่งซ้ำ (ข้อมูลปลอม)', '+66800004931');
   if (await tx.loyaltyCampaign.findFirst({ where: { userId: user.id } })) return 0;
+  const reminder = await tx.reorderReminder.findFirst({
+    where: { customerUserId: user.id },
+    orderBy: { id: 'desc' },
+  });
+  if (!reminder) return 0;
   const rules = await setting<{ bonusMultiplier: string; windowDays: number }>(
     tx,
     'loyalty.reorder_reminder',
@@ -246,7 +253,8 @@ async function seedCampaignCustomer(tx: Tx, now: Date): Promise<number> {
       userId: user.id,
       kind: 'reorder_bonus',
       multiplier: rules?.value.bonusMultiplier ?? '1.50',
-      skuKey: 'uat:folding_carton',
+      skuKey: reminder.skuKey,
+      reorderReminderId: reminder.id,
       startsAt: now,
       endsAt: new Date(now.getTime() + (rules?.value.windowDays ?? 14) * DAY),
       reason: 'UAT rehearsal (fake data, P2)',
