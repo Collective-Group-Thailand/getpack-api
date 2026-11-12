@@ -259,8 +259,20 @@ ALTER TABLE points_ledger
   );
 
 -- --- the moment an earning counts in the liability (D-488) ---------------------------------------------
+-- Every earn_* type at this point, listed: an enum-to-text cast (`entry_type::text LIKE 'earn%'`) is not immutable
+-- and PostgreSQL refuses it in an index predicate (42P17).
 CREATE INDEX "ix_points_ledger__earn_available" ON "points_ledger" ((COALESCE("available_at", "created_at")))
-  WHERE ("entry_type"::text LIKE 'earn%');
+  WHERE ("entry_type" = ANY (ARRAY[
+    'earn_order'::points_entry_type, 'earn_signup'::points_entry_type, 'earn_line_link'::points_entry_type,
+    'earn_review'::points_entry_type, 'earn_referral'::points_entry_type, 'earn_bonus'::points_entry_type,
+    'earn_identity_link'::points_entry_type, 'earn_phone_verified'::points_entry_type,
+    'earn_profile_completed'::points_entry_type, 'earn_tax_profile'::points_entry_type,
+    'earn_address'::points_entry_type, 'earn_brand_kit'::points_entry_type, 'earn_first_design'::points_entry_type,
+    'earn_team_invite'::points_entry_type, 'earn_packaging_profile'::points_entry_type,
+    'earn_line_oa_friend'::points_entry_type, 'earn_review_photo'::points_entry_type,
+    'earn_first_sample'::points_entry_type, 'earn_survey'::points_entry_type,
+    'earn_showcase_consent'::points_entry_type, 'earn_data_refresh'::points_entry_type
+  ]));
 
 -- --- reorder reminders (D-492) -------------------------------------------------------------------------
 ALTER TABLE reorder_reminders
@@ -354,7 +366,9 @@ ALTER TABLE showcase_consents
   ADD CONSTRAINT ck_showcase_consents__withdrawn CHECK ((status = 'withdrawn') = (withdrawn_at IS NOT NULL));
 
 -- --- promotions: conditions and display schema versions 1 and 2 (D-494) --------------------------------
+-- Replaces the `> 0` check of 20270101000004.
 ALTER TABLE promotions
+  DROP CONSTRAINT IF EXISTS ck_promotions__display_schema_version,
   ADD CONSTRAINT ck_promotions__conditions_schema_version CHECK (conditions_schema_version IN (1, 2)),
   ADD CONSTRAINT ck_promotions__display_schema_version CHECK (display_schema_version IN (1, 2));
 
@@ -364,6 +378,7 @@ ALTER TABLE promotions
 -- written; the enum values of 20270101000005 stay (unused).
 -- =====================================================================================================
 -- ALTER TABLE promotions DROP CONSTRAINT ck_promotions__display_schema_version;
+-- ALTER TABLE promotions ADD CONSTRAINT ck_promotions__display_schema_version CHECK (display_schema_version > 0);
 -- ALTER TABLE promotions DROP CONSTRAINT ck_promotions__conditions_schema_version;
 -- DROP TABLE showcase_consents;
 -- DROP TRIGGER tg_order_review_photos__limit ON order_review_photos; DROP FUNCTION tg_order_review_photos__limit();

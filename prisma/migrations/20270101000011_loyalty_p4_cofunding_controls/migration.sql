@@ -323,8 +323,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS "ux_points_ledger__company_first_order_bonus" 
   WHERE ("company_tax_id" IS NOT NULL AND "status" <> 'reversed'::points_status
          AND "entry_type" = 'earn_bonus'::points_entry_type AND ("meta" ->> 'reason') = 'first_order');
 
+-- --- posting rule keys: P20FR (co-funding refunded, D-506) has a two-letter suffix --------------------------
+ALTER TABLE posting_rules
+  DROP CONSTRAINT IF EXISTS ck_posting_rules__key,
+  ADD CONSTRAINT ck_posting_rules__key CHECK (key ~ '^[A-Z]{1,3}[0-9]{2}[A-Z]{0,2}$');
+
 -- =====================================================================================================
 -- DOWN (manual; Prisma has no down migrations), in this order, then 20270101000010's DOWN:
+--   ALTER TABLE posting_rules DROP CONSTRAINT IF EXISTS ck_posting_rules__key,
+--     ADD CONSTRAINT ck_posting_rules__key CHECK (key ~ '^[A-Z]{1,3}[0-9]{2}[A-Z]?$');  -- after removing P20FR
 --   DROP INDEX IF EXISTS "ux_points_ledger__company_first_order_bonus";
 --   DROP INDEX IF EXISTS "ux_points_ledger__company_one_off_rewards";
 --   -- restore tg_points_ledger__guard() from 20270101000003 (without company_id / company_tax_id)

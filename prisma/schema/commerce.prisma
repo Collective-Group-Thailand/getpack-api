@@ -2037,6 +2037,9 @@ model PointsEntry {
   @@unique([orderId, entryType], map: "ux_points_ledger__order_earning", where: raw("(entry_type = 'earn_order'::points_entry_type)"))
   @@unique([referralAttributionId], map: "ux_points_ledger__referral_reward", where: raw("(entry_type = 'earn_referral'::points_entry_type)"))
   @@unique([orderGroupId], map: "ux_points_ledger__group_redemption", where: raw("(entry_type = 'redeem'::points_entry_type)"))
+  @@unique([reviewId], map: "ux_points_ledger__review_photo_reward", where: raw("(entry_type = 'earn_review_photo'::points_entry_type)"))
+  @@unique([userId], map: "ux_points_ledger__first_order_bonus", where: raw("((entry_type = 'earn_bonus'::points_entry_type) AND ((meta ->> 'reason'::text) = 'first_order'::text))"))
+  @@unique([companyTaxId], map: "ux_points_ledger__company_first_order_bonus", where: raw("((company_tax_id IS NOT NULL) AND (status <> 'reversed'::points_status) AND (entry_type = 'earn_bonus'::points_entry_type) AND ((meta ->> 'reason'::text) = 'first_order'::text))"))
   @@index([userId, createdAt(sort: Desc)], map: "ix_points_ledger__user_id__created_at")
   @@index([availableAt], map: "ix_points_ledger__pending", where: raw("(status = 'pending'::points_status)"))
   @@index([pointValueSettingVersionId], map: "ix_points_ledger__point_value_setting_version_id")
@@ -2302,6 +2305,7 @@ model SurveyTemplate {
 
   // ux_survey_templates__trigger__published: unique (trigger) WHERE status = 'published' (partial index, migration).
   @@unique([code, version], map: "ux_survey_templates__code__version")
+  @@unique([trigger], map: "ux_survey_templates__trigger__published", where: raw("(status = 'published'::survey_template_status)"))
   @@index([createdById], map: "ix_survey_templates__created_by")
   @@map("survey_templates")
 }
@@ -2387,6 +2391,7 @@ model ShowcaseConsent {
   company   Company? @relation("ShowcaseConsentCompany", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_showcase_consents__company_id")
   decidedBy User?    @relation("ShowcaseConsentDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_showcase_consents__decided_by")
 
+  @@unique([userId], map: "ux_showcase_consents__user_id__open", where: raw("(status = ANY (ARRAY['requested'::showcase_consent_status, 'approved'::showcase_consent_status]))"))
   // ux_showcase_consents__user_id__open: unique (user_id) WHERE status IN (requested, approved) (partial index, migration).
   @@index([userId], map: "ix_showcase_consents__user_id")
   @@index([companyId], map: "ix_showcase_consents__company_id")
@@ -3057,6 +3062,7 @@ model RewardCatalogItem {
   updatedBy   User?              @relation("RewardCatalogItemUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_reward_catalog_items__updated_by")
   redemptions RewardRedemption[]
 
+  @@unique([sortOrder], map: "ux_reward_catalog_items__sort_order__active", where: raw("(status = 'active'::reward_item_status)"))
   @@index([status, sortOrder], map: "ix_reward_catalog_items__status__sort_order")
   @@index([createdById], map: "ix_reward_catalog_items__created_by")
   @@index([updatedById], map: "ix_reward_catalog_items__updated_by")
@@ -3238,6 +3244,7 @@ model CofundingOffer {
   withdrawnBy   User?                   @relation("CofundingOfferWithdrawnBy", fields: [withdrawnById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__withdrawn_by")
   contributions CofundingContribution[]
 
+  @@unique([promotionId, factoryId], map: "ux_cofunding_offers__promotion_id__factory_id__live", where: raw("(status = ANY (ARRAY['proposed'::cofunding_offer_status, 'accepted'::cofunding_offer_status]))"))
   // ux_cofunding_offers__promotion_id__factory_id__live (promotion_id, factory_id) WHERE status IN (proposed,
   // accepted) and the CHECKs / guard trigger are hand-written in 20270101000011.
   @@index([factoryId, status], map: "ix_cofunding_offers__factory_id__status")
@@ -3287,6 +3294,7 @@ model CofundingContribution {
   statementLine        BillingStatementLine? @relation("BillingStatementLineCofunding")
   refundPayable        PayableItem?          @relation("PayableItemCofunding")
 
+  @@unique([orderId, promotionId], map: "ux_cofunding_contributions__order_id__promotion_id__live", where: raw("(status = ANY (ARRAY['accrued'::cofunding_contribution_status, 'netted'::cofunding_contribution_status]))"))
   // ux_cofunding_contributions__order_id__promotion_id__live (order_id, promotion_id) WHERE status IN (accrued,
   // netted), the CHECKs and the transition guard are hand-written in 20270101000011.
   @@index([offerId, status], map: "ix_cofunding_contributions__offer_id__status")
