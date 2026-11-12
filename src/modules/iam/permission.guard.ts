@@ -1,4 +1,4 @@
-import { ANY_OF_PERMISSIONS, REQUIRED_PERMISSIONS } from '@common/auth/can.decorator';
+import { ANY_PERMISSIONS, REQUIRED_PERMISSIONS } from '@common/auth/can.decorator';
 import { RequestContext } from '@common/context/request-context';
 import { DomainException } from '@common/errors/domain.exception';
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
@@ -25,7 +25,7 @@ export class PermissionGuard implements CanActivate {
     const targets = [context.getHandler(), context.getClass()];
     const required =
       this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_PERMISSIONS, targets) ?? [];
-    const anyOf = this.reflector.getAllAndOverride<string[] | undefined>(ANY_OF_PERMISSIONS, targets) ?? [];
+    const anyOf = this.reflector.getAllAndOverride<string[] | undefined>(ANY_PERMISSIONS, targets) ?? [];
     if (!required.length && !anyOf.length) return true;
     const actor = RequestContext.actor();
     if (!actor) throw new DomainException('auth.unauthenticated');
@@ -36,6 +36,7 @@ export class PermissionGuard implements CanActivate {
     else held = new Set();
 
     const missing = required.filter((p) => !held.has(p));
+    // D-469 / D-512: `@CanAny()` — one of them is enough.
     if (anyOf.length && !anyOf.some((p) => held.has(p))) missing.push(...anyOf);
     if (missing.length === 0) return true;
     const req = context.switchToHttp().getRequest<Request>();

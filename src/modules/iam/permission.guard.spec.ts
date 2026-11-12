@@ -1,4 +1,4 @@
-import { ANY_OF_PERMISSIONS, REQUIRED_PERMISSIONS } from '@common/auth/can.decorator';
+import { ANY_PERMISSIONS, REQUIRED_PERMISSIONS } from '@common/auth/can.decorator';
 import { RequestContext } from '@common/context/request-context';
 import { AdminLoyaltyAnalyticsController } from '@modules/loyalty/loyalty.controller';
 import { AdminCofundingContributionsController } from '@modules/promotions/cofunding/cofunding.controller';
@@ -44,7 +44,7 @@ describe('PermissionGuard — Finance reads the co-funding shares (D-512)', () =
   ] as const;
 
   it('declares the contributions list as promotions.read or payables.read, the funding split as loyalty.read', () => {
-    expect(Reflect.getMetadata(ANY_OF_PERMISSIONS, contributions[1])).toEqual([
+    expect(Reflect.getMetadata(ANY_PERMISSIONS, contributions[1])).toEqual([
       'promotions.read',
       'payables.read',
     ]);
@@ -84,7 +84,7 @@ describe('PermissionGuard — Finance reads the co-funding shares (D-512)', () =
   it('still requires every @Can permission next to the any-of list', async () => {
     const handler = (() => undefined) as Handler;
     Reflect.defineMetadata(REQUIRED_PERMISSIONS, ['ledger.read'], handler);
-    Reflect.defineMetadata(ANY_OF_PERMISSIONS, ['promotions.read', 'payables.read'], handler);
+    Reflect.defineMetadata(ANY_PERMISSIONS, ['promotions.read', 'payables.read'], handler);
     class Probe {}
     await expect(canOpen(new Set(['payables.read']), Probe, handler).run()).rejects.toMatchObject({
       code: 'auth.forbidden',

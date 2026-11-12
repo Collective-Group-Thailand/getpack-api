@@ -4,6 +4,7 @@ import {
   type CheckoutDraft,
   type CheckoutExtension,
   CheckoutExtensions,
+  type PointsPreview,
 } from '@modules/checkout/checkout.extensions';
 import { Injectable, type OnModuleInit, Optional } from '@nestjs/common';
 import { SettingsService } from '@platform/settings/settings.service';
@@ -11,12 +12,7 @@ import { SettingsService } from '@platform/settings/settings.service';
 import { LoyaltyService } from './loyalty.service';
 import { LoyaltyRolloutService } from './loyalty-rollout.service';
 import { campaignMultiplierFor, reorderCampaignFor, type StoredPerk } from './order-multipliers';
-import {
-  anniversaryMultiplier,
-  bestPromotionMultiplier,
-  earnOrderPoints,
-  type OrderMultipliers,
-} from './points-math';
+import { anniversaryMultiplier, bestPromotionMultiplier, earnOrderPoints } from './points-math';
 import { cappedFactors } from './programme-budget';
 import { ProgrammeBudgetService } from './programme-budget.service';
 
@@ -79,7 +75,7 @@ export class PointsPreviewCheckout implements CheckoutExtension, OnModuleInit {
     const budgetExhausted = inCohort && !!this.budget && (await this.budget.exhausted(draft.at, db));
     let toEarn = 0;
     let withBonus = 0;
-    let shown: OrderMultipliers | null = null;
+    let shown: PointsPreview['multipliers'] | null = null;
     for (const o of draft.orders) {
       const base = o.lines
         .filter((l) => l.lineType !== 'shipping')

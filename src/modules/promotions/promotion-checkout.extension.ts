@@ -11,7 +11,7 @@ import { discountLine } from '@modules/checkout/order-pricing';
 import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
 import { CapacityService } from '@modules/partners/capacity/capacity.service';
 import { QuoteEngineService } from '@modules/pricing/quotes/quote-engine.service';
-import { Injectable, Logger, type OnModuleInit,Optional } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import { BusinessCalendarService } from '@platform/calendar/business-calendar.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';

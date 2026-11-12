@@ -31,6 +31,8 @@ export const ERROR_CODES = {
   'auth.otp_expired': HttpStatus.UNPROCESSABLE_ENTITY,
   'auth.otp_rate_limited': HttpStatus.TOO_MANY_REQUESTS,
   'auth.identity_token_invalid': HttpStatus.UNAUTHORIZED,
+  /** D-467: a hand-off code that is unknown, expired, used or for another device — one neutral answer. */
+  'auth.handoff_invalid': HttpStatus.UNAUTHORIZED,
   'auth.identity_linked_elsewhere': HttpStatus.CONFLICT,
   'auth.identity_last_method': HttpStatus.CONFLICT,
   'auth.identity_not_unlinkable': HttpStatus.CONFLICT,
@@ -145,6 +147,10 @@ export const ERROR_CODES = {
   'shipping.carrier_refused': HttpStatus.UNPROCESSABLE_ENTITY,
   'numbering.series_missing': HttpStatus.CONFLICT,
   'numbering.series_exists': HttpStatus.CONFLICT,
+  /** D-468: one open discount request per quotation. */
+  'quotes.discount_request_open': HttpStatus.CONFLICT,
+  /** D-468 (PLAN A-10): one negotiation round per quotation unless the give-get changes. */
+  'quotes.discount_round_limit': HttpStatus.CONFLICT,
   'quotes.nothing_to_save': HttpStatus.UNPROCESSABLE_ENTITY,
   'quotes.not_live': HttpStatus.CONFLICT,
   'quotes.still_valid': HttpStatus.CONFLICT,
@@ -213,11 +219,16 @@ export const ERROR_CODES = {
   'promotions.payment_method_required': HttpStatus.UNPROCESSABLE_ENTITY,
   // Sales agent programme (D-416 – D-423)
   'agents.already_agent': HttpStatus.CONFLICT,
+  'agents.rate_limited': HttpStatus.TOO_MANY_REQUESTS,
+  'agents.waitlist_closed': HttpStatus.CONFLICT,
+  'agents.waitlist_consent_outdated': HttpStatus.CONFLICT,
   'agents.application_open': HttpStatus.CONFLICT,
   'agents.agreement_missing': HttpStatus.CONFLICT,
   'agents.agreement_outdated': HttpStatus.CONFLICT,
   'agents.application_decided': HttpStatus.CONFLICT,
   'agents.not_agent': HttpStatus.FORBIDDEN,
+  /** D-467: an ended agent reads only statements and 50 ทวิ, for the record-keeping years after `endedAt`. */
+  'agents.ended': HttpStatus.FORBIDDEN,
   'agents.invalid_status': HttpStatus.CONFLICT,
   'agents.plan_code_taken': HttpStatus.CONFLICT,
   'agents.backdated': HttpStatus.UNPROCESSABLE_ENTITY,
@@ -234,6 +245,20 @@ export const ERROR_CODES = {
   'agents.lead_taken': HttpStatus.CONFLICT,
   'agents.lead_duplicate': HttpStatus.CONFLICT,
   'agents.lead_closed': HttpStatus.CONFLICT,
+  /** D-468: won and lost are final stages. */
+  'agents.lead_stage_final': HttpStatus.CONFLICT,
+  /** D-468: the CSV import was committed already or its 24 h dry run expired. */
+  'agents.lead_import_closed': HttpStatus.CONFLICT,
+  /** D-468: the agent's quotation was withdrawn, accepted or expired. */
+  'agents.quote_closed': HttpStatus.CONFLICT,
+  /** D-468: the card photo could not be read (OCR unavailable or failed); type the fields instead. */
+  'agents.card_scan_failed': HttpStatus.UNPROCESSABLE_ENTITY,
+  /** D-468: another agent's registered deal protects this customer (neutral, staff assignment). */
+  'agents.deal_registered': HttpStatus.CONFLICT,
+  /** D-468: the option is no longer offered (accepted, lapsed or past its validity). */
+  'agents.discount_option_unavailable': HttpStatus.CONFLICT,
+  /** D-468: the discount request was answered or closed already (Phase 4 desk). */
+  'agents.discount_request_closed': HttpStatus.CONFLICT,
   'agents.self_link': HttpStatus.UNPROCESSABLE_ENTITY,
   'agents.already_linked': HttpStatus.CONFLICT,
   'agents.link_ended': HttpStatus.CONFLICT,
@@ -243,6 +268,53 @@ export const ERROR_CODES = {
   'agents.statement_invalid_status': HttpStatus.CONFLICT,
   'agents.nothing_to_export': HttpStatus.UNPROCESSABLE_ENTITY,
   'agents.statement_paid_by_payout': HttpStatus.CONFLICT,
+  /** D-464 / P-03: agents register customer leads only; factories apply at /partner-with-us. */
+  'agents.lead_kind_unsupported': HttpStatus.UNPROCESSABLE_ENTITY,
+  /** D-464 / P-03: plan versions carry no factory bounty. */
+  'agent_plans.bounty_retired': HttpStatus.UNPROCESSABLE_ENTITY,
+  /** D-464 / P-03: factory links are history only. */
+  'agents.factory_links_retired': HttpStatus.GONE,
+  /** D-465: a VAT-registered juristic agent's tax invoice must be attached before approval. */
+  'agent_statements.tax_invoice_required': HttpStatus.CONFLICT,
+  // --- D-469 / D-470: the company sales desk and discount approval
+  'sales.no_employee_agent': HttpStatus.FORBIDDEN,
+  'sales.lead_read_only': HttpStatus.CONFLICT,
+  'sales.rep_unavailable': HttpStatus.UNPROCESSABLE_ENTITY,
+  'sales.no_rep_available': HttpStatus.CONFLICT,
+  'sales.inbound_closed': HttpStatus.CONFLICT,
+  'sales.inbound_duplicate': HttpStatus.CONFLICT,
+  'discount_approval.cost_unknown': HttpStatus.CONFLICT,
+  'discount_approval.stale': HttpStatus.CONFLICT,
+  'discount_approval.not_pending': HttpStatus.CONFLICT,
+  'discount_approval.not_authorised': HttpStatus.FORBIDDEN,
+  'discount_approval.self_approval': HttpStatus.CONFLICT,
+  'discount_approval.already_open': HttpStatus.CONFLICT,
+  'sales_playbook.not_draft': HttpStatus.CONFLICT,
+  'sales_playbook.maker_checker': HttpStatus.CONFLICT,
+  'sales_playbook.not_submitted': HttpStatus.CONFLICT,
+  // --- D-472: the management P&L planner
+  'pnl.plan_locked': HttpStatus.CONFLICT,
+  'pnl.line_read_only': HttpStatus.UNPROCESSABLE_ENTITY,
+  'pnl.note_required': HttpStatus.UNPROCESSABLE_ENTITY,
+  'pnl.reason_required': HttpStatus.UNPROCESSABLE_ENTITY,
+  'pnl.not_computed': HttpStatus.CONFLICT,
+  /** D-465: one open ล.ย.01 per agent and tax year; only individual freelance agents declare. */
+  'agents.tax_declaration_open': HttpStatus.CONFLICT,
+  'agents.tax_declaration_not_applicable': HttpStatus.UNPROCESSABLE_ENTITY,
+  'agents.tax_declaration_decided': HttpStatus.CONFLICT,
+  /** D-466: applying is closed (feature flag `agents.programme`); the landing still shows the programme. */
+  'agents.programme_closed': HttpStatus.CONFLICT,
+  /** D-466: the application's phone must be the account's verified phone (the web runs OTP). */
+  'agents.phone_unverified': HttpStatus.UNPROCESSABLE_ENTITY,
+  'agents.phone_in_use': HttpStatus.CONFLICT,
+  /** D-466: the bank account name must match the legal name. */
+  'agents.bank_name_mismatch': HttpStatus.UNPROCESSABLE_ENTITY,
+  'agents.payout_profile_not_applicable': HttpStatus.UNPROCESSABLE_ENTITY,
+  'agents.payout_profile_waiting': HttpStatus.CONFLICT,
+  'agents.payout_profile_verified': HttpStatus.CONFLICT,
+  'agents.payout_profile_not_submitted': HttpStatus.CONFLICT,
+  /** D-466: a freelance statement waits (draft) until the agent's payout profile is verified. */
+  'agents.payout_profile_missing': HttpStatus.CONFLICT,
   'referrals.code_invalid': HttpStatus.UNPROCESSABLE_ENTITY,
   'referrals.self_referral': HttpStatus.UNPROCESSABLE_ENTITY,
   'referrals.already_attributed': HttpStatus.CONFLICT,
@@ -499,6 +571,8 @@ export const ERROR_CODES = {
   'guarantee.version_pending': HttpStatus.CONFLICT,
   'guarantee.version_not_proposed': HttpStatus.CONFLICT,
   'dielines.rate_limited': HttpStatus.TOO_MANY_REQUESTS,
+  /** D-471: the free download without sign-in was used on this device; sign in (free) to download again. */
+  'dielines.sign_in_required': HttpStatus.UNAUTHORIZED,
   'dielines.size_out_of_range': HttpStatus.UNPROCESSABLE_ENTITY,
   'dielines.material_class_not_offered': HttpStatus.UNPROCESSABLE_ENTITY,
   'dielines.not_drawable': HttpStatus.UNPROCESSABLE_ENTITY,

@@ -1,3 +1,5 @@
+import { type CitRates } from '@modules/pnl/pnl-engine';
+import { type PnlForecastRules, type PnlLineCatalogue } from '@modules/pnl/pnl-lines';
 import { type RuleCatalogue } from '@modules/studio/print-rules';
 import { type StyleLibraryContent } from '@modules/styles/style-library-content';
 /**
@@ -57,9 +59,13 @@ export interface SettingValues {
   };
   'auth.password_lockout': { maxFailedAttempts: number; lockMinutes: number };
   'auth.device_pin_policy': { length: number; maxAttempts: number; lockMinutes: number };
+  /** D-467 lifetime of a storefront → agent zone hand-off code, seconds (technical / security limit, 30–120). */
+  'auth.handoff_code_ttl_seconds': number;
   'notifications.marketing_window': { from: string; to: string; timezone?: string };
   'pricing.margin_floor_pct': string;
   'quotes.validity_days': number;
+  /** D-468 days a discounted price (an option offered for an agent's discount request) stays valid. */
+  'quotes.discounted_validity_days': number;
   /** B-API-6: what the engine can price per side today (pending business); caps every print model. */
   'catalog.print_limits': { maxSpotColoursPerSide: number; cmykSpotAddOnEnabled: boolean };
   'fulfilment.tolerance_default_pct': string;
@@ -135,6 +141,75 @@ export interface SettingValues {
     maxOpenLeads: number;
     paymentTermsDays: number;
   };
+  /** D-464 internal alert (C-Level) when commission ÷ the order's gross margin exceeds this %. Never cuts pay. */
+  'agent.margin_alert_pct': string;
+  /** D-468 days a deal registration protects the lead and its rate lock (PLAN A-11). */
+  'agent.deal_protection_days': number;
+  /** D-468 commission base (THB) from which a quote registers its deal automatically (PLAN A-11). */
+  'agent.deal_registration_threshold': string;
+  /** D-467 years after `endedAt` an ended agent still reads their statements and 50 ทวิ (tax record retention). */
+  'agents.ended_record_access_years': number;
+  /** D-468 follow-up reminders wait outside this Bangkok window (from 21:00 to 08:00). */
+  /** P7 pilot switch: customer accounts (public ids) that may apply while `agents.programme` is off (Sales Manager). */
+  'agents.pilot': { enabled: boolean; userIds: string[] };
+  /** D-468 days a business-card photo is kept before it is purged (PDPA). */
+  'agents.card_scan_retention_days': number;
+  'agents.follow_up_quiet_hours': { from: string; to: string; timezone?: string };
+  /** D-469 working hours (P-05: every day in `calendar.business_hours`) to the first response of a sales enquiry. */
+  'sales.first_response_hours': number;
+  /** D-469 how new inbound enquiries are given to reps. */
+  'sales.assignment_mode': 'manual' | 'round_robin';
+  /** D-469 open enquiries a rep may hold under round robin; unset = no cap. */
+  'sales.max_open_per_rep': number;
+  /** D-470 working hours (P-05 rule) a discount approval has before it escalates one level. */
+  'sales.discount_approval_hours': number;
+  /** D-470 approval matrix: a rep decides ≤ repMaxPct, a sales manager ≤ managerMaxPct (margin ≥ floor); amounts optional. */
+  'sales.discount_authority': {
+    repMaxPct: string;
+    managerMaxPct: string;
+    repMaxAmount: string | null;
+    managerMaxAmount: string | null;
+  };
+  /** D-470 a customer is negotiation-heavy with ≥ minRounds rounds on ≥ minQuotes of their last lastQuotes quotes. */
+  'sales.negotiation_heavy': { minRounds: number; minQuotes: number; lastQuotes: number };
+  /** D-470 walk-away gross margin % by product class (product category code), `default` otherwise. */
+  'margin.floor_pct': { default: string; byProductClass: Record<string, string> };
+  /** D-470 annual cost of capital % behind the credit cost estimate (management figure, not posted). */
+  'finance.cost_of_capital_annual_pct': string;
+  /** D-470 bad-debt provision % of net revenue by customer credit grade; unset until Finance sets it. */
+  'finance.bad_debt_provision_pct': { byGrade: Record<string, string> };
+  /** D-472 the management P&L line catalogue: labels, tooltips and GL mapping (Finance Manager). */
+  'pnl.line_catalogue': PnlLineCatalogue;
+  /** D-472 forecast rules of the P&L planner (stage probabilities, horizon, trailing window). */
+  'pnl.forecast_rules': PnlForecastRules;
+  /** D-472 corporate income tax table of the P&L estimate (⚖ CPA). */
+  'tax.cit_rates': CitRates;
+  /** D-471 the lead-scoring rules (shape: `ScoringRules` in sales-desk/lead-scoring.ts). */
+  'sales.scoring_rules': {
+    base: number;
+    inboundSource: Record<string, number>;
+    leadSource: Record<string, number>;
+    companyEmailDomain: number;
+    freeEmailDomain: number;
+    freeEmailDomains: string[];
+    taxIdPresent: number;
+    quantityBands: { min: number; points: number }[];
+    valueBands: { min: string; points: number }[];
+    recencyBands: { maxDays: number; points: number }[];
+    repeatSignals: { min: number; points: number };
+  };
+  /** D-471 capture of saved studio designs not ordered (flag) and the idle days before capture. */
+  'capture.studio_idle_enabled': boolean;
+  'capture.studio_idle_days': number;
+  /** D-471 capture of free dieline downloads by signed-in non-customers (flag). */
+  'capture.dieline_download_enabled': boolean;
+  /** D-465 personal income tax table (net income bands, s.48(1)). */
+  'tax.pit_brackets': { upTo: string | null; ratePct: string }[];
+  /** D-465 s.40(2) expense deduction for the progressive withholding: rate (0.50) and cap. */
+  'tax.wht_40_2.expense_rate': string;
+  'tax.wht_40_2.expense_cap': string;
+  /** D-465 personal allowance used when the agent has no accepted ล.ย.01. */
+  'tax.wht_40_2.personal_allowance': string;
   /** B6.3 alert threshold per operational signal (proposed). */
   'ops.alert_thresholds': Partial<Record<string, number>>;
   /** D-160 minimum contributors per prospectus figure. */
@@ -504,6 +579,8 @@ export interface SettingValues {
   'tooling.reuse_months': number;
   'dielines.downloads_per_day': number;
   'dielines.downloads_per_minute': number;
+  /** D-471 free dieline downloads per browser without sign-in (0 = always sign in). */
+  'dielines.anonymous_free_downloads': number;
   /** D-278 the studio print-check rule catalogue (Prepress). */
   'studio.print_rules': RuleCatalogue;
   /**

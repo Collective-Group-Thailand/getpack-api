@@ -6,7 +6,13 @@ import { ROLES } from '../../src/modules/iam/roles.catalog';
 import { type EntityReturnAddress } from '../../src/platform/settings/setting-keys';
 import { settingRuleError } from '../../src/platform/settings/setting-rules';
 import { settingValueError } from '../../src/platform/settings/setting-value';
-import { AGENT_AGREEMENT_KEY, AGENT_AGREEMENT_V1_TH, AGENT_PLANS } from './data/agents';
+import {
+  AGENT_AGREEMENT_KEY,
+  AGENT_AGREEMENT_V1_TH,
+  AGENT_FAQ_CATEGORY,
+  AGENT_FAQ_DRAFTS,
+  AGENT_PLANS,
+} from './data/agents';
 import { APPROVAL_POLICIES, thresholdAmendmentOf } from './data/approval-policies';
 import { PARTNER_KNOWLEDGE_CATEGORIES, PRODUCT_TYPES } from './data/catalog';
 import {
@@ -26,10 +32,11 @@ import {
 import { GUARANTEE_POLICY_V1 } from './data/guarantee';
 import { NOTIFICATION_ROUTES, NOTIFICATION_TEMPLATES } from './data/notifications';
 import { AGREEMENT_TEMPLATES } from './data/partners';
+import { PLAYBOOK_CARDS, PLAYBOOK_SOURCE } from './data/playbook';
 import { CUSTOMER_POSTING_RULES, POSTING_RULE_AMENDMENTS } from './data/posting-rules-customer';
 import { VENDOR_POSTING_RULES } from './data/posting-rules-vendor';
 import { PRICING_FEATURE_FLAGS, QUOTE_LOSS_REASONS, UNMET_DEMAND_REASONS } from './data/quotes';
-import { CREDIT_NOTE_REASONS, FINANCE_FEATURE_FLAGS } from './data/receivables';
+import { AGENT_FEATURE_FLAGS, CREDIT_NOTE_REASONS, FINANCE_FEATURE_FLAGS } from './data/receivables';
 import { CONSENT_PURPOSES, NATIONAL_CALENDAR, SOD_RULES, TAX_RATES, TEAMS } from './data/reference';
 import {
   ENTITY_RETURN_ADDRESS_SETTING,
@@ -674,6 +681,45 @@ async function ensureAgentProgramme(tx: Tx, count: (what: string) => void): Prom
     });
     count('sales_agent_plans');
   }
+  // D-466: the landing reads the FAQs of this category. The items are DRAFTS for Marketing to review and publish —
+  // worded without figures (the figures come from the plan and settings through the API).
+  if (!(await tx.faqCategory.findUnique({ where: { code: AGENT_FAQ_CATEGORY } }))) {
+    const category = await tx.faqCategory.create({
+      data: {
+        code: AGENT_FAQ_CATEGORY,
+        nameTh: 'ตัวแทนขาย getpack',
+        nameEn: 'getpack sales agents',
+        sort: 90,
+        status: 'published',
+      },
+    });
+    for (const [i, faq] of AGENT_FAQ_DRAFTS.entries())
+      await tx.faq.create({ data: { categoryId: category.id, sort: (i + 1) * 10, status: 'draft', ...faq } });
+    count('faq_categories');
+  }
+  // D-468 (PLAN A-13): the sales playbook from PLAYBOOK.md, PUBLISHED v1 (owner-approved seed content). A key that
+  // already has any version is left alone (Phase 4 manages versions).
+  for (const card of PLAYBOOK_CARDS) {
+    if (await tx.salesPlaybookCard.findFirst({ where: { key: card.key } })) continue;
+    await tx.salesPlaybookCard.create({
+      data: {
+        key: card.key,
+        version: 1,
+        contexts: card.contexts,
+        audiences: card.audiences,
+        titleTh: card.titleTh,
+        bodyTh: card.bodyTh,
+        suggestedReplies: card.suggestedReplies,
+        sort: card.sort,
+        status: 'published',
+        publishedAt: SEED_EFFECTIVE_FROM,
+        source: PLAYBOOK_SOURCE,
+        // D-470: rep / manager-only cards are the Sales Manager's; the rest Marketing's.
+        ownerRole: card.audiences.includes('agent') ? 'marketing' : 'sales_manager',
+      },
+    });
+    count('sales_playbook_cards');
+  }
 }
 
 async function ensureTaxRates(tx: Tx, count: (what: string) => void): Promise<void> {
@@ -891,6 +937,7 @@ async function ensurePaymentFeatureFlags(tx: Tx, count: (what: string) => void):
     ...FULFILMENT_FEATURE_FLAGS,
     ...FINANCE_FEATURE_FLAGS,
     ...PRICING_FEATURE_FLAGS,
+    ...AGENT_FEATURE_FLAGS,
   ]) {
     const devOnly = 'devOnly' in flag && flag.devOnly === true;
     const existing = await tx.featureFlag.findUnique({ where: { key: flag.key } });

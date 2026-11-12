@@ -108,11 +108,7 @@ const FORBIDDEN = /factory|factories|partner|machine|plant|minFactories|coverage
  * list short; adding to it needs a decision.
  */
 const ALLOWED = new Set<string>([
-  // The agent programme's own terms (D-419): the bounty an agent earns for bringing a new factory. A rule of the
-  // programme, not an identity, count or location of any partner.
-  'AgentPlanTermsDto.factoryBountyAmount',
-  'AgentPlanTermsDto.factoryQualifyJobs',
-  'AgentPlanTermsDto.factoryQualifyDays',
+  // (empty since P-03 / D-464: the factory referral bounty left the agent programme and its store terms)
 ]);
 
 /**
@@ -122,10 +118,39 @@ const ALLOWED = new Set<string>([
 const FORBIDDEN_VALUE = /factory|capacity|โรงงาน/i;
 
 /**
- * Enums whose factory value is the sales-agent programme's own term (D-417, D-419): an agent registers a factory as a
- * lead and earns its bounty — a rule of the programme, never an existing partner's identity, count or location.
+ * Enums whose factory value is the sales-agent programme's own term: `AgentCommissionKind.factory_bounty` stays for the
+ * history of entries earned before P-03 / D-464 (no new ones). Agents register customer leads only
+ * (`StoreAgentLeadKind`), so `AgentLeadKind` is staff-only now.
  */
-const ALLOWED_ENUMS = new Set(['AgentLeadKind', 'AgentCommissionKind']);
+const ALLOWED_ENUMS = new Set(['AgentCommissionKind']);
+
+/** D-468 (Phase 3): the agent zone's pipeline, quote, discount, deal, playbook, card-scan and forecast operations. */
+const P3_AGENT_OPERATIONS = [
+  'store.agentLeads.check',
+  'store.agentLeads.list',
+  'store.agentLeads.get',
+  'store.agentLeads.update',
+  'store.agentLeads.changeStage',
+  'store.agentLeads.addActivity',
+  'store.agentLeads.listActivities',
+  'store.agentLeads.export',
+  'store.agentLeads.importPreview',
+  'store.agentLeads.importCommit',
+  'store.agentQuotes.create',
+  'store.agentQuotes.list',
+  'store.agentQuotes.get',
+  'store.agentQuotes.resend',
+  'store.agentQuotes.withdraw',
+  'store.agentQuotes.requestDiscount',
+  'store.agentQuotes.discountRequests',
+  'store.agentQuotes.acceptOption',
+  'store.agentQuotes.registerDeal',
+  'store.agentPlaybook.get',
+  'store.agentLeads.scanCard',
+  'store.agentCommissions.forecast',
+  // P7 pilot switch: the public waiting list.
+  'store.agentProgramme.joinWaitlist',
+];
 
 /** Operations removed by D-435; they must not come back. */
 const REMOVED_PATHS = ['/v1/store/network/stats'];
@@ -298,8 +323,8 @@ describe('storefront responses never carry factory data (D-435, GLOBAL-RULES §1
       for (const [status, response] of Object.entries(operation.responses ?? {})) {
         if (!status.startsWith('2')) continue;
         for (const text of exampleStringsOf(response))
-          // The agent programme's lead kind `factory` is its own term (ALLOWED_ENUMS).
-          if (FORBIDDEN_VALUE.test(text) && text !== 'factory' && text !== 'factory_bounty')
+          // The retired bounty's commission kind is history (ALLOWED_ENUMS).
+          if (FORBIDDEN_VALUE.test(text) && text !== 'factory_bounty')
             leaks.push(`${operation.operationId} ${status}: ${text}`);
       }
     }
@@ -439,6 +464,76 @@ describe('P1.5 deals store responses carry no factory data (D-435, D-481, GLOBAL
       ...Object.values(NOT_YET_REASONS).flatMap((r) => [notYetText(r, 'th'), notYetText(r, 'en')]),
     ];
     expect(words.filter((t) => FORBIDDEN_VALUE.test(t))).toEqual([]);
+  });
+});
+
+/**
+ * D-464 (owner 2026-11-01): no profit / margin wording anywhere an agent or a visitor can see, and no commission cap.
+ * The margin alert is internal; the agent's terms say "ไม่จำกัดรายได้".
+ */
+describe('agent-facing responses carry no profit, margin or cap (D-464)', () => {
+  const agentOperations = storeOperations.filter(({ path }) => path.startsWith('/v1/store/agent'));
+  const WORDING = /margin|profit|กำไร|cap(Amount|Pct)?$|maxCommission/i;
+
+  it('covers the agent surface', () => {
+    expect(agentOperations.length).toBeGreaterThan(10);
+  });
+
+  it('covers the agent zone endpoints of D-467 (push, notification choices) with every check above', () => {
+    const ids = new Set(agentOperations.map(({ operation }) => operation.operationId));
+    for (const id of [
+      'store.agentPush.vapidPublicKey',
+      'store.agentPush.subscribe',
+      'store.agentPush.unsubscribe',
+      'store.agentNotificationPreferences.get',
+      'store.agentNotificationPreferences.set',
+    ])
+      expect(ids).toContain(id);
+  });
+
+  it('covers the agent pipeline and quote endpoints of D-468 with every check above', () => {
+    const ids = new Set(agentOperations.map(({ operation }) => operation.operationId));
+    for (const id of P3_AGENT_OPERATIONS) expect(ids).toContain(id);
+  });
+
+  it('never gives an agent a cost, buy price, margin or internal breakdown (D-468 quote on behalf)', () => {
+    // `BasisSizesDto.internal` is the inside size of a box, not a cost; the staff option (`AdminSavedQuoteOptionDto`,
+    // its `internal` cost breakdown) must never be reachable.
+    const COST = /cost|buyPrice|buy_price|breakdown|margin|selectedFactory|^Admin/i;
+    const leaks: string[] = [];
+    for (const { operation } of agentOperations)
+      for (const [status, response] of Object.entries(operation.responses ?? {})) {
+        if (!status.startsWith('2')) continue;
+        for (const field of fieldsOf(response))
+          if (COST.test(field.split('.').pop()!) || COST.test(field.split('.')[0]!))
+            leaks.push(`${operation.operationId}: ${field}`);
+        for (const key of exampleKeysOf(response))
+          if (COST.test(key)) leaks.push(`${operation.operationId}: ${key}`);
+      }
+    expect([...new Set(leaks)]).toEqual([]);
+  });
+
+  it('has no margin, profit or cap field in any agent response schema or example', () => {
+    const leaks: string[] = [];
+    for (const { operation } of agentOperations)
+      for (const [status, response] of Object.entries(operation.responses ?? {})) {
+        for (const field of fieldsOf(response))
+          if (WORDING.test(field.split('.').pop()!))
+            leaks.push(`${operation.operationId} ${status}: ${field}`);
+        if (!status.startsWith('2')) continue;
+        for (const key of exampleKeysOf(response))
+          if (WORDING.test(key)) leaks.push(`${operation.operationId} ${status}: ${key}`);
+        for (const text of exampleStringsOf(response))
+          if (/กำไร|profit|margin/i.test(text)) leaks.push(`${operation.operationId} ${status}: ${text}`);
+      }
+    expect([...new Set(leaks)]).toEqual([]);
+  });
+
+  it('accepts customer leads only (P-03)', () => {
+    const op = contract.paths['/v1/store/agent/leads']?.['post'];
+    expect(JSON.stringify(op)).toContain('agents.lead_kind_unsupported');
+    const kinds = contract.components.schemas['StoreAgentLeadKind'] as { enum?: string[] } | undefined;
+    expect(kinds?.enum).toEqual(['customer']);
   });
 });
 
@@ -645,6 +740,43 @@ describe('P3 loyalty store responses carry no factory data (D-435, D-481, D-502,
 });
 
 /**
+ * D-469 / D-470 (Phase 4): the sales desk and the discount approval desk are staff-only. No store response may reach
+ * the waterfall, the approval, the factory price lock, the waterfall access log or the inbound pool, and the desk's
+ * own staff routes stay on `/v1/admin`.
+ */
+describe('the sales desk and its waterfall stay off the store surface (D-469, D-470)', () => {
+  const DESK_SCHEMAS =
+    /Waterfall|DiscountApproval|PriceLock|SalesInbound|SalesDashboard|SalesRep|DiscountSimulation|PostDeal|Negotiation/;
+  const storeOps = Object.entries(contract.paths)
+    .filter(([path]) => path.startsWith('/v1/store/'))
+    .flatMap(([, ops]) => Object.values(ops));
+
+  it('reaches no desk schema from any store response', () => {
+    const leaks: string[] = [];
+    for (const operation of storeOps)
+      for (const [status, response] of Object.entries(operation.responses ?? {}))
+        for (const field of fieldsOf(response))
+          if (DESK_SCHEMAS.test(field.split('.')[0]!))
+            leaks.push(`${operation.operationId} ${status}: ${field}`);
+    expect([...new Set(leaks)]).toEqual([]);
+  });
+
+  it('publishes every desk operation under /v1/admin only', () => {
+    const desk = Object.entries(contract.paths).flatMap(([path, ops]) =>
+      Object.values(ops)
+        .filter((o) =>
+          /^(admin|store)\.(salesLeads|salesQuotes|salesReps|salesInbound|sales|discountApprovals|salesNegotiations|salesPlaybook|salesPostDeal)\./.test(
+            o.operationId ?? '',
+          ),
+        )
+        .map((o) => ({ path, id: o.operationId })),
+    );
+    expect(desk.length).toBeGreaterThan(20);
+    for (const { path, id } of desk) expect([id, path.startsWith('/v1/admin/sales/')]).toEqual([id, true]);
+  });
+});
+
+/**
  * P4 (API-CHANGES-P4.md, D-506…D-510): the surfaces flags, the public config's anonymous view and the checklist's
  * `claimed_by_company` status are store responses too. They carry no funder, no factory, no budget or rollout word and
  * never the `capacityDeals` flag (P4-PLAN §0.1 item 2); co-funding lives only on admin and partner surfaces.
@@ -696,5 +828,49 @@ describe('P4 loyalty store responses carry no factory or funder data (D-440, D-5
   it('keeps the co-funding operations off the store surface', () => {
     const storeIds = storeOperations.map(({ operation }) => operation.operationId ?? '');
     expect(storeIds.filter((id) => /cofunding|programmeBudget|loyaltyRollout/i.test(id))).toEqual([]);
+  });
+});
+
+/**
+ * D-471 (Phase 5): the lead score is a staff tool. Agents see the score of their own leads only — never the reasons,
+ * the rules or when it was computed — and no store response reaches the reasons. The free dieline download without
+ * sign-in is a store operation like the others (every check above applies to it).
+ */
+describe('lead scores stay with staff; agents see the score only (D-471)', () => {
+  const storeOps = Object.entries(contract.paths)
+    .filter(([path]) => path.startsWith('/v1/store/'))
+    .flatMap(([, ops]) => Object.values(ops));
+  const REASONS = /scoreReasons|scoredAt|SalesScoreReason|scoringRules|consentBasis|consentRecord/;
+
+  it('reaches no score reason, rule or consent basis from any store response', () => {
+    const leaks: string[] = [];
+    for (const operation of storeOps)
+      for (const [status, response] of Object.entries(operation.responses ?? {})) {
+        for (const field of fieldsOf(response))
+          if (REASONS.test(field)) leaks.push(`${operation.operationId} ${status}: ${field}`);
+        if (status.startsWith('2'))
+          for (const key of exampleKeysOf(response))
+            if (REASONS.test(key)) leaks.push(`${operation.operationId} ${status}: ${key}`);
+      }
+    expect([...new Set(leaks)]).toEqual([]);
+  });
+
+  it('gives the agent the score of their own leads', () => {
+    const list = contract.paths['/v1/store/agent/leads']?.['get'];
+    expect(fieldsOf(list?.responses?.['200']).some((f) => f.split('.').pop() === 'score')).toBe(true);
+  });
+
+  it('keeps the reasons on the staff lead and inbound schemas', () => {
+    const schemas = contract.components.schemas as Record<string, { properties?: Record<string, unknown> }>;
+    expect(Object.keys(schemas['AdminAgentLeadDto']?.properties ?? {})).toContain('scoreReasons');
+    expect(Object.keys(schemas['SalesInboundDto']?.properties ?? {})).toContain('scoreReasons');
+    expect(Object.keys(schemas['AgentLeadDto']?.properties ?? {})).not.toContain('scoreReasons');
+  });
+
+  it('publishes the free dieline download on the store surface without a paywall word', () => {
+    const op = contract.paths['/v1/store/dielines/downloads/free']?.['post'];
+    expect(op?.operationId).toBe('store.dielines.downloadFree');
+    expect(JSON.stringify(op)).toContain('dielines.sign_in_required');
+    expect(JSON.stringify(op)).not.toMatch(/paywall|฿0|price|plan required/i);
   });
 });

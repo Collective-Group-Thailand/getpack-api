@@ -2,15 +2,19 @@ import { toBangkokIso } from '@common/time/bangkok';
 
 import { type FactoryLinkRow, type LeadRow, type LinkRow } from './agent-attribution.service';
 import { type CommissionRow } from './agent-commissions.service';
-import { agentRef, D, maskName, termsOf, userRef } from './agent-shared';
+import { type PayoutProfileRow } from './agent-payout-profiles.service';
+import { agentRef, D, maskName, storeTermsOf, termsOf, userRef } from './agent-shared';
 import { type StatementRow } from './agent-statements.service';
+import { type TaxDeclarationRow } from './agent-tax-declarations.service';
 import {
   type AdminAgentApplicationDto,
   type AdminAgentCommissionDto,
   type AdminAgentDto,
   type AdminAgentLeadDto,
   type AdminAgentLinkDto,
+  type AdminAgentPayoutProfileDto,
   type AdminAgentStatementDto,
+  type AdminAgentTaxDeclarationDto,
   type AdminAgentTotalsDto,
   type AgentApplicationDto,
   type AgentCommissionDto,
@@ -18,9 +22,11 @@ import {
   type AgentFactoryLinkDto,
   type AgentLeadDto,
   type AgentLinkDto,
+  type AgentPayoutProfileDto,
   type AgentPlanDto,
   type AgentPlanVersionDto,
   type AgentStatementDto,
+  type AgentTaxDeclarationDto,
   type AgentTotalsDto,
 } from './agents.dto';
 import { type AgentRow, type ApplicationRow, type PlanRow } from './agents.service';
@@ -39,12 +45,18 @@ export function applicationDto(r: ApplicationRow): AgentApplicationDto {
     isVatRegistered: r.isVatRegistered,
     address: r.address,
     postcode: r.postcode,
+    phone: r.phone,
+    email: r.email,
+    lineId: r.lineId,
+    salesChannels: r.salesChannels,
     pitch: r.pitch,
     bankCode: r.bankCode,
     bankBranchName: r.bankBranchName,
     bankAccountName: r.bankAccountName,
     bankAccountNoLast4: r.bankAccountNoLast4,
-    idDocument: { id: r.idDocumentFile.publicId, originalName: r.idDocumentFile.originalName },
+    idDocument: r.idDocumentFile
+      ? { id: r.idDocumentFile.publicId, originalName: r.idDocumentFile.originalName }
+      : null,
     bankBook: r.bankBookFile
       ? { id: r.bankBookFile.publicId, originalName: r.bankBookFile.originalName }
       : null,
@@ -60,8 +72,9 @@ export function adminApplicationDto(r: ApplicationRow, checks: string[]): AdminA
   return {
     ...applicationDto(r),
     user: { id: r.user.publicId, displayName: r.user.displayName },
-    phone: r.user.phone,
-    email: r.user.email,
+    // Before D-466 an application carried no contact of its own: the account's.
+    phone: r.phone ?? r.user.phone,
+    email: r.email ?? r.user.email,
     decidedBy: userRef(r.decidedBy),
     agentId: r.agent?.publicId ?? null,
     checks,
@@ -71,7 +84,7 @@ export function adminApplicationDto(r: ApplicationRow, checks: string[]): AdminA
 export function agentDto(
   r: AgentRow,
   link: string,
-  terms: ReturnType<typeof termsOf>,
+  terms: ReturnType<typeof storeTermsOf>,
   all: AdminAgentTotalsDto,
 ): AgentDto {
   // D-435: the factory count stays with staff (adminAgentDto); an agent never learns about factories.
@@ -107,7 +120,9 @@ export function adminAgentDto(
 ): AdminAgentDto {
   const accounts = r.vendor?.bankAccounts ?? [];
   return {
-    ...agentDto(r, link, terms, totals),
+    ...agentDto(r, link, null, totals),
+    terms: terms ? { ...storeTermsFromFull(terms) } : null,
+    planTerms: terms,
     totals,
     user: { id: r.user.publicId, displayName: r.user.displayName },
     phone: r.user.phone,
@@ -183,7 +198,29 @@ export function leadDto(r: LeadRow): AgentLeadDto {
     convertedAt: iso(r.convertedAt),
     closedReason: r.closedReason,
     createdAt: toBangkokIso(r.createdAt),
+    stage: r.stage,
+    stageChangedAt: iso(r.stageChangedAt),
+    expectedValue: r.expectedValue?.toFixed(2) ?? null,
+    nextFollowUpAt: iso(r.nextFollowUpAt),
+    lostReason: r.lostReason,
+    lostNote: r.lostNote,
+    source: r.source,
+    industry: r.industry,
+    lineId: r.lineId,
+    tags: r.tags,
+    wonAt: iso(r.wonAt),
+    updatedAt: toBangkokIso(r.updatedAt),
+    score: r.score,
   };
+}
+
+/** D-471: the stored top reasons of a score (staff only). */
+export function scoreReasons(value: unknown): { reason: string; points: number }[] {
+  return Array.isArray(value)
+    ? (value as { reason?: unknown; points?: unknown }[])
+        .filter((r) => typeof r.reason === 'string' && typeof r.points === 'number')
+        .map((r) => ({ reason: r.reason as string, points: r.points as number }))
+    : [];
 }
 
 export function adminLeadDto(r: LeadRow): AdminAgentLeadDto {
@@ -193,6 +230,8 @@ export function adminLeadDto(r: LeadRow): AdminAgentLeadDto {
     convertedCustomerId: r.convertedUser?.publicId ?? null,
     convertedCompanyId: r.convertedCompany?.publicId ?? null,
     convertedFactoryId: r.convertedFactory?.publicId ?? null,
+    scoreReasons: scoreReasons(r.scoreReasons),
+    scoredAt: iso(r.scoredAt),
   };
 }
 
@@ -229,7 +268,6 @@ export function commissionDto(r: CommissionRow, forAgent = true): AgentCommissio
     isFirstOrder: r.isFirstOrder,
     baseAmount: r.baseAmount.toFixed(2),
     ratePct: r.ratePct === null ? null : D(r.ratePct).toString(),
-    capAmount: r.capAmount?.toFixed(2) ?? null,
     amount: r.amount.toFixed(2),
     availableAt: iso(r.availableAt),
     earnedAt: iso(r.earnedAt),
@@ -246,6 +284,8 @@ export function adminCommissionDto(r: CommissionRow): AdminAgentCommissionDto {
     factoryName: r.factoryLink ? (r.factoryLink.factory.tradeName ?? r.factoryLink.factory.legalName) : null,
     orderId: r.order?.publicId ?? null,
     marginAmount: r.marginAmount?.toFixed(2) ?? null,
+    capAmount: r.capAmount?.toFixed(2) ?? null,
+    marginAlert: r.marginAlert,
     holdFlags: r.holdFlags,
   };
 }
@@ -262,7 +302,9 @@ export function statementDto(
     status: r.status,
     entryCount: r.entryCount,
     totalAmount: r.totalAmount.toFixed(2),
-    whtAmount: payment.wht,
+    // D-465: what the payment withheld once paid; before that what approval decided.
+    whtAmount: payment.wht ?? r.whtAmount?.toFixed(2) ?? null,
+    whtMethod: r.whtMethod,
     paidAmount: payment.paid,
     approvedAt: iso(r.approvedAt),
     paidAt: iso(r.paidAt),
@@ -282,6 +324,21 @@ export function adminStatementDto(
     exportedAt: iso(r.exportedAt),
     voidedAt: iso(r.voidedAt),
     voidReason: r.voidReason,
+    whtWorking:
+      r.whtMethod === 'progressive_40_2' &&
+      r.whtYtdPaid &&
+      r.whtProjected &&
+      r.whtAllowances &&
+      r.whtAnnualTax
+        ? {
+            ytdPaid: r.whtYtdPaid.toFixed(2),
+            projected: r.whtProjected.toFixed(2),
+            allowances: r.whtAllowances.toFixed(2),
+            annualTax: r.whtAnnualTax.toFixed(2),
+          }
+        : null,
+    taxInvoiceNo: r.taxInvoiceNo,
+    hasTaxInvoice: r.taxInvoiceFileId !== null,
     rowVersion: r.rowVersion,
   };
 }
@@ -320,4 +377,68 @@ export function planDto(
       inForce: inForce?.id === v.id,
     })),
   };
+}
+
+function storeTermsFromFull(t: NonNullable<ReturnType<typeof termsOf>>) {
+  return {
+    firstOrderPct: t.firstOrderPct,
+    repeatOrderPct: t.repeatOrderPct,
+    attributionMonths: t.attributionMonths,
+    minBaseAmount: t.minBaseAmount,
+    uncapped: true as const,
+  };
+}
+
+/** D-465 ล.ย.01 as the agent sees it. */
+export function taxDeclarationDto(r: TaxDeclarationRow): AgentTaxDeclarationDto {
+  const allowances = (r.allowances ?? {}) as Record<string, string>;
+  return {
+    id: r.publicId,
+    taxYear: r.taxYear,
+    allowances,
+    allowancesTotal: Object.values(allowances)
+      .reduce((a, v) => a.add(v), D(0))
+      .toFixed(2),
+    evidenceCount: r.evidenceFileIds.length,
+    status: r.status,
+    submittedAt: toBangkokIso(r.submittedAt),
+    decidedAt: iso(r.decidedAt),
+    decisionReason: r.decisionReason,
+  };
+}
+
+export function adminTaxDeclarationDto(r: TaxDeclarationRow): AdminAgentTaxDeclarationDto {
+  return { ...taxDeclarationDto(r), agent: agentRef(r.agent), decidedBy: userRef(r.decidedBy) };
+}
+
+/** D-466 payout profile as the agent sees it (the account number by its last 4 digits only). */
+export function payoutProfileDto(r: PayoutProfileRow): AgentPayoutProfileDto {
+  return {
+    id: r.publicId,
+    status: r.status,
+    legalName: r.legalName,
+    taxId: r.taxId,
+    branchCode: r.branchCode,
+    isVatRegistered: r.isVatRegistered,
+    address: r.address,
+    postcode: r.postcode,
+    idDocument: r.idDocumentFile
+      ? { id: r.idDocumentFile.publicId, originalName: r.idDocumentFile.originalName }
+      : null,
+    bankCode: r.bankCode,
+    bankBranchName: r.bankBranchName,
+    bankAccountName: r.bankAccountName,
+    bankAccountNoLast4: r.bankAccountNoLast4,
+    bankBook: r.bankBookFile
+      ? { id: r.bankBookFile.publicId, originalName: r.bankBookFile.originalName }
+      : null,
+    submittedAt: iso(r.submittedAt),
+    verifiedAt: iso(r.verifiedAt),
+    rejectReason: r.rejectReason,
+    rowVersion: r.rowVersion,
+  };
+}
+
+export function adminPayoutProfileDto(r: PayoutProfileRow): AdminAgentPayoutProfileDto {
+  return { ...payoutProfileDto(r), agent: agentRef(r.agent), verifiedBy: userRef(r.verifiedBy) };
 }

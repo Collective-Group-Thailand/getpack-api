@@ -39,6 +39,7 @@ import { PAYABLES_ADMIN_CONTROLLERS } from '@modules/payables/payables.registry'
 import { PAYMENT_SCHEDULES_ADMIN_CONTROLLERS } from '@modules/payment-schedules/payment-schedules.registry';
 import { PAYMENTS_ADMIN_CONTROLLERS } from '@modules/payments/payments.registry';
 import { PAYOUTS_ADMIN_CONTROLLERS } from '@modules/payouts/payouts.registry';
+import { PNL_ADMIN_CONTROLLERS } from '@modules/pnl/pnl.registry';
 import { PRICING_ADMIN_CONTROLLERS } from '@modules/pricing/pricing.registry';
 import { PRODUCTION_ADMIN_CONTROLLERS } from '@modules/production/production.registry';
 import { PROMOTIONS_ADMIN_CONTROLLERS } from '@modules/promotions/promotions.registry';
@@ -46,6 +47,7 @@ import { QUOTES_ADMIN_CONTROLLERS } from '@modules/quotes/quotes.registry';
 import { RECEIVABLES_ADMIN_CONTROLLERS } from '@modules/receivables/receivables.registry';
 import { REORDERS_ADMIN_CONTROLLERS } from '@modules/reorders/reorders.registry';
 import { REPORTS_ADMIN_CONTROLLERS } from '@modules/reports/reports.registry';
+import { SALES_DESK_ADMIN_CONTROLLERS } from '@modules/sales-desk/sales-desk.registry';
 import { SAMPLES_ADMIN_CONTROLLERS } from '@modules/samples/samples.registry';
 import { SHIPPING_ADMIN_CONTROLLERS } from '@modules/shipping/shipping.registry';
 import { STUDIO_ADMIN_CONTROLLERS } from '@modules/studio/studio.registry';
@@ -145,6 +147,7 @@ import { SettingsAdminModule } from '@platform/settings/settings-admin.module';
     ...LOYALTY_ADMIN_CONTROLLERS,
     ...SURVEYS_ADMIN_CONTROLLERS,
     ...AGENTS_ADMIN_CONTROLLERS,
+    ...SALES_DESK_ADMIN_CONTROLLERS,
     ...COMPANIES_ADMIN_CONTROLLERS,
     ...DISCOUNT_MEMOS_ADMIN_CONTROLLERS,
     ...PAYMENTS_ADMIN_CONTROLLERS,
@@ -165,6 +168,7 @@ import { SettingsAdminModule } from '@platform/settings/settings-admin.module';
     ...TAX_ADMIN_CONTROLLERS,
     ...FIXED_ASSETS_ADMIN_CONTROLLERS,
     ...FINANCIAL_REPORTS_ADMIN_CONTROLLERS,
+    ...PNL_ADMIN_CONTROLLERS,
     ...CLOSE_ADMIN_CONTROLLERS,
     ...AUDIT_SUPPORT_ADMIN_CONTROLLERS,
     ...ANALYTICS_ADMIN_CONTROLLERS,

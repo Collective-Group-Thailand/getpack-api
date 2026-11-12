@@ -51,6 +51,7 @@ import { PayablesModule } from '@modules/payables/payables.module';
 import { PaymentSchedulesModule } from '@modules/payment-schedules/payment-schedules.module';
 import { PaymentsModule } from '@modules/payments/payments.module';
 import { PayoutsModule } from '@modules/payouts/payouts.module';
+import { PnlModule } from '@modules/pnl/pnl.module';
 import { PricingModule } from '@modules/pricing/pricing.module';
 import { ProductionModule } from '@modules/production/production.module';
 import { PromotionsModule } from '@modules/promotions/promotions.module';
@@ -60,6 +61,7 @@ import { ReordersModule } from '@modules/reorders/reorders.module';
 import { ReportsModule } from '@modules/reports/reports.module';
 import { RfqModule } from '@modules/rfq/rfq.module';
 import { RfqBasketsModule } from '@modules/rfq/rfq-baskets.module';
+import { SalesDeskModule } from '@modules/sales-desk/sales-desk.module';
 import { SamplesModule } from '@modules/samples/samples.module';
 import { ShippingModule } from '@modules/shipping/shipping.module';
 import { StudioModule } from '@modules/studio/studio.module';
@@ -148,6 +150,7 @@ import { LoggerModule } from 'nestjs-pino';
     LoyaltyModule,
     SurveysModule,
     AgentsModule,
+    SalesDeskModule,
     CompaniesModule,
     DiscountMemosModule,
     PaymentsModule,
@@ -169,6 +172,7 @@ import { LoggerModule } from 'nestjs-pino';
     TaxModule,
     FixedAssetsModule,
     FinancialReportsModule,
+    PnlModule,
     CloseModule,
     AuditSupportModule,
     AnalyticsModule,

@@ -1571,6 +1571,30 @@ export const PERMISSIONS = [
     decisionRefs: ['D-420'],
   },
   {
+    key: 'agent_payout_profiles.verify',
+    audience: 'staff',
+    description:
+      'Read freelance agents’ payout profiles (legal identity, tax id, bank) and verify or reject them; verifying creates the agent’s vendor and proposes the bank account',
+    sensitive: true,
+    decisionRefs: ['D-466'],
+  },
+  {
+    key: 'agent_waitlist.read',
+    audience: 'staff',
+    description:
+      'Read and export the agent programme waiting list (names and contacts of people who asked to hear when sign-up opens)',
+    sensitive: true,
+    decisionRefs: ['D-466'],
+  },
+  {
+    key: 'agent_tax_declarations.review',
+    audience: 'staff',
+    description:
+      'Read agents’ ล.ย.01 allowance declarations with their evidence and accept or reject them (progressive withholding)',
+    sensitive: true,
+    decisionRefs: ['D-465'],
+  },
+  {
     key: 'agent_plans.manage',
     audience: 'staff',
     description: 'Create commission plans and draft their versions',
@@ -1588,6 +1612,110 @@ export const PERMISSIONS = [
     audience: 'customer',
     description: 'Use the agent pages: own link, leads, customers, commission and statements',
     decisionRefs: ['D-416', 'D-422'],
+  },
+  // --- Company sales desk (D-469, PLAN A-07)
+  {
+    key: 'sales.pipeline.self',
+    audience: 'staff',
+    description:
+      'Work one’s own pipeline as a company sales rep (the staff account’s employee agent): leads, timeline, quotes on behalf, discount requests and the inbound items assigned to me',
+    decisionRefs: ['D-469'],
+  },
+  {
+    key: 'sales.pipeline.manage',
+    audience: 'staff',
+    description:
+      'Run the company sales desk: every rep’s pipeline (acting for a rep is audited), the inbound pool and its assignment, the sales dashboard',
+    decisionRefs: ['D-469'],
+  },
+  // --- Discount approval desk (D-470, PLAN A-12)
+  {
+    key: 'discount_approvals.read',
+    audience: 'staff',
+    description:
+      'See the discount approval queue and requests with the waterfall in the tier one’s other permissions allow (reps: the authority colour only)',
+    decisionRefs: ['D-470'],
+  },
+  {
+    key: 'discount_approvals.decide',
+    audience: 'staff',
+    description:
+      'Approve (with 1–3 options, the full-rate one first), reject or counter a discount within one’s approval level (rep ≤ 3 %, sales manager ≤ 8 % above the floor, C-Level above); never one’s own request',
+    decisionRefs: ['D-470'],
+  },
+  {
+    key: 'discount_approvals.margin_pct',
+    audience: 'staff',
+    description: 'See a deal’s margin and contribution percentages and its floor check (no amounts, no cost)',
+    sensitive: true,
+    decisionRefs: ['D-470', 'D-141'],
+  },
+  {
+    key: 'discount_approvals.waterfall_full',
+    audience: 'staff',
+    description:
+      'See a deal’s full waterfall: revenue, factory cost, shipping difference, fees, gross margin, commission, credit cost, bad-debt provision, contribution after commission; and factory price locks',
+    sensitive: true,
+    decisionRefs: ['D-470', 'D-141'],
+  },
+  {
+    key: 'discount_approvals.export',
+    audience: 'staff',
+    description: 'Export a deal’s full waterfall as CSV (finance only; logged)',
+    sensitive: true,
+    decisionRefs: ['D-470'],
+  },
+  {
+    key: 'sales_waterfall_views.read',
+    audience: 'staff',
+    description:
+      'Read the access log of deal waterfalls: who saw which quote’s waterfall, when and in which tier',
+    decisionRefs: ['D-470', 'D-444'],
+  },
+  {
+    key: 'sales_reports.read',
+    audience: 'staff',
+    description:
+      'Read the sales reports: negotiation history per customer, lost-to-price by product class and quantity band, the post-deal review (in the waterfall tier one holds)',
+    decisionRefs: ['D-470'],
+  },
+  {
+    key: 'sales_playbook.manage',
+    audience: 'staff',
+    description:
+      'Write sales playbook cards: drafts and new versions of the cards one’s role owns (Marketing, Sales Manager), submit them for review, retire them',
+    decisionRefs: ['D-470'],
+  },
+  {
+    key: 'sales_playbook.publish',
+    audience: 'staff',
+    description: 'Publish a submitted playbook card written or submitted by someone else (maker-checker)',
+    decisionRefs: ['D-470'],
+  },
+  // --- Management P&L planner (D-472, PLAN A-14)
+  {
+    key: 'pnl.read',
+    audience: 'staff',
+    description:
+      'See management P&L plans: the grid with auto, calculated, manual and override cells, tooltips, plan vs actual and the drill-down to source records (every view logged)',
+    sensitive: true,
+    decisionRefs: ['D-472', 'D-141'],
+  },
+  {
+    key: 'pnl.manage',
+    audience: 'staff',
+    description:
+      'Create, copy, recompute and lock P&L plans; enter manual values (note on the first entry) and override auto values (with a reason); write variance notes',
+    sensitive: true,
+    decisionRefs: ['D-472'],
+  },
+  {
+    key: 'pnl.export',
+    audience: 'staff',
+    description:
+      'Export a P&L plan or its plan vs actual as XLSX / PDF, watermarked with the viewer’s name and the time (logged and audited)',
+    sensitive: true,
+    decisionRefs: ['D-472'],
   },
   // --- B6.3 launch readiness (D-113)
   {

@@ -17,8 +17,8 @@ import { CONSENT_PURPOSES } from '../../prisma/seed/data/reference';
 
 /** UX round 2 Phase 4 §A3 / §A6 (B2, B8, B13, B14), D-313: the API speaks in words, never in keys. */
 describe('status words (D-313)', () => {
-  const schemas = (contract as { components: { schemas: Record<string, { enum?: string[] }> } }).components
-    .schemas;
+  const schemas = (contract as unknown as { components: { schemas: Record<string, { enum?: string[] }> } })
+    .components.schemas;
 
   it('labels every value of every labelled enum the contract publishes, in three non-empty words', () => {
     for (const enumName of LABELLED_ENUMS) {

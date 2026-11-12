@@ -55,7 +55,7 @@ export async function companyClaim(
   if (!companyScoped(entryType, meta)) return { claimed: false, stamp: null };
   const companies = await verifiedCompaniesOf(db, userId);
   if (companies.length === 0) return { claimed: false, stamp: null };
-  const provider = typeof meta?.['provider'] === 'string' ? (meta['provider']) : '';
+  const provider = typeof meta?.['provider'] === 'string' ? meta['provider'] : '';
   const firstOrder = entryType === 'earn_bonus';
   const taxIds = companies.map((c) => c.taxId);
   const companyIds = companies.map((c) => c.id);
@@ -137,7 +137,7 @@ export class CompanyClaimsService {
   ): Promise<{ skip: true } | { skip: false; stamp: CompanyStamp | null }> {
     const claim = await companyClaim(db, user.id, entryType, meta);
     if (!claim.claimed) return { skip: false, stamp: claim.stamp };
-    const provider = typeof meta?.['provider'] === 'string' ? (meta['provider']) : null;
+    const provider = typeof meta?.['provider'] === 'string' ? meta['provider'] : null;
     await auditCompanySkip(this.audit, db, user, entryType, provider, claim.companyPublicId);
     return { skip: true };
   }

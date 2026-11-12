@@ -117,6 +117,10 @@
     "identity_not_unlinkable": {
       "title": "Sign-in method cannot be removed",
       "detail": "The phone number of the account cannot be unlinked."
+    },
+    "handoff_invalid": {
+      "title": "Could not open getpack Agent",
+      "detail": "This sign-in code can no longer be used. Tap “Open getpack Agent” on getpack again, or sign in in the app."
     }
   },
   "validation": {
@@ -537,6 +541,14 @@
     "no_target": {
       "title": "No target price",
       "detail": "Levers need the quotation's target price per unit; save the quotation with one (D-248)."
+    },
+    "discount_request_open": {
+      "title": "Discount request pending",
+      "detail": "This quotation already has a discount request waiting for an answer"
+    },
+    "discount_round_limit": {
+      "title": "One round per quotation",
+      "detail": "A quotation gets one discount round unless what the customer gives in return changes (quantity, commitment, payment, lead time or spec)"
     }
   },
   "rfq": {
@@ -1596,6 +1608,10 @@
     }
   },
   "dielines": {
+    "sign_in_required": {
+      "title": "Sign in to keep downloading (free)",
+      "detail": "Your first dieline download needs no sign-in; from the second one, please sign in first. It stays free."
+    },
     "rate_limited": {
       "title": "Download limit reached",
       "detail": "You have reached the dieline download limit. Try again after the time in Retry-After."
@@ -2135,6 +2151,106 @@
     "statement_paid_by_payout": {
       "title": "Paid by payout runs",
       "detail": "Freelance statements are paid by payout runs"
+    },
+    "lead_kind_unsupported": {
+      "title": "Customer leads only",
+      "detail": "Factories can apply at getpack.co/partner-with-us"
+    },
+    "factory_links_retired": {
+      "title": "Retired",
+      "detail": "Factory links of agents are retired and read-only (P-03)"
+    },
+    "tax_declaration_open": {
+      "title": "A ล.ย.01 is waiting",
+      "detail": "Your ล.ย.01 for tax year {taxYear} is waiting for Finance"
+    },
+    "tax_declaration_not_applicable": {
+      "title": "Not needed",
+      "detail": "Only individual agents submit a ล.ย.01"
+    },
+    "tax_declaration_decided": {
+      "title": "Already decided",
+      "detail": "This ล.ย.01 has been decided"
+    },
+    "programme_closed": {
+      "title": "Not open yet",
+      "detail": "Applications are not open yet; join the waiting list"
+    },
+    "phone_unverified": {
+      "title": "Verify your phone",
+      "detail": "The phone must be this account’s verified phone; verify it with an OTP"
+    },
+    "bank_name_mismatch": {
+      "title": "Account name differs",
+      "detail": "The bank account name must match the legal name"
+    },
+    "payout_profile_not_applicable": {
+      "title": "Not needed",
+      "detail": "Payout details are for freelance agents only"
+    },
+    "payout_profile_waiting": {
+      "title": "Waiting for Finance",
+      "detail": "Your payout details wait for Finance; you can change them after"
+    },
+    "payout_profile_verified": {
+      "title": "Already verified",
+      "detail": "Your payout details are verified"
+    },
+    "payout_profile_not_submitted": {
+      "title": "Not submitted",
+      "detail": "The payout details are {status}"
+    },
+    "payout_profile_missing": {
+      "title": "Payout details needed",
+      "detail": "The agent has no verified payout details yet; the statement waits, nothing is lost"
+    },
+    "phone_in_use": {
+      "title": "Phone used by another account",
+      "detail": "This number belongs to another getpack account; sign in with it instead, or use another number"
+    },
+    "ended": {
+      "title": "Agent account ended",
+      "detail": "This agent account has ended. Your commission statements and withholding certificates (50 ทวิ) stay available for the record-keeping period."
+    },
+    "lead_stage_final": {
+      "title": "Lead closed",
+      "detail": "A won or lost lead cannot change stage"
+    },
+    "lead_import_closed": {
+      "title": "Import closed",
+      "detail": "This file was imported already or its check expired (24 hours); check the file again"
+    },
+    "quote_closed": {
+      "title": "Quotation closed",
+      "detail": "This quotation was withdrawn, has expired or was ordered"
+    },
+    "discount_option_unavailable": {
+      "title": "Option not available",
+      "detail": "This option was taken, has lapsed or is no longer offered"
+    },
+    "discount_request_closed": {
+      "title": "Discount request closed",
+      "detail": "This discount request was answered or closed already"
+    },
+    "deal_registered": {
+      "title": "Deal registered",
+      "detail": "This customer is protected by a registered deal; assign them once it ends"
+    },
+    "card_scan_failed": {
+      "title": "Card not read",
+      "detail": "The card photo could not be read; take a clearer photo or type the details"
+    },
+    "rate_limited": {
+      "title": "Too many requests",
+      "detail": "Please wait a moment and try again (see Retry-After)."
+    },
+    "waitlist_closed": {
+      "title": "The waiting list is not open yet",
+      "detail": "The waiting list is not open yet. Please try again later."
+    },
+    "waitlist_consent_outdated": {
+      "title": "The consent text has changed",
+      "detail": "Please read and accept version {versionNo} and send again."
     }
   },
   "documents": {
@@ -2269,6 +2385,106 @@
     "disabled": {
       "title": "Factory co-funding is off",
       "detail": "Finance has turned co-funding offers off for now"
+    }
+  },
+  "agent_plans": {
+    "bounty_retired": {
+      "title": "No factory bounty",
+      "detail": "Plans carry no factory bounty since P-03 / D-464; use 0"
+    }
+  },
+  "agent_statements": {
+    "tax_invoice_required": {
+      "title": "Tax invoice needed",
+      "detail": "A VAT-registered juristic agent’s tax invoice must be attached before approval"
+    }
+  },
+  "sales": {
+    "no_employee_agent": {
+      "title": "No sales pipeline",
+      "detail": "Your staff account has no active employee sales agent; ask the Sales Manager to create one"
+    },
+    "lead_read_only": {
+      "title": "Lead is read-only here",
+      "detail": "This lead belongs to a freelance agent; staff read it but do not change it"
+    },
+    "rep_unavailable": {
+      "title": "Rep not available",
+      "detail": "Choose an active sales rep with an active employee agent"
+    },
+    "no_rep_available": {
+      "title": "No rep available",
+      "detail": "No active sales rep has room for another enquiry; assign one by hand"
+    },
+    "inbound_closed": {
+      "title": "Enquiry closed",
+      "detail": "This enquiry was converted or disqualified already"
+    },
+    "inbound_duplicate": {
+      "title": "Already in the pool",
+      "detail": "This enquiry is already in the inbound pool"
+    }
+  },
+  "discount_approval": {
+    "cost_unknown": {
+      "title": "Cost unknown",
+      "detail": "A quoted quantity has no buy price (price list, rate card or factory answer); the approval cannot open"
+    },
+    "stale": {
+      "title": "Approval no longer valid",
+      "detail": "The quotation’s lines, quantities, costs or terms changed since it was approved; ask again"
+    },
+    "not_pending": {
+      "title": "Already decided",
+      "detail": "This approval was decided, voided or closed already"
+    },
+    "not_authorised": {
+      "title": "Above your authority",
+      "detail": "This discount needs a higher approval level than yours"
+    },
+    "self_approval": {
+      "title": "Own request",
+      "detail": "You asked for this discount; someone else decides it (a Superadmin only under solo-owner mode, with a typed reason)"
+    },
+    "already_open": {
+      "title": "Approval exists",
+      "detail": "An approval for this discount request exists already"
+    }
+  },
+  "sales_playbook": {
+    "not_draft": {
+      "title": "Not a draft",
+      "detail": "Only a draft card can be changed or submitted"
+    },
+    "maker_checker": {
+      "title": "Someone else publishes",
+      "detail": "The person who wrote or submitted a card cannot publish it"
+    },
+    "not_submitted": {
+      "title": "Not submitted",
+      "detail": "Submit the draft for review before publishing it"
+    }
+  },
+  "pnl": {
+    "plan_locked": {
+      "title": "Plan locked",
+      "detail": "A locked plan cannot change; copy it to a new version to revise it"
+    },
+    "line_read_only": {
+      "title": "Line is read-only",
+      "detail": "This line is calculated from other lines or is a memo figure and cannot be entered"
+    },
+    "note_required": {
+      "title": "Note required",
+      "detail": "The first value of a line without system data needs a note on where it comes from"
+    },
+    "reason_required": {
+      "title": "Reason required",
+      "detail": "Overriding a value the system computed needs a reason every time"
+    },
+    "not_computed": {
+      "title": "Plan not computed",
+      "detail": "Compute the plan from the system data before locking it"
     }
   }
 }

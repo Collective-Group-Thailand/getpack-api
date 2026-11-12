@@ -6,6 +6,8 @@ import { AgentCommissionsService } from '@modules/agents/agent-commissions.servi
 import { AgentStatementsService } from '@modules/agents/agent-statements.service';
 import { OrdersService } from '@modules/orders/orders.service';
 import { PaymentSchedulesService } from '@modules/payment-schedules/payment-schedules.service';
+import { FeatureFlagsService } from '@platform/feature-flags/feature-flags.service';
+import request from 'supertest';
 
 import { type DevFolding } from '../../prisma/seed/dev-folding';
 import {
@@ -122,39 +124,55 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
     return ctx.app.get(AgentStatementsService).previousPeriod();
   }
 
-  it('a customer applies with the agreement; Sales approves: agent, vendor, bank proposal, agent pages', async () => {
+  it('applies in two steps (D-466): step 1 then approval; the payout profile makes the vendor and bank proposal', async () => {
     const { token, phone } = await customerToken(ctx, 1);
     const programme = await as(ctx, token).get('/v1/store/agent/programme').expect(200);
     expect(programme.body).toMatchObject({
       state: 'none',
       agreement: { key: 'sales_agent_agreement', versionNo: 1 },
-      plan: { firstOrderPct: '5', repeatOrderPct: '3', attributionMonths: 12 },
+      plan: { firstOrderPct: '5', repeatOrderPct: '3', attributionMonths: 12, uncapped: true },
     });
+    expect(programme.body.plan).not.toHaveProperty('marginCapPct');
+    // The public landing reads the programme without signing in, applying open or not.
+    const pub = await request(ctx.server).get('/v1/store/agent/programme/public').expect(200);
+    expect(pub.body).toMatchObject({ applyOpen: false, terms: { uncapped: true } });
+    expect(pub.body.examples[1]).toMatchObject({ orderValue: '100000.00', firstOrder: '5000.00' });
     await as(ctx, token).get('/v1/store/agent').expect(403);
 
-    const idDocument = await uploadFile(ctx, token, 'id card (fake)', 'evidence');
     const body = {
       juristicType: 'individual',
-      legalName: '[E2E] ตัวแทน ขายดี (fake)',
-      taxId: `1${String(ctx.run).padStart(12, '0').slice(-12)}`,
-      address: '99/1 ถนนทดสอบ แขวงทดสอบ เขตทดสอบ กรุงเทพฯ (fake)',
-      postcode: '10310',
-      idDocumentFileId: idDocument,
-      bankCode: '014',
-      bankAccountName: '[E2E] ตัวแทน ขายดี (fake)',
-      bankAccountNo: '123-4-56789-0',
+      displayName: '[E2E] ตัวแทน ขายดี (fake)',
+      phone,
+      email: `agent.${ctx.run}@example.invalid`,
+      lineId: 'e2e.agent',
+      salesChannels: ['line_groups', 'own_network'],
       agreementVersionNo: 1,
     };
+    // FEATURE_AGENT_PROGRAMME off: closed.
+    expect((await as(ctx, token).post('/v1/store/agent/application', body).expect(409)).body.code).toBe(
+      'agents.programme_closed',
+    );
+    await ctx.prisma.featureFlag.update({ where: { key: 'agents.programme' }, data: { enabled: true } });
+    ctx.app.get(FeatureFlagsService).invalidate();
+    // Another phone than the account's verified one.
+    expect(
+      (
+        await as(ctx, token)
+          .post('/v1/store/agent/application', { ...body, phone: '+66899999999' })
+          .expect(422)
+      ).body.code,
+    ).toBe('agents.phone_unverified');
     await as(ctx, token)
       .post('/v1/store/agent/application', { ...body, agreementVersionNo: 9 })
       .expect(409);
     const applied = await as(ctx, token).post('/v1/store/agent/application', body).expect(201);
     expect(applied.body).toMatchObject({
       status: 'submitted',
-      bankAccountNoLast4: '7890',
+      taxId: null,
+      bankAccountNoLast4: null,
+      salesChannels: ['line_groups', 'own_network'],
       agreementVersionNo: 1,
     });
-    expect(JSON.stringify(applied.body)).not.toContain('1234567890');
     const again = await as(ctx, token).post('/v1/store/agent/application', body).expect(409);
     expect(again.body.code).toBe('agents.application_open');
 
@@ -181,17 +199,69 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
       kind: 'freelance',
       status: 'active',
       juristicType: 'individual',
-      bankAccount: 'pending_approval',
+      vendorId: null,
+      bankAccount: 'none',
       plan: { code: 'freelance_standard' },
     });
-    const vendor = await ctx.prisma.vendor.findUniqueOrThrow({ where: { publicId: approved.body.vendorId } });
-    expect(vendor).toMatchObject({
+
+    // Step 2: the payout profile, checked and verified by Finance.
+    const empty = await as(ctx, token).get('/v1/store/agent/payout-profile').expect(200);
+    expect(empty.body).toMatchObject({ applicable: true, payoutReady: false, profile: null });
+    const idDocument = await uploadFile(ctx, token, 'id card (fake)', 'evidence');
+    const legalName = '[E2E] ตัวแทน ขายดี (fake)';
+    const profile = {
+      legalName,
+      taxId: '0000000000124',
+      address: '99/1 ถนนทดสอบ แขวงทดสอบ เขตทดสอบ กรุงเทพฯ (fake)',
+      postcode: '10310',
+      idDocumentFileId: idDocument,
+      bankCode: '014',
+      bankAccountName: 'นาย ตัวแทน ขายดี (fake)',
+      bankAccountNo: '123-4-56789-0',
+    };
+    expect(
+      (
+        await as(ctx, token)
+          .put('/v1/store/agent/payout-profile', { ...profile, taxId: '0000000000125' })
+          .expect(422)
+      ).body.code,
+    ).toBe('validation.failed');
+    expect((await as(ctx, token).put('/v1/store/agent/payout-profile', profile).expect(422)).body.code).toBe(
+      'agents.bank_name_mismatch',
+    );
+    const saved = await as(ctx, token)
+      .put('/v1/store/agent/payout-profile', { ...profile, bankAccountName: legalName })
+      .expect(200);
+    expect(saved.body).toMatchObject({ status: 'draft', bankAccountNoLast4: '7890' });
+    expect(JSON.stringify(saved.body)).not.toContain('1234567890');
+    const submitted = await as(ctx, token)
+      .post('/v1/store/agent/payout-profile/actions/submit')
+      .set('If-Match', saved.headers['etag'] as string)
+      .expect(200);
+    const read = await as(ctx, financeManager)
+      .get(`/v1/admin/agent-payout-profiles/${submitted.body.id}`)
+      .expect(200);
+    await as(ctx, financeManager)
+      .post(`/v1/admin/agent-payout-profiles/${submitted.body.id}/actions/verify`)
+      .set('If-Match', read.headers['etag'] as string)
+      .expect(200);
+    const agentRow = await ctx.prisma.salesAgent.findUniqueOrThrow({
+      where: { publicId: approved.body.id },
+      include: { vendor: true },
+    });
+    expect(agentRow.vendor).toMatchObject({
       kind: 'sales_agent',
       defaultWhtCategory: 'commission',
       paymentTermsDays: 15,
+      taxId: '0000000000124',
     });
-    const proposal = await ctx.prisma.vendorBankAccount.findFirstOrThrow({ where: { vendorId: vendor.id } });
+    const proposal = await ctx.prisma.vendorBankAccount.findFirstOrThrow({
+      where: { vendorId: agentRow.vendorId! },
+    });
     expect(proposal).toMatchObject({ status: 'pending_approval', accountNoLast4: '7890' });
+    expect((await as(ctx, token).get('/v1/store/agent/payout-profile').expect(200)).body.payoutReady).toBe(
+      true,
+    );
 
     const me = await as(ctx, token).get('/v1/store/agent').expect(200);
     expect(me.body).toMatchObject({
@@ -206,7 +276,7 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
       phone,
       id: approved.body.id,
       code: approved.body.code,
-      vendorId: approved.body.vendorId,
+      vendorId: agentRow.vendor!.publicId,
     };
   });
 
@@ -363,7 +433,8 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
         consentConfirmed: true,
       })
       .expect(409);
-    expect(taken.body.code).toBe('agents.lead_taken');
+    // D-468 / D-440: one neutral refusal, never who holds the contact.
+    expect(taken.body.code).toBe('agents.lead_unavailable');
     const existing = await as(ctx, agent.token)
       .post('/v1/store/agent/leads', {
         kind: 'customer',
@@ -372,8 +443,8 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
         consentConfirmed: true,
       })
       .expect(409);
-    expect(existing.body.code).toBe('agents.lead_existing_customer');
-    // D-440: a factory already in getpack gets one neutral refusal that names no reason.
+    expect(existing.body.code).toBe('agents.lead_unavailable');
+    // P-03 / D-464: agents register customers only; factories apply at /partner-with-us.
     const known = await ctx.prisma.factory.findFirstOrThrow();
     const factoryLead = await as(ctx, agent.token)
       .post('/v1/store/agent/leads', {
@@ -382,9 +453,9 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
         taxId: known.taxId,
         consentConfirmed: true,
       })
-      .expect(409);
-    expect(factoryLead.body.code).toBe('agents.lead_unavailable');
-    expect(`${factoryLead.body.title} ${factoryLead.body.detail}`).not.toMatch(/โรงงาน|factory/i);
+      .expect(422);
+    expect(factoryLead.body.code).toBe('agents.lead_kind_unsupported');
+    expect(factoryLead.body.detail).toContain('partner-with-us');
     await as(ctx, agent.token)
       .post('/v1/store/agent/leads', {
         kind: 'customer',
@@ -467,9 +538,9 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
         attributionMonths: 12,
         marginCapPct: '20',
         minBaseAmount: '0.00',
-        factoryBountyAmount: '1000.00',
-        factoryQualifyJobs: 3,
-        factoryQualifyDays: 120,
+        factoryBountyAmount: '0.00',
+        factoryQualifyJobs: 0,
+        factoryQualifyDays: 0,
         reason: 'ทดสอบ (fake)',
       })
       .expect(201);
@@ -484,5 +555,108 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
   it('menu: Sales sees the agents desk', async () => {
     const me = await as(ctx, sales).get('/v1/admin/me').expect(200);
     expect((me.body as { menu: { key: string }[] }).menu.map((m) => m.key)).toContain('agents');
+  });
+
+  it('agent zone (D-467): hand-off, sessions per surface, push, notification choices, ended agent', async () => {
+    const storefront = employeeAccount;
+    const fingerprint = 'fp_e2e_agent_zone_device_0001';
+    const redeem = (code: string, fp = fingerprint) =>
+      request(ctx.server).post('/v1/auth/customer/handoff/actions/redeem').send({ code, fingerprint: fp });
+
+    // Hand-off: bearer required; single use; bound to the device; one neutral error.
+    await request(ctx.server)
+      .post('/v1/auth/customer/handoff')
+      .send({ target: 'agent', fingerprint })
+      .expect(401);
+    const burned = await as(ctx, storefront.token)
+      .post('/v1/auth/customer/handoff', { target: 'agent', fingerprint })
+      .expect(201);
+    expect((await redeem(burned.body.code, 'fp_e2e_another_device_0002').expect(401)).body.code).toBe(
+      'auth.handoff_invalid',
+    );
+    expect((await redeem(burned.body.code).expect(401)).body.code).toBe('auth.handoff_invalid');
+    const issued = await as(ctx, storefront.token)
+      .post('/v1/auth/customer/handoff', { target: 'agent', fingerprint })
+      .expect(201);
+    expect(issued.body.target).toBe('agent');
+    const pair = (await redeem(issued.body.code).expect(200)).body as {
+      accessToken: string;
+      refreshToken: string;
+    };
+    await redeem(issued.body.code).expect(401);
+    const zone = pair.accessToken;
+
+    // The agent-zone session is listed with its surface, apart from the storefront one.
+    const sessions = (await as(ctx, zone).get('/v1/store/me/sessions').expect(200)).body as {
+      data: { client: string; current: boolean }[];
+    };
+    expect(sessions.data).toContainEqual(expect.objectContaining({ client: 'agent', current: true }));
+    expect(sessions.data.some((s) => s.client === 'storefront')).toBe(true);
+    const refreshed = await request(ctx.server)
+      .post('/v1/auth/refresh')
+      .send({ refreshToken: pair.refreshToken })
+      .expect(200);
+    const after = (
+      await as(ctx, refreshed.body.accessToken as string)
+        .get('/v1/store/me/sessions')
+        .expect(200)
+    ).body as { data: { client: string; current: boolean }[] };
+    expect(after.data.find((s) => s.current)?.client).toBe('agent');
+
+    // Notification choices: 18 rows, e-mail of payment / tax records locked.
+    const prefs = await as(ctx, zone).get('/v1/store/agent/notification-preferences').expect(200);
+    expect(prefs.body.items).toHaveLength(18);
+    const locked = await as(ctx, zone)
+      .put('/v1/store/agent/notification-preferences', {
+        items: [{ event: 'payout_paid', channel: 'email', enabled: false }],
+      })
+      .expect(422);
+    expect(locked.body.errors[0].code).toBe('locked');
+    const changed = await as(ctx, zone)
+      .put('/v1/store/agent/notification-preferences', {
+        items: [{ event: 'commission_earned', channel: 'line', enabled: false }],
+      })
+      .expect(200);
+    expect(changed.body.items).toContainEqual({
+      event: 'commission_earned',
+      channel: 'line',
+      enabled: false,
+      locked: false,
+    });
+
+    // Push for the agent zone.
+    await as(ctx, zone).get('/v1/store/agent/push/vapid-public-key').expect(200);
+    const sub = await as(ctx, zone)
+      .post('/v1/store/agent/push/subscriptions', {
+        endpoint: 'https://push.example.com/subscription/e2e-agent-zone',
+        keys: { p256dh: 'BFakeP256dhKeyForTheE2eSuite0000000000000000', auth: 'e2eFakeAuthSecret00' },
+      })
+      .expect(201);
+    expect(
+      (await ctx.prisma.webPushSubscription.findUniqueOrThrow({ where: { publicId: sub.body.id } })).client,
+    ).toBe('agent');
+    await as(ctx, zone).delete(`/v1/store/agent/push/subscriptions/${sub.body.id}`).expect(204);
+
+    // Revoke every storefront session: the agent zone stays signed in.
+    await as(ctx, zone).post('/v1/store/me/sessions/actions/revoke', { client: 'storefront' }).expect(200);
+    await as(ctx, storefront.token).get('/v1/store/me').expect(401);
+    await as(ctx, zone).get('/v1/store/agent').expect(200);
+
+    // A customer who is not an agent still reads the programme.
+    const visitor = await customerToken(ctx, 9);
+    await as(ctx, visitor.token).get('/v1/store/agent/programme').expect(200);
+    await as(ctx, visitor.token).get('/v1/store/agent/notification-preferences').expect(403);
+
+    // Ended: statements and 50 ทวิ only (agents.ended_record_access_years), the rest is refused neutrally.
+    const me = (await as(ctx, zone).get('/v1/store/agent').expect(200)).body as { id: string };
+    await as(ctx, sales)
+      .post(`/v1/admin/agents/${me.id}/actions/end`, { reason: 'สิ้นสุดสัญญา (fake)' })
+      .expect(200);
+    expect((await as(ctx, zone).get('/v1/store/agent').expect(403)).body.code).toBe('agents.ended');
+    expect((await as(ctx, zone).get('/v1/store/agent/leads').expect(403)).body.code).toBe('agents.ended');
+    await as(ctx, zone).get('/v1/store/agent/notification-preferences').expect(403);
+    const statements = await as(ctx, zone).get('/v1/store/agent/statements').expect(200);
+    const first = (statements.body as Page<{ id: string }>).data[0]!;
+    await as(ctx, zone).get(`/v1/store/agent/statements/${first.id}`).expect(200);
   });
 });

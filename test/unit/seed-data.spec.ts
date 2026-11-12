@@ -50,6 +50,10 @@ describe('seed data (B1.2 step 3)', () => {
       'auth.otp_policy': 'proposed',
       'auth.password_lockout': 'proposed',
       'auth.device_pin_policy': 'proposed',
+      // D-467: the hand-off code lifetime is a technical / security limit.
+      'auth.handoff_code_ttl_seconds': 'proposed',
+      // D-468: how long a business-card photo is kept (PDPA), proposed.
+      'agents.card_scan_retention_days': 'proposed',
       // D-172: defined without a value until the business sets it.
       'partners.suggestion_deviation_band_pct': 'pending_business',
       // B2.4: no decision gives the carton, the pallet or the target shipping margin.
@@ -58,6 +62,18 @@ describe('seed data (B1.2 step 3)', () => {
       'shipping.target_margin_pct': 'pending_business',
       // B2.5: no decision gives the RFQ SLA.
       'rfq.sla_business_hours': 'pending_business',
+      // D-469: P-05's 4 working hours proposed for sales enquiries; the per-rep cap is the Sales Manager's.
+      'sales.first_response_hours': 'proposed',
+      'sales.max_open_per_rep': 'pending_business',
+      // D-470: no decision gives a bad-debt rate.
+      'finance.bad_debt_provision_pct': 'pending_business',
+      // D-471: the studio idle days come from the prompt pack (3), proposed; the scoring weights are a proposal.
+      'capture.studio_idle_days': 'proposed',
+      'sales.scoring_rules': 'proposed',
+      // D-472: the GL mapping of the P&L lines is a proposal for the accountant.
+      'pnl.line_catalogue': 'proposed',
+      'pnl.forecast_rules': 'proposed',
+      'tax.cit_rates': 'pending_cpa',
       // B3.1: D-060's legacy value is a secret not in the repository — its 7-day fallback, proposed.
       'orders.unpaid_expiry_days': 'proposed',
       // B3.1: nature of the sale per product type (accounting-design §2 ⚖).

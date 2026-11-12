@@ -1829,6 +1829,9 @@ model PayableItem {
   whtBaseService          Decimal       @default(0) @map("wht_base_service") @db.Decimal(14, 2)
   /// D-421: commission to an individual (s.40(2)).
   whtBaseCommission       Decimal       @default(0) @map("wht_base_commission") @db.Decimal(14, 2)
+  /// D-465: the withholding on the commission base decided when the agent statement was approved (progressive
+  /// s.50(1)); the payout run uses it as is instead of a flat rate. Null = rate by category.
+  whtCommissionFixed      Decimal?      @map("wht_commission_fixed") @db.Decimal(14, 2)
   retentionPct            Decimal       @default(0) @map("retention_pct") @db.Decimal(7, 4)
   eligibleAt              DateTime?     @map("eligible_at") @db.Timestamptz(6)
   status                  PayableStatus @default(open)

@@ -589,6 +589,7 @@ model DesignDocument {
   shareLinks     DesignShareLink[]      @relation("DesignShareLinkDocument")
   comments       DesignComment[]        @relation("DesignCommentDocument")
   designServices DesignServiceRequest[] @relation("DesignServiceRequestDocument")
+  salesInbound   SalesInboundLead?      @relation("SalesInboundLeadDesign")
 
   @@unique([ownerUserId, importLocalId], map: "ux_design_documents__owner__import_local_id", where: raw("(import_local_id IS NOT NULL)"))
   @@index([ownerUserId, updatedAt(sort: Desc)], map: "ix_design_documents__owner_user_id__updated_at")
@@ -1968,8 +1969,10 @@ model SupportTicket {
   firstRespondedAt  DateTime?           @map("first_responded_at") @db.Timestamptz(6)
   createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_support_tickets__conversation_id")
-  customer     User?        @relation("SupportTicketCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_support_tickets__customer_user_id")
+  conversation     Conversation      @relation(fields: [conversationId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_support_tickets__conversation_id")
+  customer         User?             @relation("SupportTicketCustomer", fields: [customerUserId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_support_tickets__customer_user_id")
+  /// D-469: the inbound sales enquiry made from this ticket.
+  salesInboundLead SalesInboundLead? @relation("SalesInboundLeadTicket")
 
   @@index([conversationId], map: "ix_support_tickets__conversation_id")
   @@index([customerUserId], map: "ix_support_tickets__customer_user_id")

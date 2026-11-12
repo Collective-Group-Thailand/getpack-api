@@ -5,6 +5,15 @@
  * Money and percentages are decimal strings (CLAUDE.md); percentages are in percent (10 = 10 %).
  */
 import { ADVISORY_RULE_SET_SCHEMA } from '../../../src/modules/advisory/rule-set';
+import { PIT_BRACKETS_SEED } from '../../../src/modules/agents/agent-wht';
+import {
+  CIT_RATES_SCHEMA,
+  CIT_RATES_SEED,
+  PNL_FORECAST_RULES_SCHEMA,
+  PNL_FORECAST_RULES_SEED,
+  PNL_LINE_CATALOGUE_SCHEMA,
+  PNL_LINE_CATALOGUE_SEED,
+} from '../../../src/modules/pnl/pnl-lines';
 import { STYLE_LIBRARY_CONTENT_SCHEMA } from '../../../src/modules/styles/style-library-content';
 import { HERO_PRESETS, heroPresetsAmendment } from './hero-presets';
 import { INTAKE_TERMS_V1 } from './intake-terms';
@@ -327,6 +336,60 @@ const TIER_PERK_SCHEMA = {
   },
 } as const;
 
+/**
+ * D-471 the proposed lead-scoring rules (Sales Manager tunes them as new effective-dated versions). No decision gives
+ * the weights: they are a starting proposal — base 10, a source, company vs free e-mail, tax id, quantity and value
+ * bands, recency, repeat signals; repeat visits to pricing pages are not scored (PDPA purpose limitation).
+ */
+export const SCORING_RULES_SEED = {
+  base: 10,
+  inboundSource: {
+    contact_form: 15,
+    rfq: 20,
+    line_chat: 10,
+    manual: 10,
+    studio_idle: 10,
+    dieline_download: 5,
+  },
+  leadSource: { manual: 5, card_scan: 10, csv_import: 0, link: 15, staff: 10 },
+  companyEmailDomain: 15,
+  freeEmailDomain: -5,
+  freeEmailDomains: [
+    'gmail.com',
+    'googlemail.com',
+    'hotmail.com',
+    'hotmail.co.th',
+    'outlook.com',
+    'outlook.co.th',
+    'live.com',
+    'msn.com',
+    'yahoo.com',
+    'yahoo.co.th',
+    'ymail.com',
+    'icloud.com',
+    'me.com',
+    'proton.me',
+    'protonmail.com',
+  ],
+  taxIdPresent: 15,
+  quantityBands: [
+    { min: 1000, points: 5 },
+    { min: 5000, points: 10 },
+    { min: 20000, points: 15 },
+  ],
+  valueBands: [
+    { min: '20000.00', points: 5 },
+    { min: '100000.00', points: 10 },
+    { min: '500000.00', points: 15 },
+  ],
+  recencyBands: [
+    { maxDays: 1, points: 15 },
+    { maxDays: 7, points: 10 },
+    { maxDays: 30, points: 5 },
+  ],
+  repeatSignals: { min: 3, points: 5 },
+};
+
 export const SETTINGS: readonly SettingSeed[] = [
   // --- Pricing & selling
   {
@@ -342,6 +405,17 @@ export const SETTINGS: readonly SettingSeed[] = [
     value: 15,
     description: 'D-051 quotation validity with price lock (days)',
     decisions: ['D-051'],
+  },
+  {
+    key: 'quotes.discounted_validity_days',
+    valueType: 'integer',
+    value: 7,
+    valueSchema: { minimum: 1, maximum: 30 },
+    description:
+      'D-468 (PLAN A-10, §7) days a discounted price offered for an agent’s discount request stays valid, with its ' +
+      'conditions printed; standard quotations keep `quotes.validity_days`',
+    decisions: ['D-468'],
+    ownerRole: 'sales_manager',
   },
   {
     key: 'catalog.print_limits',
@@ -1204,6 +1278,444 @@ export const SETTINGS: readonly SettingSeed[] = [
     confirmation: 'proposed',
     ownerRole: 'sales_manager',
   },
+  {
+    key: 'agent.margin_alert_pct',
+    valueType: 'percent',
+    value: '30.00',
+    description:
+      'D-464 C-Level is alerted when an order’s agent commission exceeds this % of its gross margin; the commission is never reduced (owner 2026-11-01)',
+    decisions: ['D-464'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'agents.ended_record_access_years',
+    valueType: 'integer',
+    value: 5,
+    valueSchema: { minimum: 5, maximum: 10 },
+    description:
+      'D-467 years after an agent ended during which they still read their commission statements and download ' +
+      'their 50 ทวิ (withholding certificates) in the agent zone; everything else is refused. 5 = the tax record ' +
+      'retention (Revenue Code s.87/3), 5–10',
+    decisions: ['D-467'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'agent.deal_protection_days',
+    valueType: 'integer',
+    value: 90,
+    valueSchema: { minimum: 30, maximum: 365 },
+    description:
+      'D-468 (PLAN A-11) days a deal registration protects the lead from other agents and staff assignment and keeps ' +
+      'its rate lock open for new orders; never a rate cut',
+    decisions: ['D-468'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'agent.deal_registration_threshold',
+    valueType: 'money',
+    value: '500000.00',
+    description:
+      'D-468 (PLAN A-11) a quote whose commission base (before VAT, excl. shipping) reaches this registers its deal ' +
+      'automatically; smaller ones on the agent’s request; call-off agreements always',
+    decisions: ['D-468'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'agents.pilot',
+    valueType: 'json',
+    value: { enabled: false, userIds: [] },
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'userIds'],
+      properties: {
+        enabled: { type: 'boolean' },
+        userIds: {
+          type: 'array',
+          maxItems: 200,
+          uniqueItems: true,
+          items: {
+            type: 'string',
+            pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+          },
+        },
+      },
+    },
+    description:
+      'P7 pilot switch (D-466 pilot list): while the feature flag agents.programme is off, the customer accounts listed ' +
+      'here (public ids) may apply to the agent programme; everyone else, and every anonymous visitor, sees the waiting ' +
+      'list. Off and empty until Sales starts the pilot (PLAN §4: 10–20 invited agents for 60 days)',
+    decisions: ['D-466'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'agents.card_scan_retention_days',
+    valueType: 'integer',
+    value: 7,
+    valueSchema: { minimum: 1, maximum: 30 },
+    description:
+      'D-468 days a business-card photo uploaded for the agent card scan is kept before it is deleted (PDPA: the card ' +
+      'holder’s contact data; nothing is saved from it until the agent registers the lead)',
+    decisions: ['D-468'],
+    confirmation: 'proposed',
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'agents.follow_up_quiet_hours',
+    valueType: 'time_of_day_window',
+    value: { from: '21:00', to: '08:00', timezone: 'Asia/Bangkok' },
+    description:
+      'D-468 the quiet hours of the agent follow-up reminders (push / LINE / e-mail): a reminder due inside them ' +
+      'waits until they end (PLAN Phase 3, 21:00–08:00 Asia/Bangkok)',
+    decisions: ['D-468'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'sales.first_response_hours',
+    valueType: 'integer',
+    value: 4,
+    valueSchema: { minimum: 1, maximum: 72 },
+    description:
+      'D-469 working hours to the first response of an inbound sales enquiry, counted every day inside ' +
+      'calendar.business_hours (P-05: the team replies within 4 working hours, daily 09:00–18:00); a breach alerts ' +
+      'the sales managers',
+    decisions: ['D-469'],
+    confirmation: 'proposed',
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'sales.assignment_mode',
+    valueType: 'enum',
+    value: 'manual',
+    valueSchema: { enum: ['manual', 'round_robin'] },
+    description:
+      'D-469 how new inbound sales enquiries reach reps: manual (a manager assigns) or round_robin (the active rep ' +
+      'with the fewest open enquiries below sales.max_open_per_rep, then the least recently assigned)',
+    decisions: ['D-469'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'sales.max_open_per_rep',
+    valueType: 'integer',
+    value: null,
+    unset: true,
+    valueSchema: { minimum: 1, maximum: 1000 },
+    description:
+      'D-469 open inbound enquiries a rep may hold before round robin skips them; not seeded — no cap until the ' +
+      'Sales Manager sets one',
+    decisions: ['D-469'],
+    confirmation: 'pending_business',
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'sales.discount_approval_hours',
+    valueType: 'integer',
+    value: 4,
+    valueSchema: { minimum: 1, maximum: 48 },
+    description:
+      'D-470 working hours (every day inside calendar.business_hours, P-05) a discount approval waits before it ' +
+      'escalates one level and the next level is told',
+    decisions: ['D-470'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'sales.discount_authority',
+    valueType: 'json',
+    value: { repMaxPct: '3.00', managerMaxPct: '8.00', repMaxAmount: null, managerMaxAmount: null },
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['repMaxPct', 'managerMaxPct', 'repMaxAmount', 'managerMaxAmount'],
+      properties: {
+        repMaxPct: { type: 'string', pattern: '^\\d{1,2}(\\.\\d{1,2})?$' },
+        managerMaxPct: { type: 'string', pattern: '^\\d{1,2}(\\.\\d{1,2})?$' },
+        repMaxAmount: { type: ['string', 'null'], pattern: '^\\d{1,12}(\\.\\d{1,2})?$' },
+        managerMaxAmount: { type: ['string', 'null'], pattern: '^\\d{1,12}(\\.\\d{1,2})?$' },
+      },
+    },
+    description:
+      'D-470 discount approval matrix (PLAN A-12): a rep decides up to repMaxPct (3 %), a sales manager up to ' +
+      'managerMaxPct (8 %) while the gross margin stays at or above margin.floor_pct, above (or below the floor) ' +
+      'C-Level; optional discount-amount caps per level (null = none, no decision gives one); negotiation-heavy ' +
+      'customers go one level up',
+    decisions: ['D-470'],
+    ownerRole: 'c_level',
+  },
+  {
+    key: 'sales.negotiation_heavy',
+    valueType: 'json',
+    value: { minRounds: 2, minQuotes: 2, lastQuotes: 5 },
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['minRounds', 'minQuotes', 'lastQuotes'],
+      properties: {
+        minRounds: { type: 'integer', minimum: 2, maximum: 10 },
+        minQuotes: { type: 'integer', minimum: 1, maximum: 20 },
+        lastQuotes: { type: 'integer', minimum: 1, maximum: 50 },
+      },
+    },
+    description:
+      'D-470 a customer is "เจรจาราคาสูง" (negotiation-heavy) when at least minRounds discount rounds were asked on ' +
+      'at least minQuotes of their last lastQuotes quotations (2 on 2 of 5); it raises the approval level by one',
+    decisions: ['D-470'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'margin.floor_pct',
+    valueType: 'json',
+    value: { default: '10.00', byProductClass: {} },
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['default', 'byProductClass'],
+      properties: {
+        default: { type: 'string', pattern: '^\\d{1,2}(\\.\\d{1,2})?$' },
+        byProductClass: { type: 'object', additionalProperties: { type: 'string' } },
+      },
+    },
+    description:
+      'D-470 walk-away gross margin % of the discount desk by product class (product category code); default ' +
+      'copied from the D-012 margin floor (10 %), no class has its own until C-Level sets one',
+    decisions: ['D-470', 'D-012'],
+    ownerRole: 'c_level',
+  },
+  {
+    key: 'finance.cost_of_capital_annual_pct',
+    valueType: 'percent',
+    value: '7.00',
+    description:
+      'D-470 annual cost of capital behind the credit cost estimate of a deal (PLAN §7, owner agreed 2026-11-01): ' +
+      'Σ cash out to the factory × this % × days until the customer pays ÷ 365 — a management figure, never posted',
+    decisions: ['D-470'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'finance.bad_debt_provision_pct',
+    valueType: 'json',
+    value: null,
+    unset: true,
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['byGrade'],
+      properties: { byGrade: { type: 'object', additionalProperties: { type: 'string' } } },
+    },
+    description:
+      'D-470 bad-debt provision % of net revenue by customer credit grade (credit = a company with approved credit ' +
+      'terms; customers paying before production carry none); not seeded — no decision gives a rate, the waterfall ' +
+      'shows "not set" until Finance sets it',
+    decisions: ['D-470'],
+    confirmation: 'pending_business',
+    ownerRole: 'finance_manager',
+  },
+  // --- D-472 management P&L planner
+  {
+    key: 'pnl.line_catalogue',
+    valueType: 'json',
+    value: PNL_LINE_CATALOGUE_SEED,
+    valueSchema: PNL_LINE_CATALOGUE_SCHEMA,
+    description:
+      'D-472 the management P&L lines: labels, tooltips (definition, formula, source, how to fill — from ' +
+      'PNL-LINES.md) and the GL accounts behind each line, mapped by the accountant; a line without an account is ' +
+      'entered by hand. Seeded mapping from the chart of accounts as seeded (proposed); salaries, rent & utilities, ' +
+      'software & cloud, professional fees and finance cost have no account yet',
+    decisions: ['D-472'],
+    confirmation: 'proposed',
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'pnl.forecast_rules',
+    valueType: 'json',
+    value: PNL_FORECAST_RULES_SEED,
+    valueSchema: PNL_FORECAST_RULES_SCHEMA,
+    description:
+      'D-472 how the P&L planner fills forecast months: probability of an open lead per pipeline stage (new 10, ' +
+      'contacted 20, quoted 40, negotiating 60 %), the weighted pipeline spread over 3 months, a 3-month trailing ' +
+      'window for ratios and averages, repeat customers = revenue in 2 of the 3 months (proposed)',
+    decisions: ['D-472'],
+    confirmation: 'proposed',
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'tax.cit_rates',
+    valueType: 'json',
+    value: CIT_RATES_SEED,
+    valueSchema: CIT_RATES_SCHEMA,
+    description:
+      'D-472 corporate income tax table of the P&L estimate: 20 %, or the SME bands (0 % to 300,000, 15 % to ' +
+      '3,000,000, 20 % above) when paid-up capital ≤ 5,000,000 and revenue ≤ 30,000,000; the company paid-up capital ' +
+      'is entered by the accountant (null = the standard rate) — always labelled ประมาณการ',
+    decisions: ['D-472'],
+    confirmation: 'pending_cpa',
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'sales.scoring_rules',
+    valueType: 'json',
+    value: SCORING_RULES_SEED,
+    valueSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: [
+        'base',
+        'inboundSource',
+        'leadSource',
+        'companyEmailDomain',
+        'freeEmailDomain',
+        'freeEmailDomains',
+        'taxIdPresent',
+        'quantityBands',
+        'valueBands',
+        'recencyBands',
+        'repeatSignals',
+      ],
+      properties: {
+        base: { type: 'integer', minimum: -100, maximum: 100 },
+        inboundSource: {
+          type: 'object',
+          additionalProperties: { type: 'integer', minimum: -100, maximum: 100 },
+        },
+        leadSource: {
+          type: 'object',
+          additionalProperties: { type: 'integer', minimum: -100, maximum: 100 },
+        },
+        companyEmailDomain: { type: 'integer', minimum: -100, maximum: 100 },
+        freeEmailDomain: { type: 'integer', minimum: -100, maximum: 100 },
+        freeEmailDomains: {
+          type: 'array',
+          maxItems: 200,
+          items: { type: 'string', pattern: '^[a-z0-9.-]+$' },
+        },
+        taxIdPresent: { type: 'integer', minimum: -100, maximum: 100 },
+        quantityBands: {
+          type: 'array',
+          maxItems: 10,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['min', 'points'],
+            properties: {
+              min: { type: 'integer', minimum: 1 },
+              points: { type: 'integer', minimum: -100, maximum: 100 },
+            },
+          },
+        },
+        valueBands: {
+          type: 'array',
+          maxItems: 10,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['min', 'points'],
+            properties: {
+              min: { type: 'string', pattern: '^\\d{1,12}(\\.\\d{1,2})?$' },
+              points: { type: 'integer', minimum: -100, maximum: 100 },
+            },
+          },
+        },
+        recencyBands: {
+          type: 'array',
+          maxItems: 10,
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['maxDays', 'points'],
+            properties: {
+              maxDays: { type: 'integer', minimum: 0, maximum: 365 },
+              points: { type: 'integer', minimum: -100, maximum: 100 },
+            },
+          },
+        },
+        repeatSignals: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['min', 'points'],
+          properties: {
+            min: { type: 'integer', minimum: 2 },
+            points: { type: 'integer', minimum: -100, maximum: 100 },
+          },
+        },
+      },
+    },
+    description:
+      'D-471 the lead score 0–100 of inbound items and leads (staff see the top 3 reasons, agents the score of their ' +
+      'own leads only): base + points by source, company e-mail domain vs free webmail, tax id present, quantity and ' +
+      'value bands, recency of the last signal, repeat signals, clamped to 0–100. Proposed weights; repeat visits to ' +
+      'pricing pages are not scored (PDPA purpose limitation)',
+    decisions: ['D-471'],
+    confirmation: 'proposed',
+    ownerRole: 'sales_manager',
+  },
+  // --- Automatic lead capture (D-471, agent portal Phase 5): each source behind its own flag, off until Sales opens it.
+  {
+    key: 'capture.studio_idle_enabled',
+    valueType: 'boolean',
+    value: false,
+    description:
+      'D-471 a signed-in customer with a saved studio design not ordered within capture.studio_idle_days becomes an ' +
+      'inbound sales item "ออกแบบแล้วยังไม่สั่ง" — only with granted marketing consent and never for a contact ' +
+      'attributed to an agent or a rep; designs idle before the switch-on date are never captured (off until Sales ' +
+      'opens it)',
+    decisions: ['D-471'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'capture.studio_idle_days',
+    valueType: 'integer',
+    value: 3,
+    valueSchema: { minimum: 1, maximum: 30 },
+    description:
+      'D-471 days a saved studio design waits without an order before it is captured (PROMPT Phase 5: 3 days)',
+    decisions: ['D-471'],
+    confirmation: 'proposed',
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'capture.dieline_download_enabled',
+    valueType: 'boolean',
+    value: false,
+    description:
+      'D-471 a free dieline download by a signed-in non-customer (no order yet) creates or refreshes an inbound ' +
+      'sales item — only with granted marketing consent and never for a contact attributed to an agent; the download ' +
+      'itself stays free either way (off until Sales opens it)',
+    decisions: ['D-471'],
+    ownerRole: 'sales_manager',
+  },
+  {
+    key: 'tax.pit_brackets',
+    valueType: 'json',
+    value: PIT_BRACKETS_SEED,
+    description:
+      'D-465 personal income tax bands (Revenue Code s.48(1)) for the progressive withholding on agent commission (s.50(1))',
+    decisions: ['D-465'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'tax.wht_40_2.expense_rate',
+    valueType: 'decimal',
+    value: '0.50',
+    description: 'D-465 expense deduction rate on s.40(2) income (50 %) in the progressive withholding',
+    decisions: ['D-465'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'tax.wht_40_2.expense_cap',
+    valueType: 'money',
+    value: '100000.00',
+    description:
+      'D-465 cap of the s.40(2) expense deduction (combined with s.40(1)) in the progressive withholding',
+    decisions: ['D-465'],
+    ownerRole: 'finance_manager',
+  },
+  {
+    key: 'tax.wht_40_2.personal_allowance',
+    valueType: 'money',
+    value: '60000.00',
+    description: 'D-465 personal allowance used for an agent without an accepted ล.ย.01',
+    decisions: ['D-465'],
+    ownerRole: 'finance_manager',
+  },
 
   // --- B2B (D-121, D-122)
   {
@@ -1553,6 +2065,18 @@ export const SETTINGS: readonly SettingSeed[] = [
     valueSchema: { minimum: 600, maximum: 900 },
     description: 'D-063 / ADR-0004 access-token lifetime in seconds (contract §4: 10–15 minutes)',
     decisions: ['D-063'],
+    confirmation: 'proposed',
+  },
+  {
+    key: 'auth.handoff_code_ttl_seconds',
+    valueType: 'integer',
+    value: 60,
+    valueSchema: { minimum: 30, maximum: 120 },
+    description:
+      'D-467 how long a one-time code that moves a signed-in customer from the storefront to the agent zone ' +
+      '(agent.getpack.co) stays valid, in seconds; single use, bound to the device. A technical / security limit, ' +
+      'not a business value: 60 (PLAN A-08), 30–120',
+    decisions: ['D-467'],
     confirmation: 'proposed',
   },
   {
@@ -2171,6 +2695,17 @@ export const SETTINGS: readonly SettingSeed[] = [
     description: 'D-203 / D-271 dieline downloads a signed-in customer may take in any 60 seconds',
     decisions: ['D-203', 'D-271'],
     ownerRole: 'superadmin',
+  },
+  {
+    key: 'dielines.anonymous_free_downloads',
+    valueType: 'integer',
+    value: 1,
+    valueSchema: { minimum: 0, maximum: 5 },
+    description:
+      'D-471 free dieline downloads a browser may take without signing in (counted by the SHA-256 of its device id); ' +
+      'from the next one a free sign-in is asked — never a payment. 0 = sign in for every download (before D-471)',
+    decisions: ['D-471', 'D-271'],
+    ownerRole: 'marketing',
   },
 
   // --- Structure Advisor (U2.2, D-237): definition only — not seeded in production; the advisor answers
