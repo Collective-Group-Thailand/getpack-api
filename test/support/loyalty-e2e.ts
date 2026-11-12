@@ -118,13 +118,32 @@ export async function scrubbedImage(ctx: CommerceApp, userId: bigint, stripped =
   return file.publicId;
 }
 
+/**
+ * The approved text of the marketing e-mail purpose: the reference seed has the purposes without texts (D-161), so the
+ * first suite that needs one writes a fake approved version (the e2e database is shared).
+ */
+export async function marketingConsentText(ctx: Pick<CommerceApp, 'prisma'>) {
+  const purpose = await ctx.prisma.consentPurpose.findFirstOrThrow({ where: { key: 'marketing_email' } });
+  const where = { purposeId: purpose.id, status: 'approved' as const };
+  const version =
+    (await ctx.prisma.consentPurposeVersion.findFirst({ where, orderBy: { versionNo: 'desc' } })) ??
+    (await ctx.prisma.consentPurposeVersion.create({
+      data: {
+        ...where,
+        versionNo: 1,
+        effectiveFrom: new Date(Date.now() - 86_400_000),
+        decidedAt: new Date(),
+        textTh: '[E2E] ข้อความทดสอบ (fake)',
+        textEn: '[E2E] test text (fake)',
+        reason: 'e2e (fake)',
+      },
+    }));
+  return { purpose, version };
+}
+
 /** Grants the marketing consent on e-mail (D-144) so marketing messages and the win-back lot may reach the customer. */
 export async function grantMarketing(ctx: CommerceApp, userId: bigint) {
-  const purpose = await ctx.prisma.consentPurpose.findFirstOrThrow({ where: { key: 'marketing_email' } });
-  const version = await ctx.prisma.consentPurposeVersion.findFirstOrThrow({
-    where: { purposeId: purpose.id, status: 'approved' },
-    orderBy: { versionNo: 'desc' },
-  });
+  const { purpose, version } = await marketingConsentText(ctx);
   await ctx.prisma.consentRecord.create({
     data: {
       userId,
@@ -133,6 +152,65 @@ export async function grantMarketing(ctx: CommerceApp, userId: bigint) {
       granted: true,
       source: 'web',
       recordedAt: new Date(),
+    },
+  });
+}
+
+/**
+ * Moves an order's dates into the past (test only: the snapshot trigger keeps `created_at` write-once, so the update
+ * runs with triggers off, as `expireQuote` does).
+ */
+export async function backdateOrder(
+  ctx: CommerceApp,
+  orderPublicId: string,
+  dates: { createdAt: Date; completedAt?: Date; deliveredAt?: Date },
+): Promise<void> {
+  await ctx.prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = replica`);
+    await tx.$executeRawUnsafe(
+      `UPDATE orders SET created_at = $2::timestamptz, completed_at = COALESCE($3::timestamptz, completed_at),
+              delivered_at = COALESCE($4::timestamptz, delivered_at)
+        WHERE public_id = $1::uuid`,
+      orderPublicId,
+      dates.createdAt,
+      dates.completedAt ?? null,
+      dates.deliveredAt ?? null,
+    );
+  });
+}
+
+/**
+ * An approved proof of `sha256` on an order, written directly (the artwork flow is artwork.e2e's business): a SKU is the
+ * product, its configuration and the approved artwork (D-288), so orders sharing `sha256` form one SKU.
+ */
+export async function approvedProof(ctx: CommerceApp, orderPublicId: string, sha256: Buffer): Promise<void> {
+  const order = await ctx.prisma.order.findUniqueOrThrow({ where: { publicId: orderPublicId } });
+  const prepress = await ctx.prisma.user.findFirstOrThrow({ where: { email: 'prepress@example.invalid' } });
+  const file = await ctx.prisma.fileObject.create({
+    data: {
+      bucket: 'e2e',
+      storageKey: `e2e/proof/${randomUUID()}.pdf`,
+      originalName: 'proof.pdf',
+      mimeType: 'application/pdf',
+      sizeBytes: 1234n,
+      uploadStatus: 'uploaded',
+      scanStatus: 'clean',
+      createdById: prepress.id,
+      purpose: 'image',
+    },
+  });
+  await ctx.prisma.proof.create({
+    data: {
+      orderId: order.id,
+      versionNo: 1,
+      proofFileId: file.id,
+      preparedById: prepress.id,
+      status: 'approved',
+      decidedAt: new Date(),
+      decidedByUserId: order.customerUserId,
+      decisionChannel: 'web',
+      approvedFileId: file.id,
+      approvedFileSha256: new Uint8Array(sha256),
     },
   });
 }

@@ -272,7 +272,7 @@ describe('loyalty P2 earn (e2e)', () => {
     });
     // The checkout preview offers the bonus and never computes it with no method declared.
     await cartWith(ctx, fixture, qr.token, postcode);
-    const preview = await as(ctx, qr.token).post('/v1/store/checkout/preview', {}).expect(200);
+    const preview = await as(ctx, qr.token).post('/v1/store/checkout/actions/preview', {}).expect(200);
     expect(preview.body.points).toMatchObject({
       paymentBonus: { multiplier: '1.20' },
       multipliers: expect.objectContaining({ paymentMethod: '1.00' }),

@@ -53,6 +53,16 @@ describe('surveys (e2e)', () => {
         min: 1,
         max: 5,
       },
+      {
+        key: 'channel',
+        kind: 'single',
+        label: { th: 'รู้จักเราจากที่ไหน', en: 'How did you find us' },
+        required: false,
+        options: [
+          { key: 'search', label: { th: 'ค้นหา', en: 'Search' } },
+          { key: 'friend', label: { th: 'เพื่อนแนะนำ', en: 'A friend' } },
+        ],
+      },
       { key: 'comment', kind: 'text', label: { th: 'ความเห็น', en: 'Comment' }, required: false },
     ],
   });
@@ -68,8 +78,12 @@ describe('surveys (e2e)', () => {
     await as(ctx, marketing)
       .post(`/v1/admin/surveys/templates/${created.body.id}/actions/publish`)
       .expect(200);
+    const published = await as(ctx, marketing)
+      .get(`/v1/admin/surveys/templates/${created.body.id}`)
+      .expect(200);
     await as(ctx, marketing)
       .patch(`/v1/admin/surveys/templates/${created.body.id}`, { title: { th: 'ใหม่', en: 'New' } })
+      .set('If-Match', published.headers['etag'] as string)
       .expect(409);
     const next = await as(ctx, marketing)
       .post(`/v1/admin/surveys/templates/${created.body.id}/actions/new-version`)
@@ -127,7 +141,8 @@ describe('surveys (e2e)', () => {
       .get(`/v1/admin/surveys/templates/${t.publicId}/results`)
       .expect(200);
     expect(results.body.responses).toBeGreaterThanOrEqual(1);
-    expect(results.body.questions[0]).toMatchObject({ key: 'overall', average: expect.any(String) });
+    // Below 10 responses the results show counts only: no average, no free text (k-anonymity, D-491).
+    expect(results.body.questions[0]).toMatchObject({ key: 'overall', average: null });
     // Dismissed surveys earn nothing.
     const { token: dismisser, phone } = await customerToken(ctx, 303);
     const user = await userOf(ctx, phone);

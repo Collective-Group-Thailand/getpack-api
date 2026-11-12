@@ -11,6 +11,7 @@ import {
   foldingBackToRfq,
   foldingConfiguration,
   foldingReady,
+  makeSalesAgent,
   staffToken,
   uploadFile,
 } from '../support/commerce-e2e';
@@ -28,13 +29,8 @@ describe('agent lead management (e2e, D-468)', () => {
   let other: { token: string; phone: string };
   let leadId: string;
 
-  async function makeAgent(account: { phone: string }, code: string) {
-    const user = await ctx.prisma.user.findFirstOrThrow({ where: { phone: account.phone } });
-    const plan = await ctx.prisma.salesAgentPlan.findUniqueOrThrow({ where: { code: 'freelance_standard' } });
-    await ctx.prisma.salesAgent.create({
-      data: { userId: user.id, kind: 'freelance', code, planId: plan.id, legalName: `[E2E] ${code} (fake)` },
-    });
-  }
+  const makeAgent = (account: { phone: string }, code: string) =>
+    makeSalesAgent(ctx, account.phone, code, `[E2E] ${code} (fake)`);
 
   beforeAll(async () => {
     ctx = await bootFulfilmentApp();
@@ -119,7 +115,11 @@ describe('agent lead management (e2e, D-468)', () => {
     const token = /\/q\/([A-Za-z0-9_-]{43})$/.exec(created.body.shareUrl as string)![1]!;
     const opened = await request(ctx.server).get(`/v1/store/quotes/shared/${token}`).expect(200);
     expect(opened.body.agentCode).toMatch(/^P3A/);
-    expect(JSON.stringify(created.body)).not.toMatch(/buyCost|marginPct|selectedFactory|internal"/);
+    // The staff option's cost breakdown (`QuoteInternalDto`: buyPrice, marginPct, belowMarginFloor) never reaches an
+    // agent; `sizes.internal` is the inside size of the box, not a cost.
+    expect(JSON.stringify(created.body)).not.toMatch(
+      /buyCost|buyPrice|marginPct|belowMarginFloor|selectedFactory/,
+    );
     const after = await as(ctx, agent.token).get(`/v1/store/agent/quotes/${created.body.id}`).expect(200);
     expect(after.body.status).toBe('opened');
 

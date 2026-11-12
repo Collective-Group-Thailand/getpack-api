@@ -10,7 +10,16 @@ import {
   postcodes,
   seedShipping,
 } from '../support/commerce-e2e';
-import { cartWith, checkout, complete, DAY, grantMarketing, payAll, userOf } from '../support/loyalty-e2e';
+import {
+  backdateOrder,
+  cartWith,
+  checkout,
+  complete,
+  DAY,
+  grantMarketing,
+  payAll,
+  userOf,
+} from '../support/loyalty-e2e';
 
 /**
  * Win-back (API-CHANGES-P2.md "Lifecycle", D-493): a customer silent for 90 days with marketing consent gets a
@@ -43,9 +52,9 @@ describe('win-back (e2e)', () => {
     const { groupId, orderId } = await checkout(ctx, token);
     await payAll(ctx, groupId);
     await complete(ctx, orderId);
-    await ctx.prisma.order.update({
-      where: { publicId: orderId },
-      data: { createdAt: new Date(Date.now() - 100 * DAY), completedAt: new Date(Date.now() - 95 * DAY) },
+    await backdateOrder(ctx, orderId, {
+      createdAt: new Date(Date.now() - 100 * DAY),
+      completedAt: new Date(Date.now() - 95 * DAY),
     });
     return user;
   }

@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 
+import { CONSENT_PURPOSES } from '../../prisma/seed/data/reference';
 import { UAT_FACTORY_CODE } from '../../prisma/seed/uat/uat-catalog';
 import { UAT_PRODUCTS, UAT_STOCK_PRODUCTS } from '../../prisma/seed/uat/uat-data';
 import { seedUat } from '../../prisma/seed/uat/uat-seed';
@@ -32,7 +33,7 @@ describe('UAT rehearsal seed (PostgreSQL 18)', () => {
       uat_catalog_products: UAT_PRODUCTS.length,
       uat_stock_products: UAT_STOCK_PRODUCTS.length,
       uat_people: 8,
-      uat_consent_texts: 7,
+      uat_consent_texts: CONSENT_PURPOSES.length,
     });
     expect(await seedUat(prisma, erpPrisma, {})).toEqual({});
     // Every consent purpose has an approved, effective placeholder text (consents can be recorded).

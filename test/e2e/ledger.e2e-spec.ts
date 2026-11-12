@@ -220,9 +220,10 @@ describe('ledger core (e2e, B5.1)', () => {
       .expect(200);
     const entry = (list.body.data as Journal[]).find((j) => j.postingRule === 'P10A')!;
     expect(entry).toMatchObject({ kind: 'auto', status: 'posted' });
+    // 40 points × THB 2.50 at the expected redemption rate of 60 % (D-480).
     expect(entry.lines.map((l) => [l.accountCode, l.debit, l.credit])).toEqual([
-      ['6120', '100.00', '0.00'],
-      ['2330', '0.00', '100.00'],
+      ['6120', '60.00', '0.00'],
+      ['2330', '0.00', '60.00'],
     ]);
     const byEvent = await as(ctx, auditor)
       .get(

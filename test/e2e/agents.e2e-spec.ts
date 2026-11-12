@@ -4,6 +4,7 @@ import { systemActor } from '@common/context/actor';
 import { bangkokDate, startOfBangkokMonth } from '@common/time/bangkok';
 import { AgentCommissionsService } from '@modules/agents/agent-commissions.service';
 import { AgentStatementsService } from '@modules/agents/agent-statements.service';
+import { PIT_BRACKETS_SEED } from '@modules/agents/agent-wht';
 import { OrdersService } from '@modules/orders/orders.service';
 import { PaymentSchedulesService } from '@modules/payment-schedules/payment-schedules.service';
 import { FeatureFlagsService } from '@platform/feature-flags/feature-flags.service';
@@ -18,6 +19,7 @@ import {
   placeOrder,
   postcodes,
   seedShipping,
+  setSetting,
   staffToken,
   uploadFile,
 } from '../support/commerce-e2e';
@@ -360,11 +362,17 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
       .set('If-Match', detail.headers['etag'] as string)
       .set('Idempotency-Key', randomUUID())
       .expect(403);
+    // D-465: an individual's withholding is progressive (s.50(1)); a commission this small sits under the personal
+    // allowance and the 0 % band, so the test taxes it from the first baht (5 %, no allowance) for this approval only.
+    await setSetting(ctx, 'tax.wht_40_2.personal_allowance', '0.00');
+    await setSetting(ctx, 'tax.pit_brackets', [{ upTo: null, ratePct: '5' }]);
     const approved = await as(ctx, financeManager)
       .post(`/v1/admin/agent-statements/${statement.id}/actions/approve`)
       .set('If-Match', detail.headers['etag'] as string)
       .set('Idempotency-Key', randomUUID())
       .expect(200);
+    await setSetting(ctx, 'tax.wht_40_2.personal_allowance', '60000.00');
+    await setSetting(ctx, 'tax.pit_brackets', PIT_BRACKETS_SEED);
     expect(approved.body).toMatchObject({ status: 'approved', vendorInvoiceId: expect.any(String) });
     const payable = await ctx.prisma.payableItem.findFirstOrThrow({
       where: { vendorInvoice: { publicId: approved.body.vendorInvoiceId } },
@@ -377,7 +385,7 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
       }),
     ).toBeGreaterThan(0);
 
-    // Paid by a payout run; 3 % withheld on ภ.ง.ด.1 (D-421).
+    // Paid by a payout run; the withholding decided at approval (D-465) on ภ.ง.ด.1 (D-421).
     const vendor = await ctx.prisma.vendor.findUniqueOrThrow({ where: { publicId: agent.vendorId } });
     await ctx.prisma.payableItem.update({
       where: { id: payable.id },
@@ -386,7 +394,9 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
     await activeVendorAccount(ctx, vendor.id, `88${String(ctx.run).padStart(8, '0')}`);
     const run = await payVendors(ctx, { finance, chief }, (await companyAccount(ctx)).id, [agent.vendorId]);
     const item = run.items[0]!;
-    expect(item.whtAmount).toBe((Number(expected) * 0.03).toFixed(2));
+    expect(payable.whtCommissionFixed).not.toBeNull();
+    expect(Number(item.whtAmount)).toBeGreaterThan(0);
+    expect(item.whtAmount).toBe(payable.whtCommissionFixed!.toFixed(2));
     const certificate = await ctx.prisma.whtCertificate.findFirstOrThrow({ where: { vendorId: vendor.id } });
     expect(certificate).toMatchObject({ form: 'pnd1', incomeTypeCode: 'commission' });
     const mine = await as(ctx, agent.token).get(`/v1/store/agent/statements/${statement.id}`).expect(200);
@@ -603,9 +613,10 @@ describe('sales agents (e2e, D-416 – D-423)', () => {
     ).body as { data: { client: string; current: boolean }[] };
     expect(after.data.find((s) => s.current)?.client).toBe('agent');
 
-    // Notification choices: 18 rows, e-mail of payment / tax records locked.
+    // Notification choices: 24 rows (8 events × 3 channels since P3's quote_opened and follow_up_due), e-mail of
+    // payment / tax records locked.
     const prefs = await as(ctx, zone).get('/v1/store/agent/notification-preferences').expect(200);
-    expect(prefs.body.items).toHaveLength(18);
+    expect(prefs.body.items).toHaveLength(24);
     const locked = await as(ctx, zone)
       .put('/v1/store/agent/notification-preferences', {
         items: [{ event: 'payout_paid', channel: 'email', enabled: false }],

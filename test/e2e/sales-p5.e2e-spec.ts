@@ -6,9 +6,11 @@ import {
   bootCommerceApp,
   type CommerceApp,
   customerToken,
+  makeSalesAgent,
   setSetting,
   staffToken,
 } from '../support/commerce-e2e';
+import { marketingConsentText } from '../support/loyalty-e2e';
 
 /**
  * Phase 5 of the agent portal (D-471): automatic lead capture (studio designs not ordered, dieline downloads by
@@ -23,21 +25,7 @@ describe('automatic lead capture and scoring (e2e, D-471)', () => {
   let buyerId: bigint;
 
   async function grantMarketing(userId: bigint, granted: boolean) {
-    const purpose = await ctx.prisma.consentPurpose.findUniqueOrThrow({ where: { key: 'marketing_email' } });
-    let version = await ctx.prisma.consentPurposeVersion.findFirst({
-      where: { purposeId: purpose.id, status: 'approved' },
-    });
-    version ??= await ctx.prisma.consentPurposeVersion.create({
-      data: {
-        purposeId: purpose.id,
-        versionNo: 1,
-        effectiveFrom: new Date(Date.now() - 86_400_000),
-        status: 'approved',
-        textTh: '[E2E] ข้อความทดสอบ (fake)',
-        textEn: '[E2E] test text (fake)',
-        reason: 'e2e (fake)',
-      },
-    });
+    const { purpose, version } = await marketingConsentText(ctx);
     await ctx.prisma.consentRecord.create({
       data: { userId, purposeId: purpose.id, purposeVersionId: version.id, granted, source: 'web' },
     });
@@ -90,26 +78,23 @@ describe('automatic lead capture and scoring (e2e, D-471)', () => {
 
   it('keeps an agent’s contact out of the company pool and gives the agent the score only', async () => {
     const agentUser = await customerToken(ctx, 52);
-    const user = await ctx.prisma.user.findFirstOrThrow({ where: { phone: agentUser.phone } });
-    const plan = await ctx.prisma.salesAgentPlan.findUniqueOrThrow({ where: { code: 'freelance_standard' } });
-    await ctx.prisma.salesAgent.create({
-      data: {
-        userId: user.id,
-        kind: 'freelance',
-        code: `P5A${ctx.run}`.slice(0, 10).toUpperCase(),
-        planId: plan.id,
-        legalName: '[E2E] P5 (fake)',
-      },
-    });
-    const contact = await customerToken(ctx, 53);
-    const contactId = (await ctx.prisma.user.findFirstOrThrow({ where: { phone: contact.phone } })).id;
+    await makeSalesAgent(ctx, agentUser.phone, `P5A${ctx.run}`.slice(0, 10).toUpperCase(), '[E2E] P5 (fake)');
+    // The agent registers the contact while they are not a customer yet (existing customers are not leads, D-417),
+    // then the contact signs up with that phone (the phone `customerToken(ctx, 53)` uses).
+    const contactPhone = `+668${String(ctx.run * 10 + 53)
+      .padStart(8, '0')
+      .slice(-8)}`;
     await as(ctx, agentUser.token)
       .post('/v1/store/agent/leads', {
         kind: 'customer',
         contactName: 'คุณผู้มุ่งหวัง (fake)',
-        phone: contact.phone,
+        phone: contactPhone,
+        consentConfirmed: true,
       })
       .expect(201);
+    const contact = await customerToken(ctx, 53);
+    expect(contact.phone).toBe(contactPhone);
+    const contactId = (await ctx.prisma.user.findFirstOrThrow({ where: { phone: contact.phone } })).id;
     await grantMarketing(contactId, true);
     const capture = ctx.app.get(SalesCaptureService);
     expect(await ctx.prisma.withTx((tx) => capture.captureDieline(tx, contactId, 'PK-TE-05-C'))).toBe(

@@ -3,6 +3,7 @@ import { ROLES } from '@modules/iam/roles.catalog';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import { APPROVAL_POLICIES } from '../../prisma/seed/data/approval-policies';
+import { CONSENT_PURPOSES } from '../../prisma/seed/data/reference';
 import { SETTINGS } from '../../prisma/seed/data/settings';
 import { seedDev } from '../../prisma/seed/dev-seed';
 import { seedReference } from '../../prisma/seed/reference-seed';
@@ -34,7 +35,8 @@ describe('seeds (PostgreSQL 18)', () => {
       permissions: PERMISSIONS.length,
       settings: SETTINGS.length + 8,
       approval_policies: APPROVAL_POLICIES.length,
-      dev_staff_users: 16,
+      // One fake user per staff role.
+      dev_staff_users: ROLES.filter((r) => r.audience === 'staff').length,
       dev_customer_users: 1,
     });
 
@@ -189,7 +191,7 @@ describe('seeds (PostgreSQL 18)', () => {
       SELECT u.email, r.key AS role, ur.scope_type::text AS scope
         FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
        WHERE u.kind = 'staff'`);
-    expect(rows).toHaveLength(16);
+    expect(rows).toHaveLength(ROLES.filter((r) => r.audience === 'staff').length);
     for (const row of rows) {
       expect(row.email).toBe(`${row.role.replaceAll('_', '-')}@example.invalid`);
       expect(row.scope).toBe('platform');
@@ -199,7 +201,7 @@ describe('seeds (PostgreSQL 18)', () => {
   it('seeds the empty national calendar and consent purposes without texts (D-161, D-005)', async () => {
     expect(await count("business_calendars WHERE code = 'th_public'")).toBe(1);
     expect(await count('business_calendar_days')).toBe(0);
-    expect(await count('consent_purposes')).toBe(7);
+    expect(await count('consent_purposes')).toBe(CONSENT_PURPOSES.length);
     expect(await count('consent_purpose_versions')).toBe(0);
   });
 

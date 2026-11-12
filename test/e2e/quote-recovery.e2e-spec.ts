@@ -14,6 +14,7 @@ import {
   saveQuote,
   setSetting,
 } from '../support/commerce-e2e';
+import { marketingConsentText } from '../support/loyalty-e2e';
 
 const DAY_MS = 86_400_000;
 const ENABLED = { day1: 3, day2: 6, coupon: 'free_shipping', couponValidityDays: 7, enabled: true };
@@ -38,6 +39,7 @@ describe('quote recovery (e2e, P1.5)', () => {
     ctx = await bootCommerceApp();
     fixture = await foldingReady(ctx);
     recovery = ctx.app.get(QuoteRecoveryService);
+    await marketingConsentText(ctx);
   });
 
   afterAll(async () => {

@@ -304,6 +304,11 @@ describe('promotions admin (e2e, B3.3)', () => {
       grossAmount: '0.00',
       customers: 0,
       currency: 'THB',
+      // P1.5 deals surface (D-487): deal-page views, saves, code uses and agent referrals.
+      views: 0,
+      saves: 0,
+      uses: 0,
+      refAgents: [],
     });
   });
 

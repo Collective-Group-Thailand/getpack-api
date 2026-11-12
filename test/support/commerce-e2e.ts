@@ -5,6 +5,7 @@ import { type FakeObjectStorage } from '@integrations/s3/fake-object-storage';
 import { OBJECT_STORAGE } from '@integrations/s3/object-storage.port';
 import { type FakeSmsSender } from '@integrations/sms/fake-sms-sender';
 import { SMS_SENDER } from '@integrations/sms/sms-sender.port';
+import { PermissionResolver } from '@modules/iam/permission-resolver.service';
 import { type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { FeatureFlagsService } from '@platform/feature-flags/feature-flags.service';
@@ -37,13 +38,27 @@ export async function bootCommerceApp(): Promise<CommerceApp> {
   await app.listen(0, '127.0.0.1');
   const prisma = app.get(PrismaService);
   await seedDev(prisma, E2E_DEV_PASSWORD);
-  return {
+  const ctx: CommerceApp = {
     app,
     server: app.getHttpServer(),
     prisma,
     erpPrisma: app.get(ErpPrismaService),
     run: (Date.now() % 1_000_000) + Math.floor(Math.random() * 1000),
   };
+  await loyaltyRolledOut(ctx);
+  return ctx;
+}
+
+/**
+ * D-510: the reference seed starts the loyalty rollout at stage `internal` with empty allowlists, so no account is in
+ * the cohort. The e2e suites exercise the programme as it runs once rolled out (stage `all`); the rollout itself is
+ * covered by unit tests (D-511). Idempotent: one setting version for the shared e2e database.
+ */
+export async function loyaltyRolledOut(ctx: Pick<CommerceApp, 'app' | 'prisma'>): Promise<void> {
+  const current = await ctx.app.get(SettingsService).at('loyalty.rollout');
+  const value = current.value as unknown as Record<string, unknown>;
+  if (value['stage'] === 'all') return;
+  await setSetting(ctx, 'loyalty.rollout', { ...value, stage: 'all', percent: 0 });
 }
 
 export async function staffToken(ctx: CommerceApp, role: string): Promise<string> {
@@ -318,8 +333,34 @@ export async function setFlag(ctx: CommerceApp, key: string, enabled: boolean): 
   ctx.app.get(FeatureFlagsService).invalidate();
 }
 
+/**
+ * A sales agent row made directly (a fixture: approval is covered by agents.e2e) with the `sales_agent` role its approval
+ * grants, so the agent zone's `agent.self` permission holds (D-467).
+ */
+export async function makeSalesAgent(
+  ctx: CommerceApp,
+  phone: string,
+  code: string,
+  legalName: string,
+): Promise<void> {
+  const user = await ctx.prisma.user.findFirstOrThrow({ where: { phone } });
+  const plan = await ctx.prisma.salesAgentPlan.findUniqueOrThrow({ where: { code: 'freelance_standard' } });
+  await ctx.prisma.salesAgent.create({
+    data: { userId: user.id, kind: 'freelance', code, planId: plan.id, legalName },
+  });
+  const role = await ctx.prisma.role.findUniqueOrThrow({ where: { key: 'sales_agent' } });
+  await ctx.prisma.userRole.create({
+    data: { userId: user.id, roleId: role.id, scopeType: 'platform', reason: 'e2e (fake)' },
+  });
+  await ctx.app.get(PermissionResolver).invalidate(user.id);
+}
+
 /** A new approved version of a setting, effective now (test fixture: the admin flow is covered elsewhere). */
-export async function setSetting(ctx: CommerceApp, key: string, value: unknown): Promise<void> {
+export async function setSetting(
+  ctx: Pick<CommerceApp, 'app' | 'prisma'>,
+  key: string,
+  value: unknown,
+): Promise<void> {
   const setting = await ctx.prisma.setting.findFirstOrThrow({ where: { key, scopeType: 'platform' } });
   const last = await ctx.prisma.settingVersion.findFirst({
     where: { settingId: setting.id },

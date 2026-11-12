@@ -73,6 +73,7 @@ describe('deals surface (e2e, P1.5 + P2)', () => {
       benefit?: Record<string, unknown>;
       startsAt?: string;
       endsAt?: string | null;
+      stackGroup?: string;
     } = {},
   ) {
     const kind = opts.kind ?? 'coupon';
@@ -86,6 +87,7 @@ describe('deals surface (e2e, P1.5 + P2)', () => {
         endsAt: opts.endsAt ?? null,
         conditions: opts.conditions ?? { productTypeCodes: ['folding_carton'] },
         benefit: opts.benefit ?? { type: 'percent', pct: '5', maxAmount: '100.00' },
+        ...(opts.stackGroup ? { stackGroup: opts.stackGroup } : {}),
       })
       .expect(201);
     const id = promo.body.id as string;
@@ -424,6 +426,8 @@ describe('deals surface (e2e, P1.5 + P2)', () => {
       kind: 'automatic',
       visibility: 'hidden',
       conditions: { productTypeCodes: ['folding_carton'], cartProductTypeCountGte: 2 },
+      // A bundle pairs with stack group `bundle` (D-494).
+      stackGroup: 'bundle',
     });
     const plain = await deal('notbundle', { kind: 'automatic' });
     const { token } = await customerToken(ctx, 23);

@@ -160,10 +160,19 @@ describe('loyalty points (e2e, B3.4)', () => {
 
     const order = await ctx.prisma.order.findUniqueOrThrow({ where: { publicId: orderId } });
     const base = await loyalty.earnBase(ctx.prisma, order.id);
-    const expected = new MoneyDecimal(base.toString()).div(500).floor().toNumber();
     const earn = await ctx.prisma.pointsEntry.findFirstOrThrow({
       where: { orderId: order.id, entryType: 'earn_order' },
     });
+    // 1 point per THB 500, at the order's multipliers: paid by bank-transfer slip only → ×1.20 (D-490, D-495).
+    const multipliers = (earn.meta as { multipliers: { paymentMethod: string; combined: string } })
+      .multipliers;
+    expect(multipliers.paymentMethod).toBe('1.20');
+    const expected = new MoneyDecimal(base.toString())
+      .div(500)
+      .floor()
+      .mul(multipliers.combined)
+      .floor()
+      .toNumber();
     expect(earn).toMatchObject({ status: 'pending', points: expected });
     expect(earn.availableAt!.getTime()).toBeGreaterThan(Date.now() + 6 * DAY);
     expect((await as(ctx, token).get('/v1/store/loyalty').expect(200)).body.pendingPoints).toBe(expected);
@@ -528,7 +537,7 @@ describe('loyalty points (e2e, B3.4)', () => {
       // Done tasks come last; the web owns copy and routes, so no title or href is sent.
       expect(list.tasks.slice(-4).every((t) => t.status === 'done')).toBe(true);
       expect(Object.keys(list.tasks[0]!).sort()).toEqual(
-        ['code', 'doneAt', 'heldReason', 'points', 'recommended', 'status'].sort(),
+        ['code', 'doneAt', 'heldReason', 'nextDueAt', 'points', 'recommended', 'status'].sort(),
       );
 
       // The partial unique index refuses a second one-off reward even past the service.
@@ -633,12 +642,13 @@ describe('loyalty points (e2e, B3.4)', () => {
     it('credits the 600th activity point and refuses the 601st with an audit note (D-476)', async () => {
       const { phone, token } = await customerToken(ctx, 25);
       const user = await userOf(phone);
-      // 592 bonus points this year (counted by the cap like any activity reward).
+      // 592 bonus points this year: a first-order bonus, which the cap counts like an activity reward (D-476, D-493).
       await ctx.prisma.withTx(async (tx) => {
         const bonus = await tx.pointsEntry.create({
           data: {
             userId: user.id,
             entryType: 'earn_bonus',
+            meta: { reason: 'first_order' },
             points: 592,
             pointValue: '2.500000',
             bahtValue: '1480.00',

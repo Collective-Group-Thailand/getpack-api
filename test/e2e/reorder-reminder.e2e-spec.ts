@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { LoyaltyLifecycleService } from '@modules/loyalty/lifecycle.service';
 import { ReorderRemindersService } from '@modules/loyalty/reorder-reminders.service';
 
@@ -13,7 +15,17 @@ import {
   seedShipping,
   staffToken,
 } from '../support/commerce-e2e';
-import { cartWith, checkout, complete, DAY, grantMarketing, payAll, userOf } from '../support/loyalty-e2e';
+import {
+  approvedProof,
+  backdateOrder,
+  cartWith,
+  checkout,
+  complete,
+  DAY,
+  grantMarketing,
+  payAll,
+  userOf,
+} from '../support/loyalty-e2e';
 
 /**
  * Reorder reminder and campaign (API-CHANGES-P2.md "Lifecycle", D-493, D-288): two orders of the same SKU predict a
@@ -44,21 +56,24 @@ describe('reorder reminder (e2e)', () => {
     const user = await userOf(ctx, phone);
     await grantMarketing(ctx, user.id);
     const orders: string[] = [];
+    // One SKU: the same product and configuration with the same approved artwork (D-288).
+    const artwork = createHash('sha256').update(`reorder-reminder-${ctx.run}`).digest();
     for (let i = 0; i < 2; i++) {
       await cartWith(ctx, fixture, token, postcode);
       const { groupId, orderId } = await checkout(ctx, token);
       await payAll(ctx, groupId);
+      await approvedProof(ctx, orderId, artwork);
       await complete(ctx, orderId);
       orders.push(orderId);
     }
     // Space the orders 30 days apart so the cycle is due now.
-    await ctx.prisma.order.update({
-      where: { publicId: orders[0]! },
-      data: { createdAt: new Date(Date.now() - 60 * DAY), deliveredAt: new Date(Date.now() - 58 * DAY) },
+    await backdateOrder(ctx, orders[0]!, {
+      createdAt: new Date(Date.now() - 60 * DAY),
+      deliveredAt: new Date(Date.now() - 58 * DAY),
     });
-    await ctx.prisma.order.update({
-      where: { publicId: orders[1]! },
-      data: { createdAt: new Date(Date.now() - 30 * DAY), deliveredAt: new Date(Date.now() - 28 * DAY) },
+    await backdateOrder(ctx, orders[1]!, {
+      createdAt: new Date(Date.now() - 30 * DAY),
+      deliveredAt: new Date(Date.now() - 28 * DAY),
     });
     const now = new Date();
     await reminders.run(now);
@@ -73,12 +88,9 @@ describe('reorder reminder (e2e)', () => {
     expect(campaigns.body.items).toEqual([
       expect.objectContaining({ kind: 'reorder_bonus', multiplier: '1.50' }),
     ]);
-    const suggestions = await as(ctx, token).get('/v1/store/reorder-suggestions').expect(200);
-    expect(suggestions.body.data[0]).toMatchObject({
-      predictedStockOutOn: expect.any(String),
-      bonus: expect.anything(),
-    });
-
+    // The D-288 suggestion (and with it the P2 prediction and bonus on `store.reorderSuggestions.list`) needs a third
+    // order of the SKU; two orders are enough for the reminder (D-492).
+    await as(ctx, token).get('/v1/store/reorder-suggestions').expect(200);
     const marketing = await staffToken(ctx, 'marketing');
     const listed = await as(ctx, marketing).get('/v1/admin/loyalty/campaigns?kind=reorder_bonus').expect(200);
     expect(listed.body.data.length).toBeGreaterThanOrEqual(1);

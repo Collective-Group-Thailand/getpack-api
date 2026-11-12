@@ -10,6 +10,7 @@ import {
   foldingBackToRfq,
   foldingConfiguration,
   foldingReady,
+  makeSalesAgent,
   staffToken,
 } from '../support/commerce-e2e';
 import { bootFulfilmentApp, type FulfilmentApp } from '../support/fulfilment-e2e';
@@ -30,17 +31,7 @@ describe('company sales desk and discount approval (e2e, D-469, D-470)', () => {
     ctx = await bootFulfilmentApp();
     fixture = await foldingReady(ctx);
     agent = await customerToken(ctx, 9);
-    const user = await ctx.prisma.user.findFirstOrThrow({ where: { phone: agent.phone } });
-    const plan = await ctx.prisma.salesAgentPlan.findUniqueOrThrow({ where: { code: 'freelance_standard' } });
-    await ctx.prisma.salesAgent.create({
-      data: {
-        userId: user.id,
-        kind: 'freelance',
-        code: `P4A${ctx.run}`.slice(0, 10).toUpperCase(),
-        planId: plan.id,
-        legalName: '[E2E] P4 (fake)',
-      },
-    });
+    await makeSalesAgent(ctx, agent.phone, `P4A${ctx.run}`.slice(0, 10).toUpperCase(), '[E2E] P4 (fake)');
     manager = await staffToken(ctx, 'sales_manager');
     cLevel = await staffToken(ctx, 'c_level');
   });

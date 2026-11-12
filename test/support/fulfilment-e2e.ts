@@ -20,7 +20,7 @@ import request from 'supertest';
 import { seedDev } from '../../prisma/seed/dev-seed';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/bootstrap';
-import { as, type CommerceApp } from './commerce-e2e';
+import { as, type CommerceApp, loyaltyRolledOut } from './commerce-e2e';
 import { E2E_DEV_PASSWORD } from './e2e';
 
 /** Shared helpers of the fulfilment e2e suites (B4). */
@@ -113,6 +113,7 @@ export async function bootFulfilmentApp(): Promise<FulfilmentApp> {
   await app.listen(0, '127.0.0.1');
   const prisma = app.get(PrismaService);
   await seedDev(prisma, E2E_DEV_PASSWORD);
+  await loyaltyRolledOut({ app, prisma });
   const since = new Date();
   const registry = app.get(SubscriberRegistry);
   const runner = app.get(EventConsumerRunner);
