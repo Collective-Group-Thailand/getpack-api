@@ -12,7 +12,7 @@ import { type Prisma } from '@generated/prisma/client';
 import { OtpService } from '@modules/auth/login/otp.service';
 import { PermissionResolver } from '@modules/iam/permission-resolver.service';
 import { BankAccountsService } from '@modules/partners/bank-accounts/bank-accounts.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { AuditService } from '@platform/audit/audit.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
@@ -115,7 +115,8 @@ export class AgentsService {
     private readonly config: AppConfig,
     private readonly permissions: PermissionResolver,
     private readonly flags: FeatureFlagsService,
-    private readonly otp: OtpService,
+    // The HTTP app's `AuthModule` provides it; the worker process has no sign-in and never verifies a phone.
+    @Optional() private readonly otp?: OtpService,
   ) {}
 
   linkFor(code: string): string {
@@ -256,12 +257,17 @@ export class AgentsService {
    * applying: an OTP to the number (purpose `verify_phone`), then the code. The number becomes the account's verified
    * phone unless another customer already holds it (`agents.phone_in_use`, never naming whom).
    */
+  private otpService(): OtpService {
+    if (!this.otp) throw new Error('OtpService is not available in this process (HTTP app only)');
+    return this.otp;
+  }
+
   async requestPhoneOtp(phone: string, ip: string | undefined) {
-    return this.otp.request(phone, 'verify_phone', ip);
+    return this.otpService().request(phone, 'verify_phone', ip);
   }
 
   async confirmPhone(actor: UserActor, challengeId: string, code: string): Promise<{ phone: string }> {
-    const phone = await this.otp.verify(challengeId, code, 'verify_phone');
+    const phone = await this.otpService().verify(challengeId, code, 'verify_phone');
     await this.prisma.withTx(async (tx) => {
       const other = await tx.user.findFirst({
         where: { kind: 'customer', phone, anonymisedAt: null, id: { not: actor.userId } },
