@@ -5,7 +5,8 @@ import { bangkokDate } from '@common/time/bangkok';
 import { type Tx } from '@database/prisma.service';
 import { type Prisma, type PurchaseOrder } from '@generated/prisma/client';
 import { TaxRatesReader } from '@modules/ledger/tax-rates.reader';
-import { Injectable, Logger } from '@nestjs/common';
+import { CofundingContributionsService } from '@modules/promotions/cofunding/cofunding-contributions.service';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
@@ -46,6 +47,7 @@ export class PurchasingService {
     private readonly settings: SettingsService,
     private readonly rates: TaxRatesReader,
     private readonly events: DomainEvents,
+    @Optional() private readonly cofunding?: CofundingContributionsService,
   ) {}
 
   async policy(
@@ -361,26 +363,43 @@ export class PurchasingService {
           : new Date(windowEnd.getTime() + policy.paymentTermsDays * DAY_MS);
     const balanceNet = MoneyDecimal.max(net.sub(advanceNet), 0);
     const balanceVat = MoneyDecimal.max(vat.sub(advanceVat), 0);
-    if (balanceNet.add(balanceVat).gt(0))
-      await tx.payableItem.create({
-        data: {
-          entityId: po.entityId,
-          vendorId: po.vendorId,
-          source: 'goods_receipt',
-          purchaseOrderId: po.id,
-          goodsReceiptId: gr.id,
-          orderId: order.id,
-          netAmount: formatMoney(balanceNet),
-          vatAmount: formatMoney(balanceVat),
-          openNetAmount: formatMoney(balanceNet),
-          openVatAmount: formatMoney(balanceVat),
-          whtBaseHire: formatMoney(MoneyDecimal.max(productionNet.add(toolingNet).sub(advanceNet), 0)),
-          whtBaseTransport: formatMoney(shippingNet),
-          retentionPct: policy.retentionPct,
-          eligibleAt,
-          status: eligibleAt <= at ? 'eligible' : 'open',
-        },
-      });
+    const balance = !balanceNet.add(balanceVat).gt(0)
+      ? null
+      : await tx.payableItem.create({
+          data: {
+            entityId: po.entityId,
+            vendorId: po.vendorId,
+            source: 'goods_receipt',
+            purchaseOrderId: po.id,
+            goodsReceiptId: gr.id,
+            orderId: order.id,
+            netAmount: formatMoney(balanceNet),
+            vatAmount: formatMoney(balanceVat),
+            openNetAmount: formatMoney(balanceNet),
+            openVatAmount: formatMoney(balanceVat),
+            whtBaseHire: formatMoney(MoneyDecimal.max(productionNet.add(toolingNet).sub(advanceNet), 0)),
+            whtBaseTransport: formatMoney(shippingNet),
+            retentionPct: policy.retentionPct,
+            eligibleAt,
+            status: eligibleAt <= at ? 'eligible' : 'open',
+          },
+        });
+
+    // D-506: the factory's co-funding shares of this order, netted from its balance payable (P20F), VAT 0.
+    const netting = {
+      orderId: order.id,
+      factoryId: po.factoryId,
+      goodsReceiptId: gr.id,
+      grNumber: gr.grNumber,
+      payable: balance && {
+        id: balance.id,
+        openNetAmount: D(balance.openNetAmount),
+        whtBaseHire: D(balance.whtBaseHire),
+      },
+      at,
+    };
+    const cofunding = this.cofunding ? await this.cofunding.netForGoodsReceipt(tx, netting) : [];
+    const cofundingNet = cofunding.reduce((a, l) => a.add(l.share), ZERO());
 
     // The billing statement the factory confirms (D-090).
     const statement = await tx.billingStatement.create({
@@ -392,21 +411,32 @@ export class PurchasingService {
         periodFrom: dateOnly(bangkokDate(po.issuedAt)),
         periodTo: dateOnly(bangkokDate(at)),
         status: 'sent',
-        netAmount: formatMoney(net),
+        netAmount: formatMoney(net.sub(cofundingNet)),
         vatAmount: formatMoney(vat),
-        grossAmount: formatMoney(net.add(vat)),
+        grossAmount: formatMoney(net.sub(cofundingNet).add(vat)),
         lines: {
-          create: lines.map((l, i) => ({
-            lineNo: i + 1,
-            goodsReceiptId: gr.id,
-            description: `${gr.grNumber} ${l.description}`,
-            netAmount: l.netAmount,
-            vatAmount: l.vatAmount,
-            grossAmount: l.grossAmount,
-          })),
+          create: [
+            ...lines.map((l, i) => ({
+              lineNo: i + 1,
+              goodsReceiptId: gr.id,
+              description: `${gr.grNumber} ${l.description}`,
+              netAmount: l.netAmount,
+              vatAmount: l.vatAmount,
+              grossAmount: l.grossAmount,
+            })),
+            ...cofunding.map((l, i) => ({
+              lineNo: lines.length + i + 1,
+              cofundingContributionId: l.contributionId,
+              description: l.description,
+              netAmount: formatMoney(l.share.neg()),
+              vatAmount: '0.00',
+              grossAmount: formatMoney(l.share.neg()),
+            })),
+          ],
         },
       },
     });
+    if (this.cofunding && cofunding.length > 0) await this.cofunding.linkLines(tx, netting, statement.id);
     await this.events.record(
       tx,
       {

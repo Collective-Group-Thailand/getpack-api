@@ -3,10 +3,11 @@ import { bangkokDate } from '@common/time/bangkok';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type ReorderReminder } from '@generated/prisma/client';
 import { ReorderSuggestionsService } from '@modules/reorders/reorder-suggestions.service';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
+import { LoyaltyRolloutService } from './loyalty-rollout.service';
 import { canReceiveMarketing } from './marketing-reach';
 import { predictStockOut, reminderSkip } from './reorder-prediction';
 
@@ -41,6 +42,7 @@ export class ReorderRemindersService {
     private readonly settings: SettingsService,
     private readonly suggestions: ReorderSuggestionsService,
     private readonly events: DomainEvents,
+    @Optional() private readonly rollout?: LoyaltyRolloutService,
   ) {}
 
   /** Worker `loyalty.reorder_reminders` (09:40): plan every SKU's cycle, then send the due ones. Returns sent. */
@@ -133,6 +135,15 @@ export class ReorderRemindersService {
       d288Reminded: sameCycle && suggestion?.remindedAt !== null && suggestion?.remindedAt !== undefined,
       canReceiveMarketing: await canReceiveMarketing(tx, r.customerUserId),
     });
+    // D-510: no reminder campaign for an account outside the rollout cohort.
+    const outOfCohort = !skip && this.rollout && !(await this.rollout.inCohort(tx, r.customerUserId));
+    if (outOfCohort) {
+      await tx.reorderReminder.update({
+        where: { id: r.id },
+        data: { status: 'skipped', skipReason: 'out_of_cohort' },
+      });
+      return false;
+    }
     if (skip) {
       await tx.reorderReminder.update({ where: { id: r.id }, data: { status: 'skipped', skipReason: skip } });
       return false;

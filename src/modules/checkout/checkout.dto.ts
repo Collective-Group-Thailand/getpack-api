@@ -605,6 +605,7 @@ export const PREVIEW_EXAMPLE: CheckoutPreviewDto = {
       earlyPay: '1.00',
       combined: '1.88',
       capped: false,
+      budgetCapped: false,
     },
     paymentBonus: { multiplier: '1.20', methods: ['scb_qr', 'scb_qr_cross_bank', 'bank_transfer_slip'] },
     toEarnWithPaymentBonus: 27,

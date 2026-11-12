@@ -261,6 +261,10 @@
     "pending_exists": {
       "title": "Change already pending",
       "detail": "This setting already has a change waiting for approval."
+    },
+    "dedicated_editor": {
+      "title": "Not editable in the settings editor",
+      "detail": "This setting is changed on its own screen only"
     }
   },
   "consent": {
@@ -843,6 +847,14 @@
     "campaign_started": {
       "title": "The campaign has started",
       "detail": "A started campaign cannot be edited; cancel it and create a new one"
+    },
+    "feature_disabled": {
+      "title": "Not available",
+      "detail": "This part is not open yet. You can still order and use the points you have as usual"
+    },
+    "budget_exhausted": {
+      "title": "This month's programme budget is used up",
+      "detail": "New campaigns, deals and rewards cannot be activated until the month ends, or request a higher budget for this month"
     }
   },
   "reviews": {
@@ -2235,6 +2247,28 @@
     "item_active": {
       "title": "An active reward keeps its code and kind",
       "detail": "Pause the reward first, or create a new one"
+    }
+  },
+  "cofunding": {
+    "deal_not_eligible": {
+      "title": "This promotion cannot be co-funded",
+      "detail": "Factory co-funding applies only to a capacity deal that has not ended"
+    },
+    "offer_exists": {
+      "title": "This factory already has an offer",
+      "detail": "A deal has at most one proposed or accepted offer per factory"
+    },
+    "invalid_transition": {
+      "title": "Not possible in the offer’s current status",
+      "detail": "Refresh to see the offer’s latest status"
+    },
+    "response_closed": {
+      "title": "The answer window has closed",
+      "detail": "This offer can no longer be answered; contact the getpack team to co-fund"
+    },
+    "disabled": {
+      "title": "Factory co-funding is off",
+      "detail": "Finance has turned co-funding offers off for now"
     }
   }
 }

@@ -1,4 +1,6 @@
+/* eslint-disable @typescript-eslint/require-await -- async jest mocks stand in for Prisma calls */
 import { breakage, monthsBetween, pct, sourceOf } from './loyalty-analytics';
+import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
 import { pointsLiabilityAt } from './points-liability';
 
 describe('loyalty analytics (D-495, D-480)', () => {
@@ -86,5 +88,59 @@ describe('loyalty analytics (D-495, D-480)', () => {
       'loyalty.expected_redemption_rate_pct',
       expect.objectContaining({ at: new Date('2026-11-04T03:00:00Z') }),
     );
+  });
+});
+
+describe('funding split per capacity deal (D-506)', () => {
+  it('gives getpack the discount less the factory share, totals in meta, capacity deals only', async () => {
+    const queryRaw = jest.fn(async (strings: TemplateStringsArray) => {
+      expect(strings.join('?')).toMatch(/origin = 'capacity_deal'/);
+      return [
+        {
+          promotion_id: 'p1',
+          name: 'สั่งกล่องลูกฟูกสัปดาห์นี้ ลด 5%',
+          product_type_name: 'กล่องลูกฟูก',
+          week_start: new Date('2026-11-09'),
+          orders: 31n,
+          discount_total: '38750.00',
+          factory_share: '4320.00',
+          reversed: '960.00',
+          factory_count: 1n,
+          offers_accepted: 1n,
+        },
+        {
+          promotion_id: 'p2',
+          name: 'ดีลคิวว่าง',
+          product_type_name: 'ฉลาก',
+          week_start: new Date('2026-11-02'),
+          orders: 2n,
+          discount_total: '500.00',
+          factory_share: null,
+          reversed: null,
+          factory_count: 0n,
+          offers_accepted: 0n,
+        },
+      ];
+    });
+    const deps = [
+      { $queryRaw: queryRaw },
+      {},
+      {},
+      { get: jest.fn(async () => null), set: jest.fn(async () => 'OK') },
+    ] as unknown as ConstructorParameters<typeof LoyaltyAnalyticsService>;
+    const s = new LoyaltyAnalyticsService(...deps);
+    const r = await s.funding('2026-11', '2026-11', 1, 50);
+    expect(r.data[0]).toMatchObject({
+      factoryShare: '4320.00',
+      getpackShare: '34430.00',
+      reversed: '960.00',
+      orders: 31,
+    });
+    expect(r.data[1]).toMatchObject({ factoryShare: '0.00', getpackShare: '500.00' });
+    expect(r.meta).toMatchObject({
+      total: 2,
+      totals: { discountTotal: '39250.00', factoryShare: '4320.00', getpackShare: '34930.00' },
+    });
+    await expect(s.funding('2026-11', '2024-01', 1, 50)).rejects.toMatchObject({ code: 'validation.failed' });
   });
 });

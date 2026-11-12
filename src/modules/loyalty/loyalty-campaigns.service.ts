@@ -8,13 +8,14 @@ import { PrismaService } from '@database/prisma.service';
 import { type Prisma } from '@generated/prisma/client';
 import { type Audience, loadAudienceFacts, matchesAudience } from '@modules/promotions/audience';
 import { audienceShapeErrors } from '@modules/promotions/promotions-admin.service';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { AuditService } from '@platform/audit/audit.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
 
 import { CAMPAIGN_INCLUDE, type CampaignRow, LoyaltyLifecycleService } from './lifecycle.service';
 import { anniversaryMonthOf, anniversaryMultiplier } from './points-math';
+import { ProgrammeBudgetService } from './programme-budget.service';
 
 const DAY_MS = 86_400_000;
 const MAX_WINDOW_DAYS = 92;
@@ -87,6 +88,7 @@ export class LoyaltyCampaignsService {
     private readonly lifecycle: LoyaltyLifecycleService,
     private readonly events: DomainEvents,
     private readonly audit: AuditService,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
   ) {}
 
   async storeCampaigns(userId: bigint, now = new Date()): Promise<StoreCampaign[]> {
@@ -190,6 +192,9 @@ export class LoyaltyCampaignsService {
     const errors = campaignErrors(input);
     if (errors.length) throw new DomainException('validation.failed', { errors });
     return this.prisma.withTx(async (tx) => {
+      // D-507: an admin-rule campaign is active from creation — refused while the budget is used up.
+      if (this.budget && (await this.budget.exhausted(new Date(), tx)))
+        throw new DomainException('loyalty.budget_exhausted');
       const row = await tx.loyaltyCampaign.create({
         data: {
           kind: 'admin_rule',

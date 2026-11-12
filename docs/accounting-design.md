@@ -127,6 +127,18 @@ normal promotion (4910, P09) and P12C posts nothing for them (baht value 0). Ear
 credited with the order's points → P10 as every earning. D-504: the checkout's margin guard now uses a reorder's
 actual job cost and refuses a discount stack below the floor, so no order is placed with a negative margin.
 
+**Note — P4 factory co-funding (D-506, 2026-11-05; ⚖ pending CPA).** A factory may voluntarily accept to pay a share of a
+capacity deal's discount (% of the discount or a fixed amount per order, capped). Nothing posts when the share accrues
+(the factory accepted the order's production job): there is no payable yet. At the goods receipt the share is netted from
+that order's balance payable on its own billing-statement line "ส่วนร่วมส่วนลด (co-funding)" (VAT 0, WHT base reduced by
+the share, cut to the payable when the payable is smaller) → `cofunding.contribution_netted` → **P20F** (new: Dr 2110 ·
+Cr **4915** factory co-funding of discounts, a contra-revenue account beside 4910, credit nature; dims vendor, factory,
+order, product type, promotion; source `cofunding_contribution`). A cancel or a full refund after netting gives the share
+back as a payable of source `cofunding_refund` → `cofunding.contribution_refunded` → **P20FR** (new: Dr 4915 · Cr 2110),
+paid in the next payout run as a balance (P17, VAT 0, WHT 0). The customer's discount is unchanged (4910 through P09):
+4915 shows how much of it factories funded. The treatment is `promotions.cofunding.accountingTreatment =
+contra_discount` (`pending_cpa`); the CPA's answer becomes a new version of P20F / P20FR, not a migration.
+
 ## 6. Sub-ledgers & processes
 - **Customer AR**: instalment schedule per order/group, dunning (LINE/email reminders), credit limits & overdue blocking (B2B), aging, statements, store-credit wallet, customer WHT certificate tracking.
 - **Supplier AP**: factory PO (system cost snapshot), GR from POD + quantity, generated billing statement → factory confirmation → factory tax invoice captured → payable; claim deductions; retention; vendor statements; 50 ทวิ generation.
@@ -162,7 +174,7 @@ actual job cost and refuses a discount stack below the floor, so no order is pla
 - Release: R1 includes §2–§8 except fixed assets, cash-flow statement and e-Tax enablement (R2).
 
 ## 10. Items that need the company's accountant / auditor (⚖)
-Nature per product type (§2) · deposit and instalment tax invoices · customer and factory WHT rates · shipping as a separate line and its WHT · points liability method · forfeited deposit policy · e-Tax registration timing · opening balances (none expected — new business) · chart-of-accounts codes · revenue recognition point (POD) · allowance method.
+Nature per product type (§2) · deposit and instalment tax invoices · customer and factory WHT rates · shipping as a separate line and its WHT · points liability method · forfeited deposit policy · e-Tax registration timing · opening balances (none expected — new business) · chart-of-accounts codes · revenue recognition point (POD) · allowance method · factory co-funding of capacity-deal discounts (D-506: contra discount on 4915 with VAT 0 and the WHT base reduced — or a supplier discount (Cr 5110, factory credit note, input VAT reduced) — or a marketing contribution (getpack invoices the factory, output VAT, factory WHT); `promotions.cofunding.accountingTreatment`, P20F / P20FR).
 
 ## 11. Worked example
 **VAT flow (principal model, hire of work, VAT 7 %)**

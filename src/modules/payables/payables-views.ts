@@ -81,6 +81,8 @@ export const grDto = (r: GrRow): GoodsReceiptDto => ({
 });
 
 const lineKind = (l: BsRow['lines'][number]) => {
+  if (l.cofundingContributionId !== null)
+    return { kind: 'cofunding', reference: l.cofundingContribution?.order.orderCode ?? null, quantity: null };
   if (l.vendorDeductionId !== null)
     return { kind: 'deduction', reference: l.vendorDeduction?.claim?.claimNo ?? null, quantity: null };
   const gr = l.goodsReceipt;
@@ -135,6 +137,7 @@ export const bsDto = (
       shipping: netOf(['shipping']),
       other: netOf(['mockup', 'design', 'reproduction']),
       deductions: m(money.deductions),
+      cofunding: netOf(['cofunding']),
       net: m(r.netAmount),
       vat: m(r.vatAmount),
       gross: m(r.grossAmount),

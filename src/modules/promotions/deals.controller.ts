@@ -13,6 +13,7 @@ import {
 import { CART_EXAMPLE, CartDto } from '@modules/carts/carts.dto';
 import { type CartActor, cartEtag } from '@modules/carts/carts.service';
 import { CartFigures } from '@modules/checkout/cart-figures.service';
+import { LoyaltySurface } from '@modules/loyalty/loyalty-surfaces.service';
 import { ApiSurface } from '@modules/surfaces/surfaces';
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Query, Res } from '@nestjs/common';
 import { ApiBody, ApiHeader, ApiParam, ApiResponse } from '@nestjs/swagger';
@@ -60,6 +61,7 @@ export class StoreDealsController {
 
   @Get()
   @Public()
+  @LoyaltySurface('deals')
   @deviceHeader
   @ApiEndpoint({
     id: 'store.promotions.listPublic',
@@ -75,11 +77,12 @@ export class StoreDealsController {
       'callers; bundle deals carry `bundle` (items priced today, VAT incl.); `productTypeCode` keeps the deals that ' +
       'concern a product type (PDP badge); `ref` ' +
       "records a sales agent's share-link attribution and is echoed in `shareUrl`. Visitors get a response cached up " +
-      'to 60 s; a signed-in customer gets `myStatus` per deal. Text in the `Accept-Language` language (Thai fallback).',
-    implements: [...DECISIONS, 'D-498'],
+      'to 60 s; a signed-in customer gets `myStatus` per deal. Text in the `Accept-Language` language (Thai fallback). 404 `loyalty.feature_disabled` while the deals ' +
+      'surface is off for the caller (D-509, D-510); `tab=points` is empty while `redeem` is off.',
+    implements: [...DECISIONS, 'D-498', 'D-509'],
   })
   @ApiSuccess(200, { description: 'Deals', type: DealListDto, example: DEAL_LIST_EXAMPLE })
-  @ApiStandardErrors('validation.failed')
+  @ApiStandardErrors('validation.failed', 'loyalty.feature_disabled')
   async list(
     @OptionalActor() actor: Actor | undefined,
     @Query() q: DealListQuery,
@@ -103,6 +106,7 @@ export class StoreDealsController {
 
   @Get(':slug')
   @Public()
+  @LoyaltySurface('deals')
   @deviceHeader
   @ApiParam({
     name: 'slug',
@@ -118,7 +122,7 @@ export class StoreDealsController {
     implements: DECISIONS,
   })
   @ApiSuccess(200, { description: 'Deal', type: DealDetailDto, example: DEAL_DETAIL_EXAMPLE })
-  @ApiStandardErrors('http.not_found', 'validation.failed')
+  @ApiStandardErrors('http.not_found', 'validation.failed', 'loyalty.feature_disabled')
   async get(
     @OptionalActor() actor: Actor | undefined,
     @Param('slug') slug: string,
@@ -138,6 +142,7 @@ export class StoreDealsController {
   }
 
   @Post(':promotionId/actions/save')
+  @LoyaltySurface('deals')
   @ApiParam({ name: 'promotionId', format: 'uuid' })
   @ApiEndpoint({
     id: 'store.promotions.save',
@@ -155,6 +160,7 @@ export class StoreDealsController {
     'validation.failed',
     'promotions.already_saved',
     'promotions.not_saveable',
+    'loyalty.feature_disabled',
   )
   save(
     @CurrentActor() actor: Actor,

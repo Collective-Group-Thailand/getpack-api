@@ -25,6 +25,7 @@ import {
 import { ApiBody, ApiParam } from '@nestjs/swagger';
 import { type Response } from 'express';
 
+import { LoyaltySurface } from './loyalty-surfaces.service';
 import {
   ADMIN_REDEMPTION_EXAMPLE,
   ADMIN_REWARD_ITEM_EXAMPLE,
@@ -68,6 +69,7 @@ export class StoreRewardsController {
 
   @Get()
   @Public()
+  @LoyaltySurface('redeem')
   @ApiEndpoint({
     id: 'store.rewards.list',
     summary: 'List the reward catalogue',
@@ -83,7 +85,7 @@ export class StoreRewardsController {
     type: RewardListDto,
     example: { balance: 214, items: [REWARD_ITEM_EXAMPLE] },
   })
-  @ApiStandardErrors('validation.failed')
+  @ApiStandardErrors('validation.failed', 'loyalty.feature_disabled')
   async list(
     @OptionalActor() actor: Actor | undefined,
     @Headers('accept-language') acceptLanguage: string | undefined,
@@ -97,6 +99,7 @@ export class StoreRewardsController {
   }
 
   @Get(':itemId/preview')
+  @LoyaltySurface('redeem')
   @itemParam
   @ApiEndpoint({
     id: 'store.rewards.preview',
@@ -108,7 +111,7 @@ export class StoreRewardsController {
     implements: DECISIONS,
   })
   @ApiSuccess(200, { description: 'Preview', type: RewardPreviewDto, example: REWARD_PREVIEW_EXAMPLE })
-  @ApiStandardErrors('http.not_found', 'validation.failed')
+  @ApiStandardErrors('http.not_found', 'validation.failed', 'loyalty.feature_disabled')
   async preview(
     @CurrentActor() actor: Actor,
     @Param('itemId', ParseUUIDPipe) itemId: string,
@@ -120,6 +123,7 @@ export class StoreRewardsController {
 
   @Post(':itemId/actions/redeem')
   @Idempotent()
+  @LoyaltySurface('redeem')
   @itemParam
   @ApiEndpoint({
     id: 'store.rewards.redeem',
@@ -145,6 +149,7 @@ export class StoreRewardsController {
     'rewards.open_limit',
     'rewards.account_held',
     'rewards.cost_changed',
+    'loyalty.feature_disabled',
   )
   async redeem(
     @CurrentActor() actor: Actor,
@@ -340,7 +345,7 @@ export class AdminRewardCatalogController {
     implements: DECISIONS,
   })
   @ApiSuccess(200, { description: 'Item', type: AdminRewardItemDto, example: ADMIN_REWARD_ITEM_EXAMPLE })
-  @ApiStandardErrors('http.not_found', 'validation.failed', 'concurrency.stale')
+  @ApiStandardErrors('http.not_found', 'validation.failed', 'concurrency.stale', 'loyalty.budget_exhausted')
   async action(
     @CurrentActor() actor: Actor,
     @Param('itemId', ParseUUIDPipe) id: string,

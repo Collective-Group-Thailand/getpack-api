@@ -730,6 +730,8 @@ model Order {
 
   rewardRedemptions RewardRedemption[] @relation("RewardRedemptionUsedOrder")
 
+  cofundingContributions CofundingContribution[] @relation("CofundingContributionOrder")
+
   @@index([companyId, createdAt(sort: Desc)], map: "ix_orders__company_id__created_at")
   @@index([orderGroupId], map: "ix_orders__order_group_id")
   @@index([status, promisedShipDate], map: "ix_orders__status__promised_ship_date")
@@ -1635,6 +1637,9 @@ model Promotion {
   rewardItem   RewardCatalogItem? @relation("RewardCatalogItemPromotion")
   capacityDeal CapacityDealDraft? @relation("CapacityDealDraftPromotion")
 
+  cofundingOffers        CofundingOffer[]        @relation("CofundingOfferPromotion")
+  cofundingContributions CofundingContribution[] @relation("CofundingContributionPromotion")
+
   @@unique([slug], map: "ux_promotions__slug__shown", where: raw("(visibility <> 'hidden'::promotion_visibility)"))
   @@index([status, kind, startsAt], map: "ix_promotions__status__kind__starts_at")
   @@index([origin], map: "ix_promotions__origin")
@@ -1996,6 +2001,9 @@ model PointsEntry {
   /// D-475…D-477 (P1): `{ provider }` for identity links, `{ reason: 'held_duplicate_identity', matches }` for a
   /// reward held for Marketing review. Fixed once written (append-only guard).
   meta                       Json?           @db.JsonB
+  /// D-508 the verified company a one-off reward was claimed for (with its tax id, the guard key); null otherwise.
+  companyId                  BigInt?         @map("company_id")
+  companyTaxId               String?         @map("company_tax_id") @db.Char(13)
   createdAt                  DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   createdById                BigInt?         @map("created_by")
 
@@ -2008,6 +2016,7 @@ model PointsEntry {
   reversesEntry       PointsEntry?           @relation("PointsEntryReverses", fields: [reversesEntryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_points_ledger__reverses_entry_id")
   reversedBy          PointsEntry[]          @relation("PointsEntryReverses")
   createdBy           User?                  @relation("PointsEntryCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_points_ledger__created_by")
+  company             Company?               @relation("PointsEntryCompany", fields: [companyId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_points_ledger__company_id")
   lot                 PointsLot?
   consumptions        PointsLotConsumption[]
 
@@ -2017,7 +2026,10 @@ model PointsEntry {
   // earn_review_photo), ux_points_ledger__survey_reward (meta->>'surveyInstanceId' WHERE earn_survey),
   // ux_points_ledger__first_order_bonus (user_id WHERE earn_bonus AND meta->>'reason' = 'first_order'),
   // ux_points_ledger__winback_bonus (user_id, meta->>'cycle' WHERE earn_bonus AND reason 'winback') and
-  // ix_points_ledger__earn_available (coalesce(available_at, created_at) WHERE earn%, D-488).
+  // ix_points_ledger__earn_available (coalesce(available_at, created_at) WHERE earn%, D-488). P4 (20270101000011):
+  // ux_points_ledger__company_one_off_rewards (company_tax_id, entry_type, coalesce(meta->>'provider', '')) and
+  // ux_points_ledger__company_first_order_bonus (company_tax_id), both WHERE company_tax_id IS NOT NULL AND not
+  // reversed (D-508).
   rewardRedemption RewardRedemption? @relation("RewardRedemptionPointsEntry")
   rewardReversal   RewardRedemption? @relation("RewardRedemptionReversalEntry")
 
@@ -2034,6 +2046,7 @@ model PointsEntry {
   @@index([referralAttributionId], map: "ix_points_ledger__referral_attribution_id")
   @@index([reversesEntryId], map: "ix_points_ledger__reverses_entry_id")
   @@index([createdById], map: "ix_points_ledger__created_by")
+  @@index([companyId], map: "ix_points_ledger__company_id")
   @@map("points_ledger")
 }
 
@@ -2513,6 +2526,8 @@ model Company {
   salesAgentLinks          SalesAgentLink[] @relation("SalesAgentLinkCompany")
   salesAgentLeadsConverted SalesAgentLead[] @relation("SalesAgentLeadConvertedCompany")
   // --- end Sales agents
+
+  pointsEntries PointsEntry[] @relation("PointsEntryCompany")
 
   @@unique([taxId], map: "ux_companies__tax_id", where: raw("(status <> 'closed'::company_status)"))
   @@index([status], map: "ix_companies__status")
@@ -3134,4 +3149,168 @@ model CapacityDealDraft {
   @@unique([productTypeId, weekStart], map: "ux_capacity_deal_drafts__product_type_id__week_start")
   @@index([approvalRequestId], map: "ix_capacity_deal_drafts__approval_request_id")
   @@map("capacity_deal_drafts")
+}
+
+// --- Loyalty P4 (D-506…D-510) -------------------------------------------------------------------------
+
+enum CofundingShareMode {
+  pct_of_discount
+  fixed_per_order
+
+  @@map("cofunding_share_mode")
+}
+
+enum CofundingOfferStatus {
+  proposed
+  accepted
+  declined
+  withdrawn
+  expired
+  ended
+
+  @@map("cofunding_offer_status")
+}
+
+enum CofundingContributionStatus {
+  accrued
+  netted
+  reversed
+  refunded
+
+  @@map("cofunding_contribution_status")
+}
+
+enum CofundingReverseReason {
+  order_cancelled
+  order_refunded
+  job_reassigned
+  job_rejected
+  offer_withdrawn_before_job
+  /// The order's payable was already used up at the goods receipt: getpack funds the share (never carried elsewhere).
+  no_payable
+
+  @@map("cofunding_reverse_reason")
+}
+
+/// D-506 a factory's voluntary offer to share a capacity deal's discount. Only `accepted` offers count; terms are fixed
+/// once proposed (trigger), one live offer per deal × factory (partial unique), only promotions with origin
+/// `capacity_deal` (trigger). Admin and partner only — never on a store response.
+model CofundingOffer {
+  id             BigInt               @id(map: "pk_cofunding_offers") @default(autoincrement())
+  publicId       String               @unique(map: "ux_cofunding_offers__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  entityId       BigInt               @map("entity_id")
+  promotionId    BigInt               @map("promotion_id")
+  factoryId      BigInt               @map("factory_id")
+  mode           CofundingShareMode
+  sharePct       Decimal?             @map("share_pct") @db.Decimal(5, 2)
+  fixedAmount    Decimal?             @map("fixed_amount") @db.Decimal(14, 2)
+  capAmount      Decimal              @map("cap_amount") @db.Decimal(14, 2)
+  validFrom      DateTime             @map("valid_from") @db.Timestamptz(6)
+  validTo        DateTime             @map("valid_to") @db.Timestamptz(6)
+  respondBy      DateTime             @map("respond_by") @db.Timestamptz(6)
+  status         CofundingOfferStatus @default(proposed)
+  note           String?
+  proposedById   BigInt               @map("proposed_by")
+  proposedAt     DateTime             @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  answeredById   BigInt?              @map("answered_by")
+  answeredAt     DateTime?            @map("answered_at") @db.Timestamptz(6)
+  declineReason  String?              @map("decline_reason")
+  withdrawnById  BigInt?              @map("withdrawn_by")
+  withdrawnAt    DateTime?            @map("withdrawn_at") @db.Timestamptz(6)
+  withdrawReason String?              @map("withdraw_reason")
+  endedAt        DateTime?            @map("ended_at") @db.Timestamptz(6)
+  /// Cache: Σ share of the live (accrued / netted) contributions, never above `capAmount`.
+  accruedAmount  Decimal              @default(0) @map("accrued_amount") @db.Decimal(14, 2)
+  capReachedAt   DateTime?            @map("cap_reached_at") @db.Timestamptz(6)
+  /// Deal name, product type code + name, week start, deal benefit pct and window at proposal.
+  termsSnapshot  Json                 @map("terms_snapshot") @db.JsonB
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rowVersion     Int                  @default(1) @map("row_version")
+
+  entity        Entity                  @relation("CofundingOfferEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__entity_id")
+  promotion     Promotion               @relation("CofundingOfferPromotion", fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__promotion_id")
+  factory       Factory                 @relation("CofundingOfferFactory", fields: [factoryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__factory_id")
+  proposedBy    User                    @relation("CofundingOfferProposedBy", fields: [proposedById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__proposed_by") // client: keep
+  answeredBy    User?                   @relation("CofundingOfferAnsweredBy", fields: [answeredById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__answered_by") // client: keep
+  withdrawnBy   User?                   @relation("CofundingOfferWithdrawnBy", fields: [withdrawnById], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_offers__withdrawn_by")
+  contributions CofundingContribution[]
+
+  // ux_cofunding_offers__promotion_id__factory_id__live (promotion_id, factory_id) WHERE status IN (proposed,
+  // accepted) and the CHECKs / guard trigger are hand-written in 20270101000011.
+  @@index([factoryId, status], map: "ix_cofunding_offers__factory_id__status")
+  @@index([promotionId], map: "ix_cofunding_offers__promotion_id")
+  @@index([entityId], map: "ix_cofunding_offers__entity_id")
+  @@index([proposedById], map: "ix_cofunding_offers__proposed_by")
+  @@index([answeredById], map: "ix_cofunding_offers__answered_by")
+  @@index([withdrawnById], map: "ix_cofunding_offers__withdrawn_by")
+  @@map("cofunding_offers")
+}
+
+/// D-506 one factory share of one order's deal discount: accrued when the funding factory accepts the job, netted on
+/// the goods-receipt billing statement (P20F), reversed before netting, refunded after it (P20FR).
+model CofundingContribution {
+  id                     BigInt                      @id(map: "pk_cofunding_contributions") @default(autoincrement())
+  publicId               String                      @unique(map: "ux_cofunding_contributions__public_id") @default(dbgenerated("uuidv7()")) @map("public_id") @db.Uuid
+  entityId               BigInt                      @map("entity_id")
+  offerId                BigInt                      @map("offer_id")
+  promotionId            BigInt                      @map("promotion_id")
+  factoryId              BigInt                      @map("factory_id")
+  orderId                BigInt                      @map("order_id")
+  productionJobId        BigInt                      @map("production_job_id")
+  discountAmount         Decimal                     @map("discount_amount") @db.Decimal(14, 2)
+  shareAmount            Decimal                     @map("share_amount") @db.Decimal(14, 2)
+  /// Cut by the offer cap or by the order's payable.
+  capped                 Boolean                     @default(false)
+  status                 CofundingContributionStatus @default(accrued)
+  accruedAt              DateTime                    @default(now()) @map("accrued_at") @db.Timestamptz(6)
+  nettedAt               DateTime?                   @map("netted_at") @db.Timestamptz(6)
+  goodsReceiptId         BigInt?                     @map("goods_receipt_id")
+  billingStatementLineId BigInt?                     @unique(map: "ux_cofunding_contributions__billing_statement_line_id") @map("billing_statement_line_id")
+  reversedAt             DateTime?                   @map("reversed_at") @db.Timestamptz(6)
+  reverseReason          CofundingReverseReason?     @map("reverse_reason")
+  refundedAt             DateTime?                   @map("refunded_at") @db.Timestamptz(6)
+  refundPayableItemId    BigInt?                     @unique(map: "ux_cofunding_contributions__refund_payable_item_id") @map("refund_payable_item_id")
+  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  entity               Entity                @relation("CofundingContributionEntity", fields: [entityId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__entity_id")
+  offer                CofundingOffer        @relation(fields: [offerId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__offer_id")
+  promotion            Promotion             @relation("CofundingContributionPromotion", fields: [promotionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__promotion_id")
+  factory              Factory               @relation("CofundingContributionFactory", fields: [factoryId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__factory_id")
+  order                Order                 @relation("CofundingContributionOrder", fields: [orderId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__order_id")
+  productionJob        ProductionJob         @relation("CofundingContributionJob", fields: [productionJobId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__production_job_id")
+  goodsReceipt         GoodsReceipt?         @relation("CofundingContributionGoodsReceipt", fields: [goodsReceiptId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__goods_receipt_id")
+  billingStatementLine BillingStatementLine? @relation("CofundingContributionLine", fields: [billingStatementLineId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__billing_statement_line_id")
+  refundPayableItem    PayableItem?          @relation("CofundingContributionRefund", fields: [refundPayableItemId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_cofunding_contributions__refund_payable_item_id")
+  statementLine        BillingStatementLine? @relation("BillingStatementLineCofunding")
+  refundPayable        PayableItem?          @relation("PayableItemCofunding")
+
+  // ux_cofunding_contributions__order_id__promotion_id__live (order_id, promotion_id) WHERE status IN (accrued,
+  // netted), the CHECKs and the transition guard are hand-written in 20270101000011.
+  @@index([offerId, status], map: "ix_cofunding_contributions__offer_id__status")
+  @@index([factoryId, status], map: "ix_cofunding_contributions__factory_id__status")
+  @@index([productionJobId], map: "ix_cofunding_contributions__production_job_id")
+  @@index([promotionId], map: "ix_cofunding_contributions__promotion_id")
+  @@index([orderId], map: "ix_cofunding_contributions__order_id")
+  @@index([goodsReceiptId], map: "ix_cofunding_contributions__goods_receipt_id")
+  @@index([entityId], map: "ix_cofunding_contributions__entity_id")
+  @@map("cofunding_contributions")
+}
+
+/// D-507 one programme-budget alert per Bangkok month × threshold × budget (a raised budget re-arms). Append-only.
+model ProgrammeBudgetAlert {
+  id               BigInt   @id(map: "pk_programme_budget_alerts") @default(autoincrement())
+  /// `YYYY-MM` (Bangkok).
+  month            String   @db.Char(7)
+  thresholdPct     Int      @map("threshold_pct") @db.SmallInt
+  budgetAmount     Decimal  @map("budget_amount") @db.Decimal(14, 2)
+  spentAmount      Decimal  @map("spent_amount") @db.Decimal(14, 2)
+  settingVersionId BigInt   @map("setting_version_id")
+  firedAt          DateTime @default(now()) @map("fired_at") @db.Timestamptz(6)
+
+  settingVersion SettingVersion @relation("ProgrammeBudgetAlertSettingVersion", fields: [settingVersionId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "fk_programme_budget_alerts__setting_version_id")
+
+  @@unique([month, thresholdPct, budgetAmount], map: "ux_programme_budget_alerts__month__threshold_pct__budget_amount")
+  @@index([settingVersionId], map: "ix_programme_budget_alerts__setting_version_id")
+  @@map("programme_budget_alerts")
 }

@@ -4,6 +4,7 @@ import { type Prisma, type PrismaClient } from '../../src/generated/prisma/clien
 import { PERMISSIONS } from '../../src/modules/iam/permissions.catalog';
 import { ROLES } from '../../src/modules/iam/roles.catalog';
 import { type EntityReturnAddress } from '../../src/platform/settings/setting-keys';
+import { settingRuleError } from '../../src/platform/settings/setting-rules';
 import { settingValueError } from '../../src/platform/settings/setting-value';
 import { AGENT_AGREEMENT_KEY, AGENT_AGREEMENT_V1_TH, AGENT_PLANS } from './data/agents';
 import { APPROVAL_POLICIES, thresholdAmendmentOf } from './data/approval-policies';
@@ -63,7 +64,10 @@ export type SeedReport = Record<string, number>;
 export function assertSettingValue(
   seed: Pick<SettingSeed, 'key' | 'valueType' | 'value' | 'valueSchema'>,
 ): void {
-  const error = settingValueError(seed.valueType, seed.value, seed.valueSchema);
+  const error =
+    settingValueError(seed.valueType, seed.value, seed.valueSchema) ??
+    settingRuleError(seed.key, seed.value)?.message ??
+    null;
   if (error)
     throw new Error(
       `setting ${seed.key}: value ${JSON.stringify(seed.value)} is not a valid ${seed.valueType} (${error})`,
@@ -230,6 +234,13 @@ async function ensureSetting(
       });
       count('settings_confirmed');
     }
+    if (seed.approvalPolicy && existing.approvalPolicyKey === null) {
+      await tx.setting.update({
+        where: { id: existing.id },
+        data: { approvalPolicyKey: seed.approvalPolicy },
+      });
+      count('settings_approval_policy');
+    }
     if (seed.amendInForce) await amendSetting(tx, existing.id, seed, count);
     return;
   }
@@ -243,6 +254,7 @@ async function ensureSetting(
       description: seed.description,
       decisionRefs: seed.decisions,
       ownerRoleKey: seed.ownerRole ?? 'superadmin',
+      approvalPolicyKey: seed.approvalPolicy ?? null,
       confirmationStatus: seed.confirmation ?? 'confirmed',
       versions: seed.unset
         ? undefined

@@ -8,9 +8,10 @@ import {
   type PlacedGroup,
 } from '@modules/checkout/checkout.extensions';
 import { discountLine } from '@modules/checkout/order-pricing';
+import { LoyaltySurfacesService } from '@modules/loyalty/loyalty-surfaces.service';
 import { CapacityService } from '@modules/partners/capacity/capacity.service';
 import { QuoteEngineService } from '@modules/pricing/quotes/quote-engine.service';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleInit,Optional } from '@nestjs/common';
 import { BusinessCalendarService } from '@platform/calendar/business-calendar.service';
 import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { SettingsService } from '@platform/settings/settings.service';
@@ -61,6 +62,9 @@ export const PROMOTION_PROBE_STATE = 'promotions.probe';
 export const AUDIENCE_STATE = 'promotions.audience';
 
 /** Promotions live at `at`: active, inside their window, and inside an active campaign's window. */
+/** The D-500 standing perk (Gold and above): free shipping on every order, a hidden automatic system promotion. */
+export const TIER_FREE_SHIPPING = 'tier.free_shipping';
+
 export function livePromotionWhere(at: Date): Prisma.PromotionWhereInput {
   return {
     status: 'active',
@@ -104,6 +108,7 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
     private readonly calendars: BusinessCalendarService,
     private readonly quoteEngine: QuoteEngineService,
     private readonly events: DomainEvents,
+    @Optional() private readonly surfaces?: LoyaltySurfacesService,
   ) {}
 
   onModuleInit(): void {
@@ -483,8 +488,16 @@ export class PromotionCheckout implements CheckoutExtension, OnModuleInit {
 
   private async candidates(draft: CheckoutDraft, db: Tx): Promise<Candidate[]> {
     const live = livePromotionWhere(draft.at);
+    // D-509: no `tier.free_shipping` while the tier-perks surface is off for the customer (or out of the cohort).
+    const perksOpen = this.surfaces
+      ? await this.surfaces.openFor(draft.customerUserId, 'tierPerks', db)
+      : true;
     const automatic = await db.promotion.findMany({
-      where: { ...live, kind: 'automatic' },
+      where: {
+        ...live,
+        kind: 'automatic',
+        ...(!perksOpen && { NOT: { systemKey: TIER_FREE_SHIPPING } }),
+      },
       include: PROMOTION_WITH,
     });
     const out: Candidate[] = automatic.map((row) => ({ row, couponCodeId: null, code: null }));

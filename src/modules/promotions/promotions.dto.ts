@@ -21,6 +21,8 @@ import {
   Min,
 } from 'class-validator';
 
+import { CapacityDealFundingDto } from './cofunding/cofunding.dto';
+
 /** Promotions, campaigns and coupons (D-053, D-154). Conditions and benefits are validated as JSON schema v1. */
 
 export const CAMPAIGN_STATUSES = ['draft', 'scheduled', 'active', 'paused', 'exhausted', 'ended'] as const;
@@ -892,6 +894,13 @@ export class PromotionCapacityDealDto {
     description: '`capacity_deal_publish`; null until a Marketing user requests publication',
   })
   approval!: CapacityDealApprovalRefDto | null;
+
+  @ApiProperty({
+    type: CapacityDealFundingDto,
+    description:
+      'D-506 who funds the discount: getpack 100 % by default, plus each co-funding offer and the factory share to date',
+  })
+  funding!: CapacityDealFundingDto;
 }
 
 export const PROMOTION_EXAMPLE: PromotionDto = {

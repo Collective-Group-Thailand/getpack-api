@@ -3,6 +3,9 @@ import { Global, Module } from '@nestjs/common';
 
 import { BundlePricingService } from './bundle-pricing.service';
 import { CapacityDealsService } from './capacity-deals.service';
+import { CofundingJobs } from './cofunding/cofunding.jobs';
+import { CofundingContributionsService } from './cofunding/cofunding-contributions.service';
+import { CofundingOffersService } from './cofunding/cofunding-offers.service';
 import { DealsService } from './deals.service';
 import { IdentityFingerprints } from './identity-fingerprints.service';
 import { CostBasisCheckout, MarginGuardCheckout } from './margin-guard.extension';
@@ -35,6 +38,9 @@ import { ReferralsService } from './referrals.service';
     QuoteRecoveryService,
     BundlePricingService,
     CapacityDealsService,
+    CofundingOffersService,
+    CofundingContributionsService,
+    CofundingJobs,
   ],
   exports: [
     QuoteRecoveryService,
@@ -46,6 +52,8 @@ import { ReferralsService } from './referrals.service';
     IdentityFingerprints,
     ReferralsService,
     CapacityDealsService,
+    CofundingOffersService,
+    CofundingContributionsService,
   ],
 })
 export class PromotionsModule {}

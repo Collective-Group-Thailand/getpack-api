@@ -559,6 +559,13 @@ export const PERMISSIONS = [
     decisionRefs: ['D-130', 'D-134', 'D-496'],
   },
   {
+    key: 'loyalty.programme.manage',
+    audience: 'staff',
+    description:
+      'Request a programme budget override and advance or roll back the loyalty rollout (D-507, D-510; approvals apply)',
+    decisionRefs: ['D-507', 'D-510'],
+  },
+  {
     key: 'loyalty.adjust',
     audience: 'staff',
     description: 'Add or remove a customer’s points with a reason (audited)',
@@ -917,6 +924,19 @@ export const PERMISSIONS = [
     audience: 'partner',
     description: 'Read the own factory’s POs, goods receipts, billing statements, payouts and 50 ทวิ',
     decisionRefs: ['D-090', 'D-022'],
+  },
+  {
+    key: 'factory_cofunding.read',
+    audience: 'partner',
+    description:
+      'Read the co-funding offers getpack made to the own factory and the orders they counted (D-506)',
+    decisionRefs: ['D-506'],
+  },
+  {
+    key: 'factory_cofunding.decide',
+    audience: 'partner',
+    description: 'Accept or decline a co-funding offer for the own factory (voluntary, D-506)',
+    decisionRefs: ['D-506'],
   },
   {
     key: 'factory_payables.manage',

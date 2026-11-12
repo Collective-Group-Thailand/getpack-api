@@ -529,6 +529,7 @@ export class AdminPromotionsController {
     'promotions.no_codes',
     'promotions.system_managed',
     'promotions.not_publishable',
+    'loyalty.feature_disabled',
     'approval.already_pending',
   )
   async action(

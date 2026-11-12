@@ -43,6 +43,8 @@ const DAY_MS = 86_400_000;
 const KIND_OF: Record<string, PayoutKind> = {
   advance: 'advance',
   goods_receipt: 'balance',
+  // D-506: a co-funding share given back is paid like a balance (P17, VAT 0, WHT bases 0).
+  cofunding_refund: 'balance',
   retention: 'retention_release',
   vendor_invoice: 'vendor_bill',
 };

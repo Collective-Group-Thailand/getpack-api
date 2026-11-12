@@ -245,6 +245,8 @@ export const BS_LINE_KINDS = [
   'design',
   'reproduction',
   'deduction',
+  // D-506: the factory's co-funding share of a capacity deal discount, netted (negative, VAT 0).
+  'cofunding',
 ] as const;
 
 export class BillingStatementLineDto {
@@ -304,6 +306,12 @@ export class BillingStatementTotalsDto {
     description: 'Claim deductions applied to the statement’s payables (D-083)',
   })
   deductions!: string;
+
+  @ApiProperty({
+    example: '0.00',
+    description: 'Sum of the `cofunding` lines “ส่วนร่วมส่วนลด (co-funding)” (≤ 0, D-506)',
+  })
+  cofunding!: string;
 
   @ApiProperty({ example: '7960.00' })
   net!: string;
@@ -442,6 +450,7 @@ export const BS_EXAMPLE: BillingStatementDto = {
     shipping: '40.00',
     other: '0.00',
     deductions: '0.00',
+    cofunding: '0.00',
     net: '7960.00',
     vat: '557.20',
     gross: '8517.20',

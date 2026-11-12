@@ -26,6 +26,9 @@ const DOMAINS: Record<string, { th: string; en: string }> = {
   reward: { th: 'แลกแต้ม', en: 'Rewards' },
   credit_limit: { th: 'วงเงินเครดิต', en: 'Credit limit' },
   capacity_deal: { th: 'ดีลคิวว่าง', en: 'Capacity deal' },
+  // P4 (D-506, D-507).
+  cofunding: { th: 'ร่วมสนับสนุนส่วนลด', en: 'Co-funding' },
+  programme_budget: { th: 'งบโปรแกรมสะสมแต้ม', en: 'Programme budget' },
   production: { th: 'การผลิต', en: 'Production' },
   production_job: { th: 'งานผลิต', en: 'Production job' },
   shipment: { th: 'การจัดส่ง', en: 'Delivery' },

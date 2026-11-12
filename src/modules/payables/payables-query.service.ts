@@ -48,6 +48,7 @@ export const BS_INCLUDE = {
         },
       },
       vendorDeduction: { select: { claim: { select: { claimNo: true } } } },
+      cofundingContribution: { select: { order: { select: { orderCode: true } } } },
     },
   },
   vendorInvoices: {
@@ -83,11 +84,15 @@ const D = (v: { toString(): string } | null | undefined) => new MoneyDecimal(v ?
  */
 export const FACTORY_ACCOUNTS = ['2110', '2130', '1250', '1260'] as const;
 /** Journal source document → statement-of-account entry kind; anything else (manual, reversal) is an adjustment. */
-const ACCOUNT_ENTRY_KIND: Record<string, 'goods_receipt' | 'advance_offset' | 'payout' | 'deduction'> = {
+export const ACCOUNT_ENTRY_KIND: Record<
+  string,
+  'goods_receipt' | 'advance_offset' | 'payout' | 'deduction' | 'cofunding'
+> = {
   goods_receipt: 'goods_receipt',
   purchase_order: 'advance_offset',
   payout_item: 'payout',
   vendor_deduction: 'deduction',
+  cofunding_contribution: 'cofunding',
 };
 const round2 = (v: MoneyValue) => v.toDecimalPlaces(2, MoneyDecimal.ROUND_HALF_UP);
 

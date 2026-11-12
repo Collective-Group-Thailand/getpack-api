@@ -491,6 +491,9 @@ model Factory {
   documentSignatories  DocumentSignatory[]   @relation("DocumentSignatoryFactory")
   documentSigningRules DocumentSigningRule[] @relation("DocumentSigningRuleFactory")
 
+  cofundingOffers        CofundingOffer[]        @relation("CofundingOfferFactory")
+  cofundingContributions CofundingContribution[] @relation("CofundingContributionFactory")
+
   @@unique([taxId, branchCode], map: "ux_factories__tax_id__branch_code")
   @@index([status], map: "ix_factories__status")
   @@index([calendarId], map: "ix_factories__calendar_id")

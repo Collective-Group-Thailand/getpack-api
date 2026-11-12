@@ -13,6 +13,7 @@ import { PAYABLES_PARTNER_CONTROLLERS } from '@modules/payables/payables.registr
 import { PAYOUTS_PARTNER_CONTROLLERS } from '@modules/payouts/payouts.registry';
 import { PRICING_PARTNER_CONTROLLERS } from '@modules/pricing/pricing.registry';
 import { PRODUCTION_PARTNER_CONTROLLERS } from '@modules/production/production.registry';
+import { PROMOTIONS_PARTNER_CONTROLLERS } from '@modules/promotions/promotions.registry';
 import { QUOTES_PARTNER_CONTROLLERS } from '@modules/quotes/quotes.registry';
 import { SAMPLES_PARTNER_CONTROLLERS } from '@modules/samples/samples.registry';
 import { SHIPPING_PARTNER_CONTROLLERS } from '@modules/shipping/shipping.registry';
@@ -44,6 +45,7 @@ import { RealtimeModule } from '@platform/realtime/realtime.module';
 
     ...PARTNERS_PARTNER_CONTROLLERS,
     ...PAYABLES_PARTNER_CONTROLLERS,
+    ...PROMOTIONS_PARTNER_CONTROLLERS,
     ...PAYOUTS_PARTNER_CONTROLLERS,
     ...PRICING_PARTNER_CONTROLLERS,
     ...SHIPPING_PARTNER_CONTROLLERS,

@@ -4,6 +4,7 @@ import { ScheduledJob } from '@platform/maintenance/scheduled-job.decorator';
 import { DataRefreshService } from './data-refresh.service';
 import { LoyaltyLifecycleService } from './lifecycle.service';
 import { LoyaltyService } from './loyalty.service';
+import { ProgrammeBudgetService } from './programme-budget.service';
 import { ReorderRemindersService } from './reorder-reminders.service';
 import { RewardsService } from './rewards.service';
 import { TierPerksService } from './tier-perks.service';
@@ -18,7 +19,14 @@ export class LoyaltyJobs {
     private readonly reminders: ReorderRemindersService,
     private readonly rewards: RewardsService,
     private readonly perks: TierPerksService,
+    private readonly budget: ProgrammeBudgetService,
   ) {}
+
+  /** D-507: this month's programme-budget spend; alerts at each threshold once per month × threshold × budget. */
+  @ScheduledJob({ name: 'loyalty.programme_budget', cron: '*/15 * * * *' })
+  programmeBudget(): Promise<number> {
+    return this.budget.runAlerts();
+  }
 
   /** Earnings past their claim window are credited (D-132). */
   @ScheduledJob({ name: 'loyalty.credit_due', every: 3_600_000 })

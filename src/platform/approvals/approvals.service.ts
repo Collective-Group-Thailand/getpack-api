@@ -390,10 +390,20 @@ export class ApprovalsService {
     return this.get(requestPublicId);
   }
 
-  /** `withdraw` inside the caller's transaction, when the subject is withdrawn with it. */
-  async withdrawInTx(tx: Tx, actor: UserActor, requestPublicId: string, reason: string): Promise<void> {
+  /**
+   * `withdraw` inside the caller's transaction, when the subject is withdrawn with it. `onBehalf`: the subject's own
+   * flow withdraws it for whoever acted (D-510: a rollback withdraws an open rollout advance), audited as that person.
+   */
+  async withdrawInTx(
+    tx: Tx,
+    actor: UserActor,
+    requestPublicId: string,
+    reason: string,
+    options: { onBehalf?: boolean } = {},
+  ): Promise<void> {
     const request = await this.lock(tx, requestPublicId);
-    if (request.requesterUserId !== actor.userId) throw new DomainException('approval.not_authorised');
+    if (!options.onBehalf && request.requesterUserId !== actor.userId)
+      throw new DomainException('approval.not_authorised');
     if (request.status !== 'pending') throw new DomainException('approval.not_pending');
     const now = new Date();
     await tx.approvalAction.create({

@@ -67,6 +67,7 @@ import {
   AddReviewPhotosDto,
   AdjustPointsDto,
   ADMIN_REVIEW_EXAMPLE,
+  AdminPointsEntryDto,
   AdminReviewDto,
   ENTRY_EXAMPLE,
   LedgerQuery,
@@ -86,14 +87,19 @@ import {
 } from './loyalty.dto';
 import { LoyaltyService } from './loyalty.service';
 import {
+  FUNDING_ANALYTICS_EXAMPLE,
+  FundingAnalyticsQuery,
   LOYALTY_ANALYTICS_EXAMPLE,
   LoyaltyAnalyticsDto,
   LoyaltyAnalyticsQuery,
+  LoyaltyFundingDto,
 } from './loyalty-analytics.dto';
 import { LoyaltyAnalyticsService } from './loyalty-analytics.service';
 import { campaignEtag, LoyaltyCampaignsService } from './loyalty-campaigns.service';
+import { LoyaltySurface, LoyaltySurfacesService } from './loyalty-surfaces.service';
 import {
   adminCampaignDto,
+  adminEntryDto,
   adminReviewDto,
   adminShowcaseDto,
   dataRefreshDto,
@@ -131,12 +137,19 @@ export class StoreLoyaltyController {
     private readonly campaignsP3: LoyaltyCampaignsService,
     private readonly perks: TierPerksService,
     private readonly rewards: RewardsService,
+    private readonly surfaces: LoyaltySurfacesService,
   ) {}
 
-  private summaryOf(userId: bigint): Promise<LoyaltySummaryDto> {
+  /** D-509 / D-510: no perks while `tierPerks` is off for me; outside the cohort only the tier multiplier. */
+  private async summaryOf(userId: bigint): Promise<LoyaltySummaryDto> {
+    const [open, inCohort] = await Promise.all([
+      this.surfaces.effective(userId),
+      this.surfaces.inCohort(userId),
+    ]);
     return summaryWithExtras(
       { loyalty: this.loyalty, perks: this.perks, campaigns: this.campaignsP3, rewards: this.rewards },
       userId,
+      { tierPerks: open.tierPerks, inCohort },
     );
   }
 
@@ -163,10 +176,11 @@ export class StoreLoyaltyController {
     @Headers('accept-language') acceptLanguage: string | undefined,
   ): Promise<LoyaltyCampaignListDto> {
     const lang = resolveLanguage(acceptLanguage);
+    const me = customer(actor).userId;
+    // D-510: no campaigns for an account outside the rollout cohort.
+    if (!(await this.surfaces.inCohort(me))) return { items: [] };
     return {
-      items: (await this.campaignsP3.storeCampaigns(customer(actor).userId)).map((c) =>
-        storeCampaignDto(c, lang),
-      ),
+      items: (await this.campaignsP3.storeCampaigns(me)).map((c) => storeCampaignDto(c, lang)),
     };
   }
 
@@ -202,6 +216,7 @@ export class StoreLoyaltyController {
   }
 
   @Get('tasks')
+  @LoyaltySurface('checklist')
   @ApiEndpoint({
     id: 'store.loyalty.tasks',
     summary: 'List my earn checklist',
@@ -216,7 +231,7 @@ export class StoreLoyaltyController {
     implements: ['D-475', 'D-476', 'D-477', 'D-131'],
   })
   @ApiSuccess(200, { description: 'Earn checklist', type: EarnTasksDto, example: TASKS_EXAMPLE })
-  @ApiStandardErrors('validation.failed')
+  @ApiStandardErrors('validation.failed', 'loyalty.feature_disabled')
   async tasks(@CurrentActor() actor: Actor): Promise<EarnTasksDto> {
     return tasksDto(await this.activityRewards.tasks(customer(actor).userId));
   }
@@ -526,7 +541,7 @@ export class AdminLoyaltyController {
     description: 'Newest first, with staff adjustments and their reasons.',
     implements: DECISIONS,
   })
-  @ApiPaginated(PointsEntryDto, { example: ENTRY_EXAMPLE })
+  @ApiPaginated(AdminPointsEntryDto, { example: { ...ENTRY_EXAMPLE, companyClaim: null } })
   @ApiStandardErrors('http.not_found', 'validation.failed')
   async ledger(@Param('customerId', ParseUUIDPipe) customerId: string, @Query() q: LedgerQuery) {
     const [rows, total] = await this.loyalty.ledger(
@@ -535,7 +550,7 @@ export class AdminLoyaltyController {
       q.perPage,
       q.entryType,
     );
-    return { data: rows.map(entryDto), meta: { page: q.page, perPage: q.perPage, total } };
+    return { data: rows.map(adminEntryDto), meta: { page: q.page, perPage: q.perPage, total } };
   }
 
   @Post('adjustments')
@@ -777,7 +792,12 @@ export class AdminLoyaltyCampaignsController {
   })
   @ApiBody({ type: CreateLoyaltyCampaignDto, examples: { default: { value: CREATE_CAMPAIGN_EXAMPLE } } })
   @ApiSuccess(201, { description: 'Campaign', type: AdminLoyaltyCampaignDto, example: ADMIN_RULE_EXAMPLE })
-  @ApiStandardErrors('http.bad_request', 'http.malformed_json', 'validation.failed')
+  @ApiStandardErrors(
+    'http.bad_request',
+    'http.malformed_json',
+    'validation.failed',
+    'loyalty.budget_exhausted',
+  )
   async create(
     @CurrentActor() actor: Actor,
     @Body() body: CreateLoyaltyCampaignDto,
@@ -900,6 +920,29 @@ export class AdminLoyaltyAnalyticsController {
     const r = await this.analytics.get(q.from, q.to);
     return { ...r, asOf: toBangkokIso(new Date(r.asOf)) };
   }
+
+  @Get('funding')
+  @Can('loyalty.read')
+  @ApiEndpoint({
+    id: 'admin.loyaltyAnalytics.funding',
+    summary: 'Funding split of capacity-deal discounts',
+    description:
+      'Per capacity deal for the months `from`..`to` (≤ 24, D-506): orders, the deal discount, the factory co-funding ' +
+      'share (accrued + netted), getpack’s share and what was reversed or refunded; totals in `meta.totals`. Finance ' +
+      'and the Finance Manager read it through `loyalty.read` (D-496, D-512), read-only. Capacity deals only. Cached ' +
+      '5 minutes.',
+    implements: ['D-506', 'D-512'],
+  })
+  @ApiSuccess(200, {
+    description: 'Funding split',
+    type: LoyaltyFundingDto,
+    example: FUNDING_ANALYTICS_EXAMPLE,
+  })
+  @ApiStandardErrors('validation.failed')
+  async funding(@Query() q: FundingAnalyticsQuery): Promise<LoyaltyFundingDto> {
+    const r = await this.analytics.funding(q.from, q.to, q.page, q.perPage);
+    return { ...r, asOf: toBangkokIso(new Date(r.asOf)) };
+  }
 }
 
 /** The summary with the P3 blocks (perks, active multipliers, anniversary month, reward coupons). */
@@ -911,12 +954,18 @@ async function summaryWithExtras(
     rewards: RewardsService;
   },
   userId: bigint,
+  gates: { tierPerks: boolean; inCohort: boolean } = { tierPerks: true, inCohort: true },
 ): Promise<LoyaltySummaryDto> {
   const summary = await s.loyalty.summary(userId);
   const [perks, multipliers, rewardCoupons] = await Promise.all([
-    s.perks.view(userId, summary.tier, summary.nextTier),
+    gates.tierPerks
+      ? s.perks.view(userId, summary.tier, summary.nextTier)
+      : Promise.resolve({ perks: [], nextTierPerks: [] }),
     s.campaigns.activeMultipliers(userId, summary.multiplier),
     s.rewards.openCount(userId),
   ]);
-  return summaryDto(summary, { ...perks, ...multipliers, rewardCoupons });
+  const active = gates.inCohort
+    ? multipliers
+    : { ...multipliers, activeMultipliers: multipliers.activeMultipliers.filter((m) => m.source === 'tier') };
+  return summaryDto(summary, { ...perks, ...active, rewardCoupons });
 }

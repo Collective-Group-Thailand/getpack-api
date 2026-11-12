@@ -246,7 +246,27 @@ export interface PublishInput {
   conditions?: unknown;
   /** v2: indexes of bundle items that do not price today (checked by the caller with the quotation engine). */
   unpriceableBundleItems?: number[];
+  /** D-507: this month's programme budget is used up (discretionary promotions only: manual, capacity deal). */
+  budgetExhausted?: boolean;
 }
+
+/** D-507: a promotion Marketing chose to run (not a system one) — what the programme budget guards. */
+export function discretionary(p: {
+  origin?: string | null;
+  systemKey: string | null;
+  kind: string;
+}): boolean {
+  return (
+    (p.origin === 'manual' || p.origin === 'capacity_deal') && p.systemKey === null && p.kind !== 'referral'
+  );
+}
+
+/** The `budget_exhausted` rule of the publish guard (D-507). */
+export const BUDGET_EXHAUSTED_ERROR = {
+  path: 'status',
+  code: 'budget_exhausted',
+  message: "this month's programme budget is used up (D-507)",
+} as const;
 
 /**
  * The publish guard (API-CHANGES-P15.md "Admin"): a promotion may be made `public` or `unlisted` only when it is an
@@ -264,6 +284,7 @@ export function publishErrors(p: PublishInput): DisplayFieldError[] {
       code: 'approval_required',
       message: 'a capacity deal is published only after capacity_deal_publish is approved (D-502)',
     });
+  if (p.budgetExhausted && discretionary(p)) errors.push({ ...BUDGET_EXHAUSTED_ERROR });
   if (p.status !== 'active')
     errors.push({ path: 'status', code: 'not_active', message: 'activate it first' });
   if (!p.slug) errors.push({ path: 'display.slug', code: 'required', message: 'a deal page needs a slug' });

@@ -17,7 +17,8 @@ import { TASK_CODES } from './activity-rewards';
 
 /** P1 earn checklist and packaging profile (API-CHANGES-P1.md; D-475, D-476, D-477). */
 
-export const TASK_STATUSES = ['todo', 'held', 'done'] as const;
+/** D-508 adds `claimed_by_company` (a colleague of my verified company earned it; never names who). */
+export const TASK_STATUSES = ['todo', 'held', 'done', 'claimed_by_company'] as const;
 export const MONTHLY_BOX_VOLUMES = ['lt_500', '500_2000', '2000_10000', 'gt_10000'] as const;
 export const PACKAGING_PRODUCT_CATEGORIES = [
   'food',

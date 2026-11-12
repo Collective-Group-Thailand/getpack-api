@@ -3,7 +3,7 @@ import { DomainException } from '@common/errors/domain.exception';
 import { formatMoney, MoneyDecimal, type MoneyValue } from '@common/money/money';
 import { PrismaService, type Tx } from '@database/prisma.service';
 import { type PointsEntry, type PointsEntryType, type Prisma } from '@generated/prisma/client';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ActivityLogService } from '@platform/activity/activity-log.service';
 import { AuditService } from '@platform/audit/audit.service';
 import { type DomainEventEnvelope } from '@platform/domain-events/domain-event';
@@ -11,6 +11,8 @@ import { DomainEvents } from '@platform/domain-events/domain-events.service';
 import { OnDomainEvent } from '@platform/domain-events/on-domain-event.decorator';
 import { SettingsService } from '@platform/settings/settings.service';
 
+import { CompanyClaimsService, type CompanyStamp } from './company-claims';
+import { LoyaltyRolloutService } from './loyalty-rollout.service';
 import { orderFactors } from './order-multipliers';
 import {
   combineMultipliers,
@@ -21,6 +23,8 @@ import {
   pointsForBaht,
   tierFor,
 } from './points-math';
+import { cappedFactors } from './programme-budget';
+import { ProgrammeBudgetService } from './programme-budget.service';
 
 const D = (v: { toString(): string } | string | number) => new MoneyDecimal(v.toString());
 const DAY_MS = 86_400_000;
@@ -44,7 +48,12 @@ interface Links {
   meta?: Record<string, unknown> | null;
   /** P2: the lot's own expiry (the 30-day win-back lot, D-493) instead of `loyalty.points_expiry`. */
   expiresAt?: Date | null;
+  /** D-508: the verified company a one-off reward is claimed for (`companyClaim`). */
+  company?: CompanyStamp | null;
 }
+
+const companyColumns = (links: Links) =>
+  links.company ? { companyId: links.company.companyId, companyTaxId: links.company.companyTaxId } : {};
 
 /** What the 12-month tier spend counts (`recalculateTiers`), in the customer's words. */
 const SPEND_BASIS = {
@@ -70,6 +79,9 @@ export class LoyaltyService {
     private readonly events: DomainEvents,
     private readonly activity: ActivityLogService,
     private readonly audit: AuditService,
+    @Optional() private readonly rollout?: LoyaltyRolloutService,
+    @Optional() private readonly budget?: ProgrammeBudgetService,
+    @Optional() private readonly claims?: CompanyClaimsService,
   ) {}
 
   // --- reads --------------------------------------------------------------------------------------------
@@ -151,6 +163,8 @@ export class LoyaltyService {
           orderGroup: { select: { publicId: true, groupCode: true } },
           rewardRedemption: { select: { publicId: true, item: { select: { code: true, name: true } } } },
           rewardReversal: { select: { publicId: true, item: { select: { code: true, name: true } } } },
+          // D-508: the verified company a one-off reward was claimed for (staff view only).
+          company: { select: { publicId: true, legalName: true } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (page - 1) * perPage,
@@ -195,6 +209,12 @@ export class LoyaltyService {
       tx.loyaltyMembership.findUnique({ where: { userId: order.customerUserId } }),
     ]);
     const base = await this.earnBase(tx, orderId);
+    // D-510: outside the rollout cohort only the tier multiplier counts (and no bonus); D-507: while the order's month
+    // used its programme budget up, the campaign-type factors count 1 (`budgetCapped`).
+    const inCohort = this.rollout
+      ? await this.rollout.inCohort(tx, order.customerUserId, order.companyId)
+      : true;
+    const budgetCapped = inCohort && !!this.budget && (await this.budget.exhausted(order.createdAt, tx));
     // D-495: tier × payment method × reorder campaign × best promotion multiplier, capped at `maxCombined`.
     const resolved = await orderFactors(
       tx,
@@ -203,18 +223,20 @@ export class LoyaltyService {
       membership?.multiplier.toString() ?? '1',
       now,
     );
-    const { points, multipliers } = earnOrderPoints(
+    const earned = earnOrderPoints(
       base,
       rate.value.bahtPerPoint,
-      resolved.factors,
+      cappedFactors(resolved.factors, { budgetExhausted: budgetCapped, inCohort }),
       resolved.maxCombined,
     );
+    const { points } = earned;
+    const multipliers = { ...earned.multipliers, budgetCapped };
     const completedAt = order.completedAt ?? now;
     const availableAt =
       order.claimWindowEndsAt ?? new Date(completedAt.getTime() + Number(window.value) * DAY_MS);
     const actor = systemActor('loyalty.earn');
     // Promotion `bonus_points` perks (D-494: advertised, now honoured): order-linked, not capped, credited with it.
-    await this.promotionBonuses(tx, order, resolved.perks, value, availableAt, actor, now);
+    if (inCohort) await this.promotionBonuses(tx, order, resolved.perks, value, availableAt, actor, now);
     if (points <= 0) return null;
     const entry = await tx.pointsEntry.create({
       data: {
@@ -233,9 +255,11 @@ export class LoyaltyService {
           multipliersSettingVersionId: String(resolved.settingVersionId),
           // D-499: the earning units (⌊base ÷ baht per point⌋), so early pay can be priced when the entry is credited.
           units: base.div(rate.value.bahtPerPoint).floor().toNumber(),
-          ...(resolved.campaign && { campaignId: resolved.campaign.publicId }),
-          ...(resolved.adminCampaign && { adminCampaignId: resolved.adminCampaign.publicId }),
-        } as unknown as Prisma.InputJsonValue,
+          ...(resolved.campaign &&
+            D(multipliers.reorderCampaign).gt(1) && { campaignId: resolved.campaign.publicId }),
+          ...(resolved.adminCampaign &&
+            D(multipliers.campaign).gt(1) && { adminCampaignId: resolved.adminCampaign.publicId }),
+        },
       },
     });
     await this.record(
@@ -389,6 +413,8 @@ export class LoyaltyService {
     if (entry.orderGroupId === null || entry.orderId === null) return;
     const meta = (entry.meta ?? {}) as { units?: number; multipliers?: OrderMultipliers };
     if (typeof meta.units !== 'number' || !meta.multipliers) return;
+    // D-510: no early-pay bonus for an account outside the rollout cohort.
+    if (this.rollout && !(await this.rollout.inCohort(tx, entry.userId))) return;
     const setting = await this.settings.at('loyalty.order_multipliers', { at: now, tx });
     const instalments = await tx.instalment.findMany({
       where: { schedule: { orderGroupId: entry.orderGroupId } },
@@ -491,6 +517,7 @@ export class LoyaltyService {
         referralAttributionId: links.referralAttributionId ?? null,
         reason: links.reason ?? null,
         createdById: links.createdById ?? null,
+        ...companyColumns(links),
         ...(links.meta &&
           Object.keys(links.meta).length > 0 && { meta: links.meta as Prisma.InputJsonValue }),
       },
@@ -532,6 +559,7 @@ export class LoyaltyService {
         availableAt,
         orderId: links.orderId ?? null,
         orderGroupId: links.orderGroupId ?? null,
+        ...companyColumns(links),
         ...(links.meta &&
           Object.keys(links.meta).length > 0 && { meta: links.meta as Prisma.InputJsonValue }),
       },
@@ -554,13 +582,18 @@ export class LoyaltyService {
     const user = await tx.user.findUnique({ where: { publicId: event.aggregateId } });
     if (!user || user.kind !== 'customer') return;
     if (await tx.pointsEntry.findFirst({ where: { userId: user.id, entryType: 'earn_signup' } })) return;
+    // D-508: once per verified company as well (a new account rarely has one yet).
+    const claim = this.claims
+      ? await this.claims.check(tx, user, 'earn_signup')
+      : { skip: false as const, stamp: null };
+    if (claim.skip) return;
     const rewards = await this.settings.at('loyalty.activity_rewards', { tx });
     await this.reward(
       tx,
       user.id,
       'earn_signup',
       rewards.value.signupBaht,
-      {},
+      { company: claim.stamp },
       systemActor('loyalty.signup'),
     );
   }
@@ -1163,4 +1196,4 @@ export type LedgerRow = Prisma.PointsEntryGetPayload<{
     rewardRedemption: { select: { publicId: true; item: { select: { code: true; name: true } } } };
     rewardReversal: { select: { publicId: true; item: { select: { code: true; name: true } } } };
   };
-}>;
+}> & { company?: { publicId: string; legalName: string } | null };

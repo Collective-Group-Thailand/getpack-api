@@ -448,6 +448,9 @@ model Entity {
   eTaxSubmissions      ETaxSubmission[]            @relation("ETaxSubmissionEntity")
   documentCorrections  DocumentCorrectionRequest[] @relation("DocumentCorrectionRequestEntity")
 
+  cofundingOffers        CofundingOffer[]        @relation("CofundingOfferEntity")
+  cofundingContributions CofundingContribution[] @relation("CofundingContributionEntity")
+
   @@unique([isDefault], map: "ux_entities__is_default", where: raw("is_default"))
   @@map("entities")
 }
@@ -509,6 +512,8 @@ model SettingVersion {
   styleIntakes StyleIntake[] @relation("StyleIntakeTermsVersion")
 
   designCheckRuns DesignCheckRun[] @relation("DesignCheckRunRules")
+
+  programmeBudgetAlerts ProgrammeBudgetAlert[] @relation("ProgrammeBudgetAlertSettingVersion")
 
   @@unique([settingId, versionNo], map: "ux_setting_versions__setting_id__version_no")
   @@index([settingId, effectiveFrom(sort: Desc), versionNo(sort: Desc)], map: "ix_setting_versions__resolution", where: raw("status = 'approved'"))

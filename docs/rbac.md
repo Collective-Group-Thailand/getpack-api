@@ -108,6 +108,7 @@ Legend: ● granted · ◆ granted and sensitive (cost/margin data, D-141).
 | `promotions.manage` — Create, edit, activate and end promotions; generate, disable and export coupon codes (D-053) | ● |  |  |  | ● |  |  |  |  |  |  | ● |  |  |  |  |
 | `campaigns.manage` — Create campaigns, set their THB budget, activate, pause and end them (D-154) | ● |  |  |  | ● |  |  |  |  |  |  | ● |  |  |  |  |
 | `loyalty.read` — Read customers’ points, tiers and points history, and the loyalty analytics (read-only) (D-130, D-134, D-496) | ● | ● |  |  | ● | ● | ● |  | ● | ● |  | ● |  |  | ● |  |
+| `loyalty.programme.manage` — Request a programme budget override and advance or roll back the loyalty rollout (D-507, D-510; approvals apply) (D-507, D-510) | ● | ● |  |  |  |  |  |  |  | ● |  | ● |  |  |  |  |
 | `loyalty.adjust` — Add or remove a customer’s points with a reason (audited) (D-131, D-132) | ● |  |  |  | ● |  | ● |  |  |  |  | ● |  |  |  |  |
 | `reviews.moderate` — Hide or re-publish order reviews (Marketing, D-202) (D-135, D-202, D-265) | ● |  |  |  | ● |  |  |  |  |  |  | ● |  |  |  |  |
 | `reviews.reply` — Write or edit the one reply to a review (CS, D-202) (D-202, D-265) | ● |  |  |  |  | ● | ● |  |  |  |  |  |  |  |  |  |
@@ -242,6 +243,8 @@ Legend: ● granted · ◆ granted and sensitive (cost/margin data, D-141).
 | `factory_claims.read` — Read the claims about the own factory’s jobs (D-083) | ● | ● |  | ● |  |  |  |  |  |  |  |
 | `factory_claims.respond` — Accept or dispute a claim getpack sent for review (D-083) | ● |  |  | ● |  |  |  |  |  |  |  |
 | `factory_payables.read` — Read the own factory’s POs, goods receipts, billing statements, payouts and 50 ทวิ (D-090, D-022) | ● |  |  |  |  | ● |  |  |  |  |  |
+| `factory_cofunding.read` — Read the co-funding offers getpack made to the own factory and the orders they counted (D-506) (D-506) | ● |  |  |  |  | ● |  |  |  | ● |  |
+| `factory_cofunding.decide` — Accept or decline a co-funding offer for the own factory (voluntary, D-506) (D-506) | ● |  |  |  |  |  |  |  |  |  |  |
 | `factory_payables.manage` — Confirm or dispute billing statements and submit the factory’s tax invoices (D-090) | ● |  |  |  |  | ● |  |  |  |  |  |
 | `factory_shipments.manage` — Create, pack, dispatch and deliver shipments with proof of delivery (D-013) | ● |  |  |  | ● |  |  |  |  |  |  |
 | `factory_trading_partners.read` — Read the factory’s own suppliers and customers (getpack Factory ERP) (D-317, D-319) | ● | ● |  | ● |  | ● | ● | ● |  | ● |  |
