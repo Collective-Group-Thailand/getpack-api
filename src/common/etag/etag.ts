@@ -14,9 +14,24 @@ export function etagOf(...parts: EtagSource[]): string {
 }
 
 /**
+ * The suffix a compressing reverse proxy appends inside the quotes of an ETag it re-encodes: Caddy's
+ * `encode zstd gzip` on the hosted stacks turns `"abc"` into `"abc-zstd"` / `"abc-gzip"` (`-br` for Brotli).
+ * A browser echoes that tag back as `If-Match`, so it is read as the tag without the suffix — the
+ * representation changed, the resource version did not.
+ */
+const ENCODING_SUFFIX = /^"(.+)-(zstd|gzip|br)"$/;
+
+/** The tag as the API issued it: strips a proxy's content-encoding suffix (`"abc-zstd"` → `"abc"`). */
+export function withoutEncodingSuffix(tag: string): string {
+  const match = ENCODING_SUFFIX.exec(tag);
+  return match ? `"${match[1]}"` : tag;
+}
+
+/**
  * Checks an `If-Match` header against the current ETag:
  * missing → 428 `concurrency.precondition_required` (unless `required: false`);
- * no listed tag matches → 412 `concurrency.stale`. Weak tags (`W/`) never match (strong comparison).
+ * no listed tag matches → 412 `concurrency.stale`. Weak tags (`W/`) never match (strong comparison). A tag carrying a
+ * reverse proxy's content-encoding suffix matches the tag it was made from ({@link withoutEncodingSuffix}).
  */
 export function assertIfMatch(
   ifMatch: string | string[] | undefined,
@@ -29,6 +44,7 @@ export function assertIfMatch(
     return;
   }
   const tags = header.split(',').map((tag) => tag.trim());
-  if (tags.includes('*') || tags.includes(currentEtag)) return;
+  const matches = (tag: string) => tag === currentEtag || withoutEncodingSuffix(tag) === currentEtag;
+  if (tags.includes('*') || tags.some(matches)) return;
   throw new DomainException('concurrency.stale');
 }
