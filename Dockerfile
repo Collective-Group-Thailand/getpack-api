@@ -39,7 +39,7 @@ WORKDIR /opt/prisma-cli
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 COPY package.json /tmp/app-package.json
 RUN version=$(node -p "require('/tmp/app-package.json').devDependencies.prisma") \
-  && echo '{"private":true,"overrides":{"deepmerge-ts":"^8.0.0","mysql2":"^3.22.0"}}' > package.json \
+  && echo '{"private":true,"overrides":{"deepmerge-ts":"^8.0.0","effect":"^3.22.1","mysql2":"^3.22.0"}}' > package.json \
   && npm install --no-audit --no-fund --omit=dev "prisma@${version}" \
   && npm cache clean --force && rm /tmp/app-package.json
 COPY prisma.deploy.config.ts ./prisma.config.ts
